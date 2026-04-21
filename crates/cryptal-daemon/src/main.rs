@@ -1,0 +1,80 @@
+mod error;
+mod health;
+mod listener;
+mod projects;
+mod state;
+
+use axum::{routing::get, Router};
+use clap::Parser;
+use cryptal_core::crypto::Key32;
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "cryptal-daemon", version)]
+struct Args {
+    /// Data directory (db lives here). Default: per-user data dir.
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+    /// Socket path. Default: $XDG_RUNTIME_DIR/cryptal.sock or $TMPDIR fallback.
+    #[arg(long)]
+    socket: Option<PathBuf>,
+}
+
+fn load_root_key(config_dir: &PathBuf) -> cryptal_core::Result<Key32> {
+    if let Ok(s) = std::env::var("CRYPTAL_ROOT_KEY") {
+        return Key32::from_base64(&s);
+    }
+    let path = config_dir.join("root.key");
+    if path.exists() {
+        let s = std::fs::read_to_string(&path)?;
+        return Key32::from_base64(&s);
+    }
+    std::fs::create_dir_all(config_dir)?;
+    let k = Key32::random();
+    let b64 = k.to_base64();
+    std::fs::write(&path, &b64)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    tracing::warn!(path=?path, "generated new cryptal root key");
+    Ok(k)
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info".into()),
+        )
+        .init();
+
+    let args = Args::parse();
+
+    let data_dir = args
+        .data_dir
+        .or_else(|| dirs::data_dir().map(|d| d.join("cryptal")))
+        .expect("could not resolve data dir");
+    let config_dir = dirs::config_dir()
+        .map(|d| d.join("cryptal"))
+        .expect("could not resolve config dir");
+    let socket_path = args
+        .socket
+        .unwrap_or_else(listener::default_socket_path);
+
+    let root_key = load_root_key(&config_dir)?;
+    let state = state::AppState::new(data_dir.join("cryptal.db"), root_key)?;
+
+    let app: Router = Router::new()
+        .route("/v1/health", get(health::get_health))
+        .merge(projects::router())
+        .with_state(state.clone());
+
+    let unix = listener::bind_unix(&socket_path)?;
+    tracing::info!(socket=?socket_path, "cryptal-daemon listening");
+
+    axum::serve(unix, app).await?;
+    Ok(())
+}
