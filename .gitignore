@@ -1,0 +1,12 @@
+/target
+/dist
+/build
+/.venv
+__pycache__/
+*.pyc
+*.so
+*.pyd
+*.dylib
+/python/cryptal/bin/
+/python/cryptal/*.so
+/python/cryptal/*.pyd
