@@ -1,8 +1,9 @@
-use crate::crypto::{unwrap_key, wrap_key, Key32, AAD_KMS_KEY};
+use crate::crypto::{aad_project_dek, unwrap_key, wrap_key, Key32, AAD_KMS_KEY};
+use crate::domain::Project;
+use crate::error::CoreError;
 use crate::Result;
-#[cfg(test)]
-use crate::CoreError;
 use rusqlite::{params, Connection, OpenFlags};
+use ulid::Ulid;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -82,6 +83,126 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .expect("system time before epoch")
         .as_millis() as i64
+}
+
+impl Storage {
+    pub fn create_project(&self, slug: &str, name: &str) -> Result<Project> {
+        validate_slug(slug)?;
+        let id = Ulid::new().to_string();
+        let now = now_ms();
+        let dek = Key32::random();
+        let wrapped = wrap_key(self.kms_key(), &dek, &aad_project_dek(&id))?;
+        self.with_conn(|c| {
+            c.execute(
+                "INSERT INTO project (id, slug, name, dek_wrapped, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
+                params![id, slug, name, wrapped, now],
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::SqliteFailure(err, _)
+                    if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+                {
+                    CoreError::AlreadyExists(format!("project:{slug}"))
+                }
+                other => CoreError::Storage(other),
+            })?;
+            Ok(())
+        })?;
+        Ok(Project {
+            id,
+            slug: slug.to_string(),
+            name: name.to_string(),
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub fn get_project(&self, slug: &str) -> Result<Project> {
+        self.with_conn(|c| {
+            c.query_row(
+                "SELECT id, slug, name, created_at, updated_at FROM project WHERE slug = ?1",
+                params![slug],
+                |r| {
+                    Ok(Project {
+                        id: r.get(0)?,
+                        slug: r.get(1)?,
+                        name: r.get(2)?,
+                        created_at: r.get(3)?,
+                        updated_at: r.get(4)?,
+                    })
+                },
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::NotFound(format!("project:{slug}"))
+                }
+                other => CoreError::Storage(other),
+            })
+        })
+    }
+
+    pub fn list_projects(&self) -> Result<Vec<Project>> {
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, slug, name, created_at, updated_at FROM project ORDER BY slug",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(Project {
+                        id: r.get(0)?,
+                        slug: r.get(1)?,
+                        name: r.get(2)?,
+                        created_at: r.get(3)?,
+                        updated_at: r.get(4)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn update_project_name(&self, slug: &str, new_name: &str) -> Result<Project> {
+        let now = now_ms();
+        self.with_conn(|c| {
+            let changed = c.execute(
+                "UPDATE project SET name = ?1, updated_at = ?2 WHERE slug = ?3",
+                params![new_name, now, slug],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(format!("project:{slug}")));
+            }
+            Ok(())
+        })?;
+        self.get_project(slug)
+    }
+
+    pub fn delete_project(&self, slug: &str) -> Result<()> {
+        self.with_conn(|c| {
+            let changed =
+                c.execute("DELETE FROM project WHERE slug = ?1", params![slug])?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(format!("project:{slug}")));
+            }
+            Ok(())
+        })
+    }
+}
+
+fn validate_slug(slug: &str) -> Result<()> {
+    if slug.is_empty() || slug.len() > 64 {
+        return Err(CoreError::Invalid(
+            "slug must be 1..=64 chars".into(),
+        ));
+    }
+    if !slug
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+    {
+        return Err(CoreError::Invalid(
+            "slug must be lowercase [a-z0-9_-]".into(),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
