@@ -22,3 +22,6 @@ subtle = "2"
 base64 = "0.22"
 dirs = "5"
 time = { version = "0.3", features = ["serde", "formatting"] }
+
+[dev-dependencies]
+tempfile = "3"
