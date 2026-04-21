@@ -1,11 +1,10 @@
 use cryptal_proto::{
-    CreateProjectRequest, ListProjectsResponse, ProblemDetails, ProjectDto,
-    UpdateProjectRequest,
+    CreateProjectRequest, ListProjectsResponse, ProblemDetails, ProjectDto, UpdateProjectRequest,
 };
 use http_body_util::{BodyExt, Full};
-use hyper::{body::Bytes, Method, Request};
+use hyper::{Method, Request, body::Bytes};
 use hyper_util::rt::TokioIo;
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -41,15 +40,20 @@ impl Client {
     }
 
     pub async fn create_project(&self, slug: &str, name: &str) -> Result<ProjectDto> {
-        self.send_json(Method::POST, "/v1/projects", &CreateProjectRequest {
-            slug: slug.into(),
-            name: name.into(),
-        })
+        self.send_json(
+            Method::POST,
+            "/v1/projects",
+            &CreateProjectRequest {
+                slug: slug.into(),
+                name: name.into(),
+            },
+        )
         .await
     }
 
     pub async fn get_project(&self, slug: &str) -> Result<ProjectDto> {
-        self.send_empty(Method::GET, &format!("/v1/projects/{slug}")).await
+        self.send_empty(Method::GET, &format!("/v1/projects/{slug}"))
+            .await
     }
 
     pub async fn list_projects(&self) -> Result<ListProjectsResponse> {
@@ -110,12 +114,7 @@ impl Client {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
-    async fn raw(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<Vec<u8>>,
-    ) -> Result<Vec<u8>> {
+    async fn raw(&self, method: Method, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>> {
         let stream = UnixStream::connect(&self.socket_path).await?;
         let io = TokioIo::new(stream);
         let (mut sender, conn) =
@@ -139,14 +138,13 @@ impl Client {
         if status.is_success() {
             return Ok(full.to_vec());
         }
-        let problem: ProblemDetails = serde_json::from_slice(&full)
-            .unwrap_or(ProblemDetails {
-                type_: "/errors/unknown".into(),
-                title: status.canonical_reason().unwrap_or("Unknown").into(),
-                status: status.as_u16(),
-                detail: None,
-                instance: None,
-            });
+        let problem: ProblemDetails = serde_json::from_slice(&full).unwrap_or(ProblemDetails {
+            type_: "/errors/unknown".into(),
+            title: status.canonical_reason().unwrap_or("Unknown").into(),
+            status: status.as_u16(),
+            detail: None,
+            instance: None,
+        });
         Err(ClientError::Api {
             status: problem.status,
             title: problem.title,

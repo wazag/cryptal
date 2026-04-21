@@ -1,6 +1,6 @@
-use axum::{extract::State, Json};
-use cryptal_proto::HealthResponse;
 use crate::state::AppState;
+use axum::{Json, extract::State};
+use cryptal_proto::HealthResponse;
 
 pub async fn get_health(State(state): State<AppState>) -> Json<HealthResponse> {
     Json(HealthResponse {

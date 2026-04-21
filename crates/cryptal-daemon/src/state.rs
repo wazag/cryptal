@@ -1,4 +1,4 @@
-use cryptal_core::{crypto::Key32, Storage};
+use cryptal_core::{Storage, crypto::Key32};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;

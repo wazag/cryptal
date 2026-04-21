@@ -7,9 +7,25 @@ use std::sync::Arc;
 
 fn map_err(e: ClientError) -> PyErr {
     match &e {
-        ClientError::Api { status, title, detail } => match *status {
-            404 => PyKeyError::new_err(format!("{title}{}", detail.as_deref().map(|d| format!(": {d}")).unwrap_or_default())),
-            400 | 409 => PyValueError::new_err(format!("{title}{}", detail.as_deref().map(|d| format!(": {d}")).unwrap_or_default())),
+        ClientError::Api {
+            status,
+            title,
+            detail,
+        } => match *status {
+            404 => PyKeyError::new_err(format!(
+                "{title}{}",
+                detail
+                    .as_deref()
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default()
+            )),
+            400 | 409 => PyValueError::new_err(format!(
+                "{title}{}",
+                detail
+                    .as_deref()
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default()
+            )),
             _ => PyRuntimeError::new_err(e.to_string()),
         },
         _ => PyRuntimeError::new_err(e.to_string()),
@@ -42,7 +58,10 @@ impl Client {
         let slug = slug.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| self.runtime.block_on(async move { c.create_project(&slug, &name).await }))
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.create_project(&slug, &name).await })
+            })
             .map_err(map_err)?;
         dto_to_dict(py, &dto)
     }
@@ -51,7 +70,10 @@ impl Client {
         let c = self.inner.clone();
         let slug = slug.to_string();
         let dto = py
-            .allow_threads(|| self.runtime.block_on(async move { c.get_project(&slug).await }))
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.get_project(&slug).await })
+            })
             .map_err(map_err)?;
         dto_to_dict(py, &dto)
     }
@@ -59,21 +81,28 @@ impl Client {
     fn list_projects(&self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let resp = py
-            .allow_threads(|| self.runtime.block_on(async move { c.list_projects().await }))
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_projects().await })
+            })
             .map_err(map_err)?;
         resp.projects.iter().map(|d| dto_to_dict(py, d)).collect()
     }
 
     #[pyo3(signature = (slug, new_name=None))]
-    fn update_project(&self, py: Python<'_>, slug: &str, new_name: Option<&str>) -> PyResult<Py<PyDict>> {
+    fn update_project(
+        &self,
+        py: Python<'_>,
+        slug: &str,
+        new_name: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
         let c = self.inner.clone();
         let slug = slug.to_string();
         let new_name = new_name.map(|s| s.to_string());
         let dto = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.update_project(&slug, new_name.as_deref()).await
-                })
+                self.runtime
+                    .block_on(async move { c.update_project(&slug, new_name.as_deref()).await })
             })
             .map_err(map_err)?;
         dto_to_dict(py, &dto)
@@ -82,8 +111,11 @@ impl Client {
     fn delete_project(&self, py: Python<'_>, slug: &str) -> PyResult<()> {
         let c = self.inner.clone();
         let slug = slug.to_string();
-        py.allow_threads(|| self.runtime.block_on(async move { c.delete_project(&slug).await }))
-            .map_err(map_err)
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_project(&slug).await })
+        })
+        .map_err(map_err)
     }
 }
 

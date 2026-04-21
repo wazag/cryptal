@@ -1,8 +1,8 @@
 use aes_gcm::{
-    aead::{Aead, KeyInit, Payload},
     Aes256Gcm, Nonce,
+    aead::{Aead, KeyInit, Payload},
 };
-use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
+use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -65,7 +65,13 @@ impl Aead256 {
         let nonce = Nonce::from_slice(&nonce_bytes);
         let ct = self
             .cipher
-            .encrypt(nonce, Payload { msg: plaintext, aad })
+            .encrypt(
+                nonce,
+                Payload {
+                    msg: plaintext,
+                    aad,
+                },
+            )
             .map_err(|_| crate::CoreError::Crypto("AEAD seal failed".into()))?;
         Ok((ct, nonce_bytes))
     }
@@ -76,7 +82,13 @@ impl Aead256 {
         }
         let nonce = Nonce::from_slice(nonce);
         self.cipher
-            .decrypt(nonce, Payload { msg: ciphertext, aad })
+            .decrypt(
+                nonce,
+                Payload {
+                    msg: ciphertext,
+                    aad,
+                },
+            )
             .map_err(|_| crate::CoreError::Crypto("AEAD open failed".into()))
     }
 }

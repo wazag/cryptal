@@ -44,4 +44,5 @@ async fn create_list_roundtrip() {
     client.delete_project("myapp").await.unwrap();
 
     child.kill().ok();
+    child.wait().ok();
 }

@@ -1,12 +1,12 @@
-use crate::crypto::{aad_project_dek, unwrap_key, wrap_key, Key32, AAD_KMS_KEY};
+use crate::Result;
+use crate::crypto::{AAD_KMS_KEY, Key32, aad_project_dek, unwrap_key, wrap_key};
 use crate::domain::Project;
 use crate::error::CoreError;
-use crate::Result;
-use rusqlite::{params, Connection, OpenFlags};
-use ulid::Ulid;
+use rusqlite::{Connection, OpenFlags, params};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use ulid::Ulid;
 
 pub struct Storage {
     conn: Mutex<Connection>,
@@ -62,7 +62,9 @@ impl Storage {
 
 fn load_or_create_kms_key(conn: &Connection, root_key: &Key32) -> Result<Key32> {
     let existing: Option<Vec<u8>> = conn
-        .query_row("SELECT key_wrapped FROM kms_key WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT key_wrapped FROM kms_key WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .ok();
     if let Some(wrapped) = existing {
         return unwrap_key(root_key, &wrapped, AAD_KMS_KEY);
@@ -178,8 +180,7 @@ impl Storage {
 
     pub fn delete_project(&self, slug: &str) -> Result<()> {
         self.with_conn(|c| {
-            let changed =
-                c.execute("DELETE FROM project WHERE slug = ?1", params![slug])?;
+            let changed = c.execute("DELETE FROM project WHERE slug = ?1", params![slug])?;
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("project:{slug}")));
             }
@@ -190,9 +191,7 @@ impl Storage {
 
 fn validate_slug(slug: &str) -> Result<()> {
     if slug.is_empty() || slug.len() > 64 {
-        return Err(CoreError::Invalid(
-            "slug must be 1..=64 chars".into(),
-        ));
+        return Err(CoreError::Invalid("slug must be 1..=64 chars".into()));
     }
     if !slug
         .chars()

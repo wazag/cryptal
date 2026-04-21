@@ -1,4 +1,4 @@
-use cryptal_core::{crypto::Key32, CoreError, Storage};
+use cryptal_core::{CoreError, Storage, crypto::Key32};
 use tempfile::tempdir;
 
 fn new_store() -> (tempfile::TempDir, Storage) {
@@ -37,7 +37,10 @@ fn duplicate_slug_rejected() {
 #[test]
 fn invalid_slug_rejected() {
     let (_d, s) = new_store();
-    assert!(matches!(s.create_project("", "x"), Err(CoreError::Invalid(_))));
+    assert!(matches!(
+        s.create_project("", "x"),
+        Err(CoreError::Invalid(_))
+    ));
     assert!(matches!(
         s.create_project("Bad Slug", "x"),
         Err(CoreError::Invalid(_))

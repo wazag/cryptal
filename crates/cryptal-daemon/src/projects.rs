@@ -1,12 +1,10 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
+    Json, Router,
     extract::{Path, State},
     routing::{get, post},
-    Json, Router,
 };
-use cryptal_proto::{
-    CreateProjectRequest, ListProjectsResponse, ProjectDto, UpdateProjectRequest,
-};
+use cryptal_proto::{CreateProjectRequest, ListProjectsResponse, ProjectDto, UpdateProjectRequest};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -36,12 +34,7 @@ async fn create(
 }
 
 async fn list(State(s): State<AppState>) -> Result<Json<ListProjectsResponse>, ApiError> {
-    let projects = s
-        .storage
-        .list_projects()?
-        .into_iter()
-        .map(to_dto)
-        .collect();
+    let projects = s.storage.list_projects()?.into_iter().map(to_dto).collect();
     Ok(Json(ListProjectsResponse { projects }))
 }
 
@@ -64,10 +57,7 @@ async fn update(
     Ok(Json(to_dto(p)))
 }
 
-async fn destroy(
-    State(s): State<AppState>,
-    Path(slug): Path<String>,
-) -> Result<(), ApiError> {
+async fn destroy(State(s): State<AppState>, Path(slug): Path<String>) -> Result<(), ApiError> {
     s.storage.delete_project(&slug)?;
     Ok(())
 }

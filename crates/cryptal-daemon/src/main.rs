@@ -4,7 +4,7 @@ mod listener;
 mod projects;
 mod state;
 
-use axum::{routing::get, Router};
+use axum::{Router, routing::get};
 use clap::Parser;
 use cryptal_core::crypto::Key32;
 use std::path::PathBuf;
@@ -46,8 +46,7 @@ fn load_root_key(config_dir: &PathBuf) -> cryptal_core::Result<Key32> {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
 
@@ -60,9 +59,7 @@ async fn main() -> anyhow::Result<()> {
     let config_dir = dirs::config_dir()
         .map(|d| d.join("cryptal"))
         .expect("could not resolve config dir");
-    let socket_path = args
-        .socket
-        .unwrap_or_else(listener::default_socket_path);
+    let socket_path = args.socket.unwrap_or_else(listener::default_socket_path);
 
     let root_key = load_root_key(&config_dir)?;
     let state = state::AppState::new(data_dir.join("cryptal.db"), root_key)?;

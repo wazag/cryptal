@@ -1,4 +1,8 @@
-use axum::{http::StatusCode, response::{IntoResponse, Response}, Json};
+use axum::{
+    Json,
+    http::StatusCode,
+    response::{IntoResponse, Response},
+};
 use cryptal_core::CoreError;
 use cryptal_proto::ProblemDetails;
 
@@ -19,11 +23,7 @@ impl IntoResponse for ApiError {
                 "/errors/already-exists",
                 "Already exists",
             ),
-            CoreError::Invalid(_) => (
-                StatusCode::BAD_REQUEST,
-                "/errors/invalid",
-                "Invalid input",
-            ),
+            CoreError::Invalid(_) => (StatusCode::BAD_REQUEST, "/errors/invalid", "Invalid input"),
             CoreError::Crypto(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "/errors/crypto",
