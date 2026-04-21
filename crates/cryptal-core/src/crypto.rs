@@ -1,3 +1,7 @@
+use aes_gcm::{
+    aead::{Aead, KeyInit, Payload},
+    Aes256Gcm, Nonce,
+};
 use base64::{engine::general_purpose::STANDARD_NO_PAD, Engine};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
@@ -37,6 +41,74 @@ impl Key32 {
 
     pub fn to_base64(&self) -> String {
         STANDARD_NO_PAD.encode(self.0)
+    }
+}
+
+pub const NONCE_LEN: usize = 12;
+
+pub struct Aead256 {
+    cipher: Aes256Gcm,
+}
+
+impl Aead256 {
+    pub fn new(key: &Key32) -> Self {
+        Self {
+            cipher: Aes256Gcm::new_from_slice(&key.0).expect("valid AES-256 key"),
+        }
+    }
+
+    /// Returns (ciphertext, nonce). `aad` is authenticated but not encrypted.
+    pub fn seal(&self, plaintext: &[u8], aad: &[u8]) -> crate::Result<(Vec<u8>, [u8; NONCE_LEN])> {
+        let mut nonce_bytes = [0u8; NONCE_LEN];
+        getrandom::getrandom(&mut nonce_bytes)
+            .map_err(|e| crate::CoreError::Crypto(format!("nonce rng: {e}")))?;
+        let nonce = Nonce::from_slice(&nonce_bytes);
+        let ct = self
+            .cipher
+            .encrypt(nonce, Payload { msg: plaintext, aad })
+            .map_err(|_| crate::CoreError::Crypto("AEAD seal failed".into()))?;
+        Ok((ct, nonce_bytes))
+    }
+
+    pub fn open(&self, ciphertext: &[u8], nonce: &[u8], aad: &[u8]) -> crate::Result<Vec<u8>> {
+        if nonce.len() != NONCE_LEN {
+            return Err(crate::CoreError::Crypto("nonce length mismatch".into()));
+        }
+        let nonce = Nonce::from_slice(nonce);
+        self.cipher
+            .decrypt(nonce, Payload { msg: ciphertext, aad })
+            .map_err(|_| crate::CoreError::Crypto("AEAD open failed".into()))
+    }
+}
+
+#[cfg(test)]
+mod aead_tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_with_aad() {
+        let k = Key32::random();
+        let a = Aead256::new(&k);
+        let (ct, n) = a.seal(b"hello", b"secret:123|v1").unwrap();
+        let pt = a.open(&ct, &n, b"secret:123|v1").unwrap();
+        assert_eq!(pt, b"hello");
+    }
+
+    #[test]
+    fn wrong_aad_fails() {
+        let k = Key32::random();
+        let a = Aead256::new(&k);
+        let (ct, n) = a.seal(b"hello", b"aad1").unwrap();
+        assert!(a.open(&ct, &n, b"aad2").is_err());
+    }
+
+    #[test]
+    fn tampered_ct_fails() {
+        let k = Key32::random();
+        let a = Aead256::new(&k);
+        let (mut ct, n) = a.seal(b"hello", b"aad").unwrap();
+        ct[0] ^= 0x01;
+        assert!(a.open(&ct, &n, b"aad").is_err());
     }
 }
 
