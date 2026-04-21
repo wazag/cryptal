@@ -130,3 +130,71 @@ mod tests {
         assert!(err.to_string().contains("32 bytes"));
     }
 }
+
+/// Wraps (encrypts) one 32-byte key under another. AAD binds the wrap to a context string.
+pub fn wrap_key(kek: &Key32, dek: &Key32, aad: &[u8]) -> crate::Result<Vec<u8>> {
+    let aead = Aead256::new(kek);
+    let (ct, nonce) = aead.seal(&dek.0, aad)?;
+    // store as: nonce || ct
+    let mut out = Vec::with_capacity(NONCE_LEN + ct.len());
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+pub fn unwrap_key(kek: &Key32, wrapped: &[u8], aad: &[u8]) -> crate::Result<Key32> {
+    if wrapped.len() < NONCE_LEN + 1 {
+        return Err(crate::CoreError::Crypto("wrapped key too short".into()));
+    }
+    let (nonce, ct) = wrapped.split_at(NONCE_LEN);
+    let aead = Aead256::new(kek);
+    let pt = aead.open(ct, nonce, aad)?;
+    if pt.len() != KEY_LEN {
+        return Err(crate::CoreError::Crypto(format!(
+            "unwrapped key wrong length: {}",
+            pt.len()
+        )));
+    }
+    let mut k = [0u8; KEY_LEN];
+    k.copy_from_slice(&pt);
+    Ok(Key32(k))
+}
+
+pub const AAD_KMS_KEY: &[u8] = b"cryptal:v1:kms-key";
+pub fn aad_project_dek(project_id: &str) -> Vec<u8> {
+    format!("cryptal:v1:project-dek:{project_id}").into_bytes()
+}
+pub fn aad_secret_value(secret_id: &str, version: u32) -> Vec<u8> {
+    format!("cryptal:v1:secret:{secret_id}:v{version}").into_bytes()
+}
+
+#[cfg(test)]
+mod hierarchy_tests {
+    use super::*;
+
+    #[test]
+    fn wrap_unwrap_roundtrip() {
+        let rk = Key32::random();
+        let kk = Key32::random();
+        let w = wrap_key(&rk, &kk, AAD_KMS_KEY).unwrap();
+        let kk2 = unwrap_key(&rk, &w, AAD_KMS_KEY).unwrap();
+        assert_eq!(kk.0, kk2.0);
+    }
+
+    #[test]
+    fn unwrap_wrong_aad_fails() {
+        let rk = Key32::random();
+        let kk = Key32::random();
+        let w = wrap_key(&rk, &kk, AAD_KMS_KEY).unwrap();
+        assert!(unwrap_key(&rk, &w, b"other").is_err());
+    }
+
+    #[test]
+    fn unwrap_wrong_key_fails() {
+        let rk = Key32::random();
+        let other = Key32::random();
+        let kk = Key32::random();
+        let w = wrap_key(&rk, &kk, AAD_KMS_KEY).unwrap();
+        assert!(unwrap_key(&other, &w, AAD_KMS_KEY).is_err());
+    }
+}
