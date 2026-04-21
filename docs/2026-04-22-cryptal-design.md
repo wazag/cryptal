@@ -243,6 +243,45 @@ Rotation commands ship in Phase 4.
 
 **Out of scope.** FIPS compliance. Formal third-party audit. Both documented as caveats.
 
+## Filesystem footprint
+
+Everything cryptal writes lives under two per-user directories plus one runtime socket. Resolved via the `dirs` crate; overridable with `cryptal-daemon --data-dir`, `--socket`, or the `CRYPTAL_SOCKET` / `CRYPTAL_ROOT_KEY` env vars.
+
+**Data directory** (`dirs::data_dir().join("cryptal")`):
+- `cryptal.db` — SQLite database (projects, wrapped DEKs, later secrets and audit log)
+- `cryptal.db-wal` — SQLite write-ahead log. Present while WAL mode is active; drained on clean shutdown
+- `cryptal.db-shm` — SQLite shared-memory index for WAL readers. Auto-managed
+
+Locations:
+- Linux: `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`)
+- macOS: `~/Library/Application Support/cryptal/`
+- Windows: `%LOCALAPPDATA%\cryptal\`
+
+**Config directory** (`dirs::config_dir().join("cryptal")`):
+- `root.key` — base64-encoded 32-byte Root Key, mode 0600 on Unix, auto-generated on first boot if `CRYPTAL_ROOT_KEY` is unset. Must be backed up out-of-band; losing it makes the database unreadable.
+
+Locations:
+- Linux: `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`)
+- macOS: `~/Library/Application Support/cryptal/` (same as data dir on macOS — `dirs` collapses them per Apple convention)
+- Windows: `%APPDATA%\cryptal\`
+
+**Runtime socket:**
+- Linux: `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`)
+- macOS: `/tmp/cryptal-<uid>.sock` (macOS does not set `XDG_RUNTIME_DIR`)
+- Windows: `\\.\pipe\cryptal-<user>` (Phase 1.E)
+
+Socket file is re-bound on every daemon start; stale sockets from crashed daemons are removed automatically (`bind_unix` in `cryptal-daemon/src/listener.rs`).
+
+**Python-side footprint.** None beyond the installed wheel. The `cryptal` Python package ships `cryptal-daemon` inside `site-packages/cryptal/bin/cryptal-daemon`; removed by `pip uninstall cryptal`.
+
+**Uninstall.** To remove all state:
+1. `pkill -f cryptal-daemon`
+2. `rm -f "${XDG_RUNTIME_DIR:-/tmp}/cryptal.sock" "/tmp/cryptal-$(id -u).sock"`
+3. Delete the data and config directories above (single directory on macOS).
+4. `pip uninstall cryptal`
+
+Step 3 is irreversible: once `root.key` is deleted, any backup of `cryptal.db` is ciphertext that no one can decrypt.
+
 ## HTTP API (phase 1)
 
 REST over HTTP/1.1. JSON request/response bodies. RFC 7807 `application/problem+json` errors.
