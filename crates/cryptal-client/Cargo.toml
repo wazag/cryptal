@@ -15,3 +15,9 @@ hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
+
+[dev-dependencies]
+cryptal-core = { path = "../cryptal-core" }
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+assert_cmd = "2"
