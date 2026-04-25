@@ -15,8 +15,9 @@ pub fn default_socket_path() -> PathBuf {
 
 pub fn bind_unix(path: &Path) -> std::io::Result<UnixListener> {
     if path.exists() {
-        // Stale socket from a crashed daemon; safe to remove since we hold the
-        // file lock before calling this in `main`.
+        // Stale socket from a crashed daemon. Safe to remove because the
+        // single-instance flock acquired in main.rs guarantees no live
+        // daemon owns this socket.
         std::fs::remove_file(path)?;
     }
     if let Some(parent) = path.parent() {

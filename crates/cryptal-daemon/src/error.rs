@@ -16,30 +16,49 @@ impl From<CoreError> for ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, type_, title) = match &self.0 {
-            CoreError::NotFound(_) => (StatusCode::NOT_FOUND, "/errors/not-found", "Not found"),
+        let (status, type_, title, detail) = match &self.0 {
+            CoreError::NotFound(_) => (
+                StatusCode::NOT_FOUND,
+                "/errors/not-found",
+                "Not found",
+                Some(self.0.to_string()),
+            ),
             CoreError::AlreadyExists(_) => (
                 StatusCode::CONFLICT,
                 "/errors/already-exists",
                 "Already exists",
+                Some(self.0.to_string()),
             ),
-            CoreError::Invalid(_) => (StatusCode::BAD_REQUEST, "/errors/invalid", "Invalid input"),
-            CoreError::Crypto(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "/errors/crypto",
-                "Crypto failure",
+            CoreError::Invalid(_) => (
+                StatusCode::BAD_REQUEST,
+                "/errors/invalid",
+                "Invalid input",
+                Some(self.0.to_string()),
             ),
-            _ => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "/errors/internal",
-                "Internal error",
-            ),
+            CoreError::Crypto(_) => {
+                tracing::error!(error = ?self.0, "crypto failure");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "/errors/crypto",
+                    "Crypto failure",
+                    None,
+                )
+            }
+            _ => {
+                tracing::error!(error = ?self.0, "internal error");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "/errors/internal",
+                    "Internal error",
+                    None,
+                )
+            }
         };
         let body = ProblemDetails {
             type_: type_.to_string(),
             title: title.to_string(),
             status: status.as_u16(),
-            detail: Some(self.0.to_string()),
+            detail,
             instance: None,
         };
         (status, Json(body)).into_response()

@@ -30,6 +30,97 @@ class ProjectsAPI:
         self.native.delete_project(slug)
 
 
+class EnvironmentsAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def create(
+        self,
+        project: str,
+        slug: str,
+        name: str,
+        *,
+        position: int | None = None,
+    ) -> dict[str, Any]:
+        return self.native.create_environment(project, slug, name, position)
+
+    def get(self, project: str, env: str) -> dict[str, Any]:
+        return self.native.get_environment(project, env)
+
+    def list(self, project: str) -> list[dict[str, Any]]:
+        return self.native.list_environments(project)
+
+    def update(
+        self,
+        project: str,
+        env: str,
+        *,
+        name: str | None = None,
+        position: int | None = None,
+    ) -> dict[str, Any]:
+        return self.native.update_environment(project, env, name, position)
+
+    def delete(self, project: str, env: str) -> None:
+        self.native.delete_environment(project, env)
+
+
+class FoldersAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def create(self, project: str, env: str, *, parent_path: str, name: str) -> dict[str, Any]:
+        return self.native.create_folder(project, env, parent_path, name)
+
+    def list(self, project: str, env: str, *, path: str = "/") -> list[dict[str, Any]]:
+        return self.native.list_folders(project, env, path)
+
+    def update(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        new_name: str | None = None,
+        new_parent_path: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.update_folder(project, env, path, new_name, new_parent_path)
+
+    def delete(self, project: str, env: str, *, path: str) -> None:
+        self.native.delete_folder(project, env, path)
+
+
+class SecretsAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def put(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        value: str,
+    ) -> dict[str, Any]:
+        return self.native.put_secret(project, env, path, name, value)
+
+    def get(self, project: str, env: str, *, path: str, name: str) -> dict[str, Any]:
+        return self.native.get_secret(project, env, path, name)
+
+    def list(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str = "/",
+        recursive: bool = False,
+    ) -> list[dict[str, Any]]:
+        return self.native.list_secrets(project, env, path, recursive)
+
+    def delete(self, project: str, env: str, *, path: str, name: str) -> None:
+        self.native.delete_secret(project, env, path, name)
+
+
 class Client:
     def __init__(self, *, socket: str | Path | None = None, auto_spawn: bool = True) -> None:
         if socket is None:
@@ -43,3 +134,6 @@ class Client:
                 ensure_daemon(Path(socket_path))
         self.native = NativeClient(socket_path)
         self.projects = ProjectsAPI(self.native)
+        self.environments = EnvironmentsAPI(self.native)
+        self.folders = FoldersAPI(self.native)
+        self.secrets = SecretsAPI(self.native)

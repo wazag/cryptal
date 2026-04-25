@@ -117,6 +117,278 @@ impl Client {
         })
         .map_err(map_err)
     }
+
+    // ---- Environments ----
+    #[pyo3(signature = (project, slug, name, position=None))]
+    fn create_environment(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        slug: &str,
+        name: &str,
+        position: Option<i64>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let slug = slug.to_string();
+        let name = name.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.create_environment(&project, &slug, &name, position).await
+                })
+            })
+            .map_err(map_err)?;
+        env_dto_to_dict(py, &dto)
+    }
+
+    fn get_environment(&self, py: Python<'_>, project: &str, env: &str) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.get_environment(&project, &env).await })
+            })
+            .map_err(map_err)?;
+        env_dto_to_dict(py, &dto)
+    }
+
+    fn list_environments(&self, py: Python<'_>, project: &str) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_environments(&project).await })
+            })
+            .map_err(map_err)?;
+        resp.environments
+            .iter()
+            .map(|e| env_dto_to_dict(py, e))
+            .collect()
+    }
+
+    #[pyo3(signature = (project, env, name=None, position=None))]
+    fn update_environment(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        name: Option<&str>,
+        position: Option<i64>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let name = name.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.update_environment(&project, &env, name.as_deref(), position)
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        env_dto_to_dict(py, &dto)
+    }
+
+    fn delete_environment(&self, py: Python<'_>, project: &str, env: &str) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_environment(&project, &env).await })
+        })
+        .map_err(map_err)
+    }
+
+    // ---- Folders ----
+    fn create_folder(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        parent_path: &str,
+        name: &str,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let parent_path = parent_path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.create_folder(&project, &env, &parent_path, &name).await
+                })
+            })
+            .map_err(map_err)?;
+        folder_dto_to_dict(py, &dto)
+    }
+
+    fn list_folders(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_folders(&project, &env, &path).await })
+            })
+            .map_err(map_err)?;
+        resp.folders
+            .iter()
+            .map(|f| folder_dto_to_dict(py, f))
+            .collect()
+    }
+
+    #[pyo3(signature = (project, env, path, new_name=None, new_parent_path=None))]
+    fn update_folder(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        new_name: Option<&str>,
+        new_parent_path: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let new_name = new_name.map(|s| s.to_string());
+        let new_parent_path = new_parent_path.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.update_folder(
+                        &project,
+                        &env,
+                        &path,
+                        new_name.as_deref(),
+                        new_parent_path.as_deref(),
+                    )
+                    .await
+                })
+            })
+            .map_err(map_err)?;
+        folder_dto_to_dict(py, &dto)
+    }
+
+    fn delete_folder(&self, py: Python<'_>, project: &str, env: &str, path: &str) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_folder(&project, &env, &path).await })
+        })
+        .map_err(map_err)
+    }
+
+    // ---- Secrets ----
+    fn put_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        value: &str,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let value = value.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.put_secret(&project, &env, &path, &name, &value).await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
+    fn get_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.get_secret(&project, &env, &path, &name).await })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
+    #[pyo3(signature = (project, env, path, recursive=false))]
+    fn list_secrets(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        recursive: bool,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_secrets(&project, &env, &path, recursive).await })
+            })
+            .map_err(map_err)?;
+        resp.secrets
+            .iter()
+            .map(|s| secret_value_dto_to_dict(py, s))
+            .collect()
+    }
+
+    fn delete_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_secret(&project, &env, &path, &name).await })
+        })
+        .map_err(map_err)
+    }
 }
 
 fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyDict>> {
@@ -126,6 +398,46 @@ fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyD
     dict.set_item("name", &d.name)?;
     dict.set_item("created_at", d.created_at)?;
     dict.set_item("updated_at", d.updated_at)?;
+    Ok(dict.into())
+}
+
+fn env_dto_to_dict(py: Python<'_>, e: &cryptal_proto::EnvironmentDto) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &e.id)?;
+    dict.set_item("project_id", &e.project_id)?;
+    dict.set_item("slug", &e.slug)?;
+    dict.set_item("name", &e.name)?;
+    dict.set_item("position", e.position)?;
+    dict.set_item("created_at", e.created_at)?;
+    dict.set_item("updated_at", e.updated_at)?;
+    Ok(dict.into())
+}
+
+fn folder_dto_to_dict(py: Python<'_>, f: &cryptal_proto::FolderDto) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &f.id)?;
+    dict.set_item("environment_id", &f.environment_id)?;
+    dict.set_item("parent_id", &f.parent_id)?;
+    dict.set_item("name", &f.name)?;
+    dict.set_item("path", &f.path)?;
+    dict.set_item("created_at", f.created_at)?;
+    dict.set_item("updated_at", f.updated_at)?;
+    Ok(dict.into())
+}
+
+fn secret_value_dto_to_dict(
+    py: Python<'_>,
+    s: &cryptal_proto::SecretWithValueDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &s.id)?;
+    dict.set_item("folder_id", &s.folder_id)?;
+    dict.set_item("path", &s.path)?;
+    dict.set_item("name", &s.name)?;
+    dict.set_item("value", &s.value)?;
+    dict.set_item("current_version", s.current_version)?;
+    dict.set_item("created_at", s.created_at)?;
+    dict.set_item("updated_at", s.updated_at)?;
     Ok(dict.into())
 }
 

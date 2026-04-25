@@ -36,26 +36,23 @@ def cryptal_client(tmp_path):
 
     # macOS tmp_path is under /private/var/folders/… which exceeds the 104-char
     # SUN_LEN limit for Unix-domain sockets. Use a short path in /tmp instead.
-    short_dir = Path(tempfile.mkdtemp(prefix="cx", dir="/tmp"))
-    socket_path = short_dir / "c.sock"
-    data_dir = tmp_path / "data"
-    daemon = Path(cryptal.__file__).parent / "bin" / "cryptal-daemon"
-    assert daemon.exists(), f"daemon not bundled at {daemon}"
+    # TemporaryDirectory cleans up everything (socket file, daemon-created
+    # .lock file) on exit even when assertions fail.
+    with tempfile.TemporaryDirectory(prefix="cx", dir="/tmp") as short_dir:
+        socket_path = Path(short_dir) / "c.sock"
+        data_dir = tmp_path / "data"
+        daemon = Path(cryptal.__file__).parent / "bin" / "cryptal-daemon"
+        assert daemon.exists(), f"daemon not bundled at {daemon}"
 
-    proc = subprocess.Popen(
-        [str(daemon), "--data-dir", str(data_dir), "--socket", str(socket_path)],
-        env={**os.environ, "CRYPTAL_ROOT_KEY": random_key_b64()},
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        wait_socket(socket_path)
-        yield cryptal.Client(socket=socket_path, auto_spawn=False)
-    finally:
-        proc.terminate()
-        proc.wait(timeout=5)
+        proc = subprocess.Popen(
+            [str(daemon), "--data-dir", str(data_dir), "--socket", str(socket_path)],
+            env={**os.environ, "CRYPTAL_ROOT_KEY": random_key_b64()},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
         try:
-            socket_path.unlink(missing_ok=True)
-            short_dir.rmdir()
-        except OSError:
-            pass
+            wait_socket(socket_path)
+            yield cryptal.Client(socket=socket_path, auto_spawn=False)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
