@@ -1,8 +1,10 @@
+mod pdk_cache;
 mod projects;
 
 use crate::crypto::{unwrap_key, wrap_key, Key32, AAD_KMS_KEY};
 use crate::error::CoreError;
 use crate::Result;
+use pdk_cache::PdkCache;
 use rusqlite::{params, Connection, OpenFlags};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -16,6 +18,7 @@ pub struct Storage {
     root_key: Key32,
     #[allow(dead_code)]
     db_path: PathBuf,
+    pdk_cache: PdkCache,
 }
 
 impl fmt::Debug for Storage {
@@ -47,6 +50,7 @@ impl Storage {
             kms_key,
             root_key,
             db_path,
+            pdk_cache: PdkCache::new(),
         })
     }
 
@@ -65,6 +69,10 @@ impl Storage {
 
     pub(crate) fn kms_key(&self) -> &Key32 {
         &self.kms_key
+    }
+
+    pub(crate) fn pdk_cache(&self) -> &PdkCache {
+        &self.pdk_cache
     }
 }
 
