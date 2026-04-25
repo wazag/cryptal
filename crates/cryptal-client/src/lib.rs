@@ -1,5 +1,8 @@
 use cryptal_proto::{
-    CreateProjectRequest, ListProjectsResponse, ProblemDetails, ProjectDto, UpdateProjectRequest,
+    CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, EnvironmentDto, FolderDto,
+    ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse, ListSecretsResponse,
+    ProblemDetails, ProjectDto, PutSecretRequest, SecretWithValueDto, UpdateEnvironmentRequest,
+    UpdateFolderRequest, UpdateProjectRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -150,5 +153,202 @@ impl Client {
             title: problem.title,
             detail: problem.detail,
         })
+    }
+}
+
+impl Client {
+    // ---- Environments ----
+    pub async fn create_environment(
+        &self,
+        project: &str,
+        slug: &str,
+        name: &str,
+        position: Option<i64>,
+    ) -> Result<EnvironmentDto> {
+        self.send_json(
+            Method::POST,
+            &format!("/v1/projects/{project}/environments"),
+            &CreateEnvironmentRequest {
+                slug: slug.into(),
+                name: name.into(),
+                position,
+            },
+        )
+        .await
+    }
+
+    pub async fn get_environment(&self, project: &str, env: &str) -> Result<EnvironmentDto> {
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/projects/{project}/environments/{env}"),
+        )
+        .await
+    }
+
+    pub async fn list_environments(&self, project: &str) -> Result<ListEnvironmentsResponse> {
+        self.send_empty(Method::GET, &format!("/v1/projects/{project}/environments"))
+            .await
+    }
+
+    pub async fn update_environment(
+        &self,
+        project: &str,
+        env: &str,
+        new_name: Option<&str>,
+        new_position: Option<i64>,
+    ) -> Result<EnvironmentDto> {
+        self.send_json(
+            Method::PATCH,
+            &format!("/v1/projects/{project}/environments/{env}"),
+            &UpdateEnvironmentRequest {
+                name: new_name.map(|s| s.to_string()),
+                position: new_position,
+            },
+        )
+        .await
+    }
+
+    pub async fn delete_environment(&self, project: &str, env: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!("/v1/projects/{project}/environments/{env}"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    // ---- Folders ----
+    pub async fn create_folder(
+        &self,
+        project: &str,
+        env: &str,
+        parent_path: &str,
+        name: &str,
+    ) -> Result<FolderDto> {
+        self.send_json(
+            Method::POST,
+            &format!("/v1/projects/{project}/environments/{env}/folders"),
+            &CreateFolderRequest {
+                parent_path: parent_path.into(),
+                name: name.into(),
+            },
+        )
+        .await
+    }
+
+    pub async fn list_folders(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+    ) -> Result<ListFoldersResponse> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/projects/{project}/environments/{env}/folders?path={escaped}"),
+        )
+        .await
+    }
+
+    pub async fn update_folder(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        new_name: Option<&str>,
+        new_parent_path: Option<&str>,
+    ) -> Result<FolderDto> {
+        self.send_json(
+            Method::PATCH,
+            &format!("/v1/projects/{project}/environments/{env}/folders"),
+            &UpdateFolderRequest {
+                path: path.into(),
+                new_name: new_name.map(|s| s.to_string()),
+                new_parent_path: new_parent_path.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    pub async fn delete_folder(&self, project: &str, env: &str, path: &str) -> Result<()> {
+        let escaped = urlencoding::encode(path);
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!("/v1/projects/{project}/environments/{env}/folders?path={escaped}"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    // ---- Secrets ----
+    pub async fn put_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        value: &str,
+    ) -> Result<SecretWithValueDto> {
+        self.send_json(
+            Method::PUT,
+            &format!("/v1/projects/{project}/environments/{env}/secrets"),
+            &PutSecretRequest {
+                path: path.into(),
+                name: name.into(),
+                value: value.into(),
+            },
+        )
+        .await
+    }
+
+    pub async fn get_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}"),
+        )
+        .await
+    }
+
+    pub async fn list_secrets(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        recursive: bool,
+    ) -> Result<ListSecretsResponse> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets?path={escaped}&recursive={recursive}"
+            ),
+        )
+        .await
+    }
+
+    pub async fn delete_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<()> {
+        let escaped = urlencoding::encode(path);
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!("/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}"),
+            )
+            .await?;
+        Ok(())
     }
 }
