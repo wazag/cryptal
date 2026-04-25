@@ -2,6 +2,7 @@ mod environments;
 mod folders;
 mod pdk_cache;
 mod projects;
+mod secrets;
 
 use crate::crypto::{unwrap_key, wrap_key, Key32, AAD_KMS_KEY};
 use crate::error::CoreError;
