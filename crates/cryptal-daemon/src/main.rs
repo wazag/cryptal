@@ -1,7 +1,10 @@
+mod environments;
 mod error;
+mod folders;
 mod health;
 mod listener;
 mod projects;
+mod secrets;
 mod state;
 
 use axum::{Router, routing::get};
@@ -67,6 +70,9 @@ async fn main() -> anyhow::Result<()> {
     let app: Router = Router::new()
         .route("/v1/health", get(health::get_health))
         .merge(projects::router())
+        .merge(environments::router())
+        .merge(folders::router())
+        .merge(secrets::router())
         .with_state(state.clone());
 
     let unix = listener::bind_unix(&socket_path)?;
