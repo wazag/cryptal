@@ -13,7 +13,7 @@ impl Storage {
         let now = now_ms();
         let dek = Key32::random();
         let wrapped = wrap_key(self.kms_key(), &dek, &aad_project_dek(&id))?;
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             c.execute(
                 "INSERT INTO project (id, slug, name, dek_wrapped, created_at, updated_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
@@ -27,6 +27,22 @@ impl Storage {
                 }
                 other => CoreError::Storage(other),
             })?;
+            for (pos, (env_slug, env_name)) in [
+                ("dev",     "Development"),
+                ("staging", "Staging"),
+                ("prod",    "Production"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let env_id = Ulid::new().to_string();
+                c.execute(
+                    "INSERT INTO environment (id, project_id, slug, name, position, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+                    params![env_id, id, env_slug, env_name, pos as i64, now],
+                )?;
+                super::environments::insert_root_folder(c, &env_id, now)?;
+            }
             Ok(())
         })?;
         Ok(Project {
