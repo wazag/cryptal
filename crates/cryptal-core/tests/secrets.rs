@@ -129,3 +129,23 @@ fn tampered_ciphertext_fails() {
     let err = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap_err();
     assert!(matches!(err, CoreError::Crypto(_)), "got {err:?}");
 }
+
+#[test]
+fn list_recursive_does_not_match_underscore_wildcard_siblings() {
+    // Regression: SQL LIKE treats `_` as a single-char wildcard.
+    // Listing recursively from /db_test must NOT pick up /dbatest's secrets.
+    let (_d, s) = store();
+    s.create_folder("myapp", "dev", &p("/"), "db_test").unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "dbatest").unwrap();
+    s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value")
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value")
+        .unwrap();
+
+    let listed = s
+        .list_secrets("myapp", "dev", &p("/db_test"), true)
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].path, "/db_test");
+    assert_eq!(listed[0].value, "u_value");
+}

@@ -18,7 +18,7 @@ impl Storage {
         let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let now = now_ms();
         let folder_id = Ulid::new().to_string();
-        self.with_tx(|c| {
+        let parent_id = self.with_tx(|c| {
             let parent_id = resolve_folder_id(c, &env_id, parent_path)?;
             c.execute(
                 "INSERT INTO folder (id, environment_id, parent_id, name, path, created_at, updated_at)
@@ -33,12 +33,12 @@ impl Storage {
                 }
                 other => CoreError::Storage(other),
             })?;
-            Ok(())
+            Ok(parent_id)
         })?;
         Ok(Folder {
             id: folder_id,
             environment_id: env_id,
-            parent_id: None,
+            parent_id: Some(parent_id),
             name: name.to_string(),
             path: new_path.as_str().to_string(),
             created_at: now,
@@ -94,6 +94,17 @@ impl Storage {
         if new_name.is_none() && new_parent_path.is_none() {
             return self.get_folder_by_path(project_slug, env_slug, path);
         }
+        // Reject moving a folder onto/into its own subtree — would create a parent_id cycle.
+        if let Some(np) = new_parent_path {
+            let path_str = path.as_str();
+            let np_str = np.as_str();
+            let descendant_prefix = format!("{path_str}/");
+            if np_str == path_str || np_str.starts_with(&descendant_prefix) {
+                return Err(CoreError::Invalid(format!(
+                    "cannot move folder {path_str} into its own subtree at {np_str}"
+                )));
+            }
+        }
         let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let now = now_ms();
         let new_full_path = compute_target_path(path, new_name, new_parent_path)?;
@@ -130,19 +141,23 @@ impl Storage {
             })?;
             let old_prefix = path.as_str().to_string();
             let new_prefix = new_full_path.as_str().to_string();
-            let like_pattern = format!("{old_prefix}/%");
+            // Match descendants by prefix equality, NOT LIKE — folder names may
+            // contain '_' which is a single-char wildcard in SQL LIKE.
+            let descendant_prefix = format!("{old_prefix}/");
+            let prefix_len = descendant_prefix.len() as i64;
             c.execute(
                 "UPDATE folder
                     SET path       = ?1 || substr(path, ?2),
                         updated_at = ?3
                   WHERE environment_id = ?4
-                    AND path LIKE ?5",
+                    AND substr(path, 1, ?5) = ?6",
                 params![
                     new_prefix,
                     old_prefix.len() as i64 + 1,
                     now,
                     env_id,
-                    like_pattern
+                    prefix_len,
+                    descendant_prefix,
                 ],
             )?;
             Ok(())

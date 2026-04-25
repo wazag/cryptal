@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProjectDto {
@@ -111,7 +112,7 @@ pub struct SecretDto {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SecretWithValueDto {
     pub id: String,
     pub folder_id: String,
@@ -121,6 +122,24 @@ pub struct SecretWithValueDto {
     pub current_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+impl fmt::Debug for SecretWithValueDto {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretWithValueDto")
+            .field("id", &self.id)
+            .field("folder_id", &self.folder_id)
+            .field("path", &self.path)
+            .field("name", &self.name)
+            .field(
+                "value",
+                &format_args!("<{} bytes redacted>", self.value.len()),
+            )
+            .field("current_version", &self.current_version)
+            .field("created_at", &self.created_at)
+            .field("updated_at", &self.updated_at)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

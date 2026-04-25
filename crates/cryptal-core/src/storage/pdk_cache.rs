@@ -45,7 +45,6 @@ impl PdkCache {
         Ok(pdk)
     }
 
-    #[allow(dead_code)]
     pub fn invalidate(&self, project_id: &str) {
         let mut guard = self.inner.lock().expect("pdk cache mutex poisoned");
         guard.pop(project_id);

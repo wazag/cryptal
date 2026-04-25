@@ -196,36 +196,65 @@ impl Storage {
                 i64,
             );
             let rows: Vec<Row> = if recursive {
-                let prefix = if path.is_root() {
-                    "/%".to_string()
+                // Match descendants by prefix equality, NOT LIKE — folder names may
+                // contain '_' which is a single-char wildcard in SQL LIKE.
+                // Root case: all folders in env. Non-root: path itself + path||'/' prefix.
+                if path.is_root() {
+                    let mut stmt = c.prepare(
+                        "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
+                                s.current_version, s.created_at, s.updated_at
+                           FROM secret s
+                           JOIN folder f ON f.id = s.folder_id
+                          WHERE f.environment_id = ?1
+                            AND s.type = ?2
+                          ORDER BY f.path, s.name",
+                    )?;
+                    stmt.query_map(params![env_id, SECRET_TYPE], |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                            r.get::<_, Vec<u8>>(4)?,
+                            r.get::<_, Vec<u8>>(5)?,
+                            r.get::<_, i64>(6)?,
+                            r.get::<_, i64>(7)?,
+                            r.get::<_, i64>(8)?,
+                        ))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
                 } else {
-                    format!("{}/%", path.as_str())
-                };
-                let path_or_prefix = path.as_str().to_string();
-                let mut stmt = c.prepare(
-                    "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
-                            s.current_version, s.created_at, s.updated_at
-                       FROM secret s
-                       JOIN folder f ON f.id = s.folder_id
-                      WHERE f.environment_id = ?1
-                        AND s.type = ?2
-                        AND (f.path = ?3 OR f.path LIKE ?4)
-                      ORDER BY f.path, s.name",
-                )?;
-                stmt.query_map(params![env_id, SECRET_TYPE, path_or_prefix, prefix], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, Vec<u8>>(4)?,
-                        r.get::<_, Vec<u8>>(5)?,
-                        r.get::<_, i64>(6)?,
-                        r.get::<_, i64>(7)?,
-                        r.get::<_, i64>(8)?,
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?
+                    let path_str = path.as_str().to_string();
+                    let descendant_prefix = format!("{path_str}/");
+                    let prefix_len = descendant_prefix.len() as i64;
+                    let mut stmt = c.prepare(
+                        "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
+                                s.current_version, s.created_at, s.updated_at
+                           FROM secret s
+                           JOIN folder f ON f.id = s.folder_id
+                          WHERE f.environment_id = ?1
+                            AND s.type = ?2
+                            AND (f.path = ?3 OR substr(f.path, 1, ?4) = ?5)
+                          ORDER BY f.path, s.name",
+                    )?;
+                    stmt.query_map(
+                        params![env_id, SECRET_TYPE, path_str, prefix_len, descendant_prefix],
+                        |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, String>(2)?,
+                                r.get::<_, String>(3)?,
+                                r.get::<_, Vec<u8>>(4)?,
+                                r.get::<_, Vec<u8>>(5)?,
+                                r.get::<_, i64>(6)?,
+                                r.get::<_, i64>(7)?,
+                                r.get::<_, i64>(8)?,
+                            ))
+                        },
+                    )?
+                    .collect::<std::result::Result<Vec<_>, _>>()?
+                }
             } else {
                 let path_string = path.as_str().to_string();
                 let mut stmt = c.prepare(

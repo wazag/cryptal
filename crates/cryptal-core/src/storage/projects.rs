@@ -114,13 +114,17 @@ impl Storage {
     }
 
     pub fn delete_project(&self, slug: &str) -> Result<()> {
+        let project_id = self.lookup_project_id(slug)?;
         self.with_conn(|c| {
             let changed = c.execute("DELETE FROM project WHERE slug = ?1", params![slug])?;
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("project:{slug}")));
             }
             Ok(())
-        })
+        })?;
+        // Drop the cached PDK so it doesn't linger until LRU eviction.
+        self.pdk_cache().invalidate(&project_id);
+        Ok(())
     }
 }
 
