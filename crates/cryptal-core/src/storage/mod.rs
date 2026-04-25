@@ -1,4 +1,5 @@
 mod environments;
+mod folders;
 mod pdk_cache;
 mod projects;
 
