@@ -164,7 +164,10 @@ impl Client {
                     .block_on(async move { c.list_environments(&project).await })
             })
             .map_err(map_err)?;
-        resp.environments.iter().map(|e| env_dto_to_dict(py, e)).collect()
+        resp.environments
+            .iter()
+            .map(|e| env_dto_to_dict(py, e))
+            .collect()
     }
 
     #[pyo3(signature = (project, env, name=None, position=None))]
@@ -183,7 +186,8 @@ impl Client {
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.update_environment(&project, &env, name.as_deref(), position).await
+                    c.update_environment(&project, &env, name.as_deref(), position)
+                        .await
                 })
             })
             .map_err(map_err)?;
@@ -242,7 +246,10 @@ impl Client {
                     .block_on(async move { c.list_folders(&project, &env, &path).await })
             })
             .map_err(map_err)?;
-        resp.folders.iter().map(|f| folder_dto_to_dict(py, f)).collect()
+        resp.folders
+            .iter()
+            .map(|f| folder_dto_to_dict(py, f))
+            .collect()
     }
 
     #[pyo3(signature = (project, env, path, new_name=None, new_parent_path=None))]
@@ -264,20 +271,21 @@ impl Client {
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.update_folder(&project, &env, &path, new_name.as_deref(), new_parent_path.as_deref()).await
+                    c.update_folder(
+                        &project,
+                        &env,
+                        &path,
+                        new_name.as_deref(),
+                        new_parent_path.as_deref(),
+                    )
+                    .await
                 })
             })
             .map_err(map_err)?;
         folder_dto_to_dict(py, &dto)
     }
 
-    fn delete_folder(
-        &self,
-        py: Python<'_>,
-        project: &str,
-        env: &str,
-        path: &str,
-    ) -> PyResult<()> {
+    fn delete_folder(&self, py: Python<'_>, project: &str, env: &str, path: &str) -> PyResult<()> {
         let c = self.inner.clone();
         let project = project.to_string();
         let env = env.to_string();
@@ -330,9 +338,8 @@ impl Client {
         let name = name.to_string();
         let dto = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.get_secret(&project, &env, &path, &name).await
-                })
+                self.runtime
+                    .block_on(async move { c.get_secret(&project, &env, &path, &name).await })
             })
             .map_err(map_err)?;
         secret_value_dto_to_dict(py, &dto)
@@ -353,12 +360,14 @@ impl Client {
         let path = path.to_string();
         let resp = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.list_secrets(&project, &env, &path, recursive).await
-                })
+                self.runtime
+                    .block_on(async move { c.list_secrets(&project, &env, &path, recursive).await })
             })
             .map_err(map_err)?;
-        resp.secrets.iter().map(|s| secret_value_dto_to_dict(py, s)).collect()
+        resp.secrets
+            .iter()
+            .map(|s| secret_value_dto_to_dict(py, s))
+            .collect()
     }
 
     fn delete_secret(
@@ -375,9 +384,8 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         py.allow_threads(|| {
-            self.runtime.block_on(async move {
-                c.delete_secret(&project, &env, &path, &name).await
-            })
+            self.runtime
+                .block_on(async move { c.delete_secret(&project, &env, &path, &name).await })
         })
         .map_err(map_err)
     }
@@ -417,7 +425,10 @@ fn folder_dto_to_dict(py: Python<'_>, f: &cryptal_proto::FolderDto) -> PyResult<
     Ok(dict.into())
 }
 
-fn secret_value_dto_to_dict(py: Python<'_>, s: &cryptal_proto::SecretWithValueDto) -> PyResult<Py<PyDict>> {
+fn secret_value_dto_to_dict(
+    py: Python<'_>,
+    s: &cryptal_proto::SecretWithValueDto,
+) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     dict.set_item("id", &s.id)?;
     dict.set_item("folder_id", &s.folder_id)?;

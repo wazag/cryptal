@@ -22,7 +22,9 @@ impl FolderPath {
             return Ok(Self::root());
         }
         if !trimmed.starts_with('/') {
-            return Err(CoreError::Invalid(format!("path must start with '/': {input:?}")));
+            return Err(CoreError::Invalid(format!(
+                "path must start with '/': {input:?}"
+            )));
         }
         if trimmed.len() > MAX_LEN {
             return Err(CoreError::Invalid(format!("path > {MAX_LEN} chars")));
@@ -35,7 +37,9 @@ impl FolderPath {
         }
         let segments: Vec<&str> = trimmed[1..].split('/').collect();
         if segments.len() > MAX_SEGMENTS {
-            return Err(CoreError::Invalid(format!("path > {MAX_SEGMENTS} segments")));
+            return Err(CoreError::Invalid(format!(
+                "path > {MAX_SEGMENTS} segments"
+            )));
         }
         for seg in &segments {
             validate_segment(seg)?;
@@ -133,7 +137,7 @@ mod tests {
 
     #[test]
     fn parse_caps_size() {
-        let too_deep = "/".to_string() + &"a/".repeat(17).trim_end_matches('/');
+        let too_deep = format!("/{}", "a/".repeat(17).trim_end_matches('/'));
         assert!(FolderPath::parse(&too_deep).is_err());
         let too_long = "/".to_string() + &"a".repeat(300);
         assert!(FolderPath::parse(&too_long).is_err());
@@ -146,7 +150,16 @@ mod tests {
         let p = FolderPath::parse("/db/postgres/prod").unwrap();
         assert_eq!(p.parent().unwrap().as_str(), "/db/postgres");
         assert_eq!(p.parent().unwrap().parent().unwrap().as_str(), "/db");
-        assert_eq!(p.parent().unwrap().parent().unwrap().parent().unwrap().as_str(), "/");
+        assert_eq!(
+            p.parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .as_str(),
+            "/"
+        );
     }
 
     #[test]

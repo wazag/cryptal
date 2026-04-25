@@ -1,7 +1,7 @@
-use crate::crypto::{aad_project_dek, unwrap_key, Key32};
 use crate::Result;
+use crate::crypto::{Key32, aad_project_dek, unwrap_key};
 use lru::LruCache;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
 
@@ -38,15 +38,14 @@ impl PdkCache {
                 |r| r.get(0),
             )
             .optional()?
-            .ok_or_else(|| {
-                crate::CoreError::NotFound(format!("project_id:{project_id}"))
-            })?;
+            .ok_or_else(|| crate::CoreError::NotFound(format!("project_id:{project_id}")))?;
         let pdk = unwrap_key(kms_key, &wrapped, &aad_project_dek(project_id))?;
         let mut guard = self.inner.lock().expect("pdk cache mutex poisoned");
         guard.put(project_id.to_string(), pdk.clone());
         Ok(pdk)
     }
 
+    #[allow(dead_code)]
     pub fn invalidate(&self, project_id: &str) {
         let mut guard = self.inner.lock().expect("pdk cache mutex poisoned");
         guard.pop(project_id);
@@ -56,7 +55,7 @@ impl PdkCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::{wrap_key, Key32, AAD_KMS_KEY};
+    use crate::crypto::{AAD_KMS_KEY, Key32, wrap_key};
     use rusqlite::Connection;
 
     fn fresh_db_with_project(project_id: &str, pdk: &Key32, kms: &Key32) -> Connection {

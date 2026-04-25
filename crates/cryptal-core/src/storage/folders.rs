@@ -1,9 +1,9 @@
-use super::{now_ms, Storage};
+use super::{Storage, now_ms};
+use crate::Result;
 use crate::domain::Folder;
 use crate::error::CoreError;
 use crate::path::FolderPath;
-use crate::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use ulid::Ulid;
 
 impl Storage {
@@ -87,7 +87,9 @@ impl Storage {
         new_parent_path: Option<&FolderPath>,
     ) -> Result<Folder> {
         if path.is_root() {
-            return Err(CoreError::Invalid("cannot move or rename root folder".into()));
+            return Err(CoreError::Invalid(
+                "cannot move or rename root folder".into(),
+            ));
         }
         if new_name.is_none() && new_parent_path.is_none() {
             return self.get_folder_by_path(project_slug, env_slug, path);
@@ -110,7 +112,13 @@ impl Storage {
                         parent_id  = COALESCE(?3, parent_id),
                         updated_at = ?4
                   WHERE id = ?5",
-                params![new_name, new_full_path.as_str(), new_parent_id, now, folder_id],
+                params![
+                    new_name,
+                    new_full_path.as_str(),
+                    new_parent_id,
+                    now,
+                    folder_id
+                ],
             )
             .map_err(|e| match e {
                 rusqlite::Error::SqliteFailure(err, _)
@@ -129,7 +137,13 @@ impl Storage {
                         updated_at = ?3
                   WHERE environment_id = ?4
                     AND path LIKE ?5",
-                params![new_prefix, old_prefix.len() as i64 + 1, now, env_id, like_pattern],
+                params![
+                    new_prefix,
+                    old_prefix.len() as i64 + 1,
+                    now,
+                    env_id,
+                    like_pattern
+                ],
             )?;
             Ok(())
         })?;
@@ -186,11 +200,7 @@ impl Storage {
         })
     }
 
-    pub(crate) fn resolve_folder_id_for(
-        &self,
-        env_id: &str,
-        path: &FolderPath,
-    ) -> Result<String> {
+    pub(crate) fn resolve_folder_id_for(&self, env_id: &str, path: &FolderPath) -> Result<String> {
         self.with_conn(|c| resolve_folder_id(c, env_id, path))
     }
 }

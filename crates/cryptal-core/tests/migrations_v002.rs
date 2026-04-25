@@ -12,8 +12,14 @@ fn v002_adds_timestamps_to_environment_and_folder() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert!(env_cols.contains(&"created_at".to_string()), "env cols: {env_cols:?}");
-    assert!(env_cols.contains(&"updated_at".to_string()), "env cols: {env_cols:?}");
+    assert!(
+        env_cols.contains(&"created_at".to_string()),
+        "env cols: {env_cols:?}"
+    );
+    assert!(
+        env_cols.contains(&"updated_at".to_string()),
+        "env cols: {env_cols:?}"
+    );
 
     let folder_cols: Vec<String> = conn
         .prepare("PRAGMA table_info(folder)")
@@ -22,5 +28,8 @@ fn v002_adds_timestamps_to_environment_and_folder() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert!(folder_cols.contains(&"updated_at".to_string()), "folder cols: {folder_cols:?}");
+    assert!(
+        folder_cols.contains(&"updated_at".to_string()),
+        "folder cols: {folder_cols:?}"
+    );
 }

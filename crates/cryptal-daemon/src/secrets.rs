@@ -1,14 +1,12 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
+    Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, put},
-    Json, Router,
 };
 use cryptal_core::FolderPath;
-use cryptal_proto::{
-    ListSecretsResponse, PutSecretRequest, SecretWithValueDto,
-};
+use cryptal_proto::{ListSecretsResponse, PutSecretRequest, SecretWithValueDto};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -59,7 +57,8 @@ async fn put_one(
     Json(req): Json<PutSecretRequest>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&req.path)?;
-    s.storage.put_secret(&project, &env, &path, &req.name, &req.value)?;
+    s.storage
+        .put_secret(&project, &env, &path, &req.name, &req.value)?;
     let full = s.storage.get_secret(&project, &env, &path, &req.name)?;
     Ok(Json(to_dto(full)))
 }
@@ -70,7 +69,9 @@ async fn get_one(
     Query(q): Query<GetQuery>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    Ok(Json(to_dto(s.storage.get_secret(&project, &env, &path, &name)?)))
+    Ok(Json(to_dto(
+        s.storage.get_secret(&project, &env, &path, &name)?,
+    )))
 }
 
 async fn list(

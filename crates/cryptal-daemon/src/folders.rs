@@ -1,14 +1,12 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
+    Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::post,
-    Json, Router,
 };
 use cryptal_core::FolderPath;
-use cryptal_proto::{
-    CreateFolderRequest, FolderDto, ListFoldersResponse, UpdateFolderRequest,
-};
+use cryptal_proto::{CreateFolderRequest, FolderDto, ListFoldersResponse, UpdateFolderRequest};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -47,7 +45,8 @@ async fn create(
 ) -> Result<Json<FolderDto>, ApiError> {
     let parent = FolderPath::parse(&req.parent_path)?;
     Ok(Json(to_dto(
-        s.storage.create_folder(&project, &env, &parent, &req.name)?,
+        s.storage
+            .create_folder(&project, &env, &parent, &req.name)?,
     )))
 }
 

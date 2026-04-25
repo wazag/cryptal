@@ -1,9 +1,9 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
+    Json, Router,
     extract::{Path, State},
     http::StatusCode,
     routing::{get, post},
-    Json, Router,
 };
 use cryptal_proto::{
     CreateEnvironmentRequest, EnvironmentDto, ListEnvironmentsResponse, UpdateEnvironmentRequest,
@@ -38,9 +38,12 @@ async fn create(
     Path(project): Path<String>,
     Json(req): Json<CreateEnvironmentRequest>,
 ) -> Result<Json<EnvironmentDto>, ApiError> {
-    Ok(Json(to_dto(
-        s.storage.create_environment(&project, &req.slug, &req.name, req.position)?,
-    )))
+    Ok(Json(to_dto(s.storage.create_environment(
+        &project,
+        &req.slug,
+        &req.name,
+        req.position,
+    )?)))
 }
 
 async fn list(

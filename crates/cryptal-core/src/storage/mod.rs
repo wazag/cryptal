@@ -4,11 +4,10 @@ mod pdk_cache;
 mod projects;
 mod secrets;
 
-use crate::crypto::{unwrap_key, wrap_key, Key32, AAD_KMS_KEY};
-use crate::error::CoreError;
 use crate::Result;
+use crate::crypto::{AAD_KMS_KEY, Key32, unwrap_key, wrap_key};
 use pdk_cache::PdkCache;
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, params};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -81,7 +80,9 @@ impl Storage {
 
 fn load_or_create_kms_key(conn: &Connection, root_key: &Key32) -> Result<Key32> {
     let existing: Option<Vec<u8>> = conn
-        .query_row("SELECT key_wrapped FROM kms_key WHERE id = 1", [], |r| r.get(0))
+        .query_row("SELECT key_wrapped FROM kms_key WHERE id = 1", [], |r| {
+            r.get(0)
+        })
         .ok();
     if let Some(wrapped) = existing {
         return unwrap_key(root_key, &wrapped, AAD_KMS_KEY);
@@ -107,6 +108,7 @@ pub(crate) fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CoreError;
     use tempfile::tempdir;
 
     #[test]

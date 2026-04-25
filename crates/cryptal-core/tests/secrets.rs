@@ -1,12 +1,19 @@
-use cryptal_core::{crypto::Key32, CoreError, FolderPath, Storage};
+use cryptal_core::{CoreError, FolderPath, Storage, crypto::Key32};
 use tempfile::tempdir;
 
 fn store() -> (tempfile::TempDir, Storage) {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App").unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db").unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::parse("/db").unwrap(), "postgres").unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+        .unwrap();
+    s.create_folder(
+        "myapp",
+        "dev",
+        &FolderPath::parse("/db").unwrap(),
+        "postgres",
+    )
+    .unwrap();
     (dir, s)
 }
 
@@ -31,12 +38,15 @@ fn put_then_get_round_trip() {
 #[test]
 fn put_again_bumps_version() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1").unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1")
+        .unwrap();
     let v2 = s
         .put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2")
         .unwrap();
     assert_eq!(v2.current_version, 2);
-    let got = s.get_secret("myapp", "dev", &p("/db/postgres"), "host").unwrap();
+    let got = s
+        .get_secret("myapp", "dev", &p("/db/postgres"), "host")
+        .unwrap();
     assert_eq!(got.value, "v2");
     assert_eq!(got.current_version, 2);
 }
@@ -44,8 +54,10 @@ fn put_again_bumps_version() {
 #[test]
 fn list_folder_only() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "outer").unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner").unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "outer")
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner")
+        .unwrap();
     let outer = s.list_secrets("myapp", "dev", &p("/db"), false).unwrap();
     assert_eq!(outer.len(), 1);
     assert_eq!(outer[0].value, "outer");
@@ -54,8 +66,10 @@ fn list_folder_only() {
 #[test]
 fn list_recursive_walks_subtree() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "outer").unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner").unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "outer")
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner")
+        .unwrap();
     let all = s.list_secrets("myapp", "dev", &p("/db"), true).unwrap();
     assert_eq!(all.len(), 2);
     let paths: Vec<&str> = all.iter().map(|x| x.path.as_str()).collect();
@@ -66,7 +80,8 @@ fn list_recursive_walks_subtree() {
 #[test]
 fn delete_then_get_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1").unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1")
+        .unwrap();
     s.delete_secret("myapp", "dev", &p("/db"), "host").unwrap();
     assert!(matches!(
         s.get_secret("myapp", "dev", &p("/db"), "host"),
@@ -98,8 +113,10 @@ fn tampered_ciphertext_fails() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App").unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db").unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "localhost").unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "localhost")
+        .unwrap();
     {
         let conn = rusqlite::Connection::open(dir.path().join("cryptal.db")).unwrap();
         conn.execute(

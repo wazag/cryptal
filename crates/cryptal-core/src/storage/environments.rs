@@ -1,8 +1,8 @@
-use super::{now_ms, Storage};
+use super::{Storage, now_ms};
+use crate::Result;
 use crate::domain::{Environment, Folder};
 use crate::error::CoreError;
-use crate::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use ulid::Ulid;
 
 const ROOT_FOLDER_NAME: &str = "";

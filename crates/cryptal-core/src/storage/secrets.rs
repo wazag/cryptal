@@ -1,11 +1,11 @@
 use super::folders::resolve_folder_id;
-use super::{now_ms, Storage};
-use crate::crypto::{aad_secret_value, Aead256};
+use super::{Storage, now_ms};
+use crate::Result;
+use crate::crypto::{Aead256, aad_secret_value};
 use crate::domain::{Secret, SecretWithValue};
 use crate::error::CoreError;
 use crate::path::FolderPath;
-use crate::Result;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 use ulid::Ulid;
 
 const SECRET_TYPE: &str = "shared";
@@ -52,16 +52,22 @@ impl Storage {
                     "INSERT INTO secret (id, folder_id, name, value_ct, value_nonce, type,
                                          current_version, created_at, updated_at)
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
-                    params![secret_id, folder_id, name, ct, nonce.to_vec(), SECRET_TYPE, version, now],
+                    params![
+                        secret_id,
+                        folder_id,
+                        name,
+                        ct,
+                        nonce.to_vec(),
+                        SECRET_TYPE,
+                        version,
+                        now
+                    ],
                 )
                 .map_err(|e| match e {
                     rusqlite::Error::SqliteFailure(err, _)
                         if err.code == rusqlite::ErrorCode::ConstraintViolation =>
                     {
-                        CoreError::AlreadyExists(format!(
-                            "secret:{}/{}",
-                            folder_path_string, name
-                        ))
+                        CoreError::AlreadyExists(format!("secret:{}/{}", folder_path_string, name))
                     }
                     other => CoreError::Storage(other),
                 })?;
@@ -80,7 +86,14 @@ impl Storage {
                 "INSERT INTO secret_version
                    (id, secret_id, version, value_ct, value_nonce, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![Ulid::new().to_string(), secret_id, version, ct, nonce.to_vec(), now],
+                params![
+                    Ulid::new().to_string(),
+                    secret_id,
+                    version,
+                    ct,
+                    nonce.to_vec(),
+                    now
+                ],
             )?;
             Ok(Secret {
                 id: secret_id,
@@ -130,18 +143,16 @@ impl Storage {
                     },
                 )
                 .map_err(|e| match e {
-                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(format!(
-                        "secret:{}/{}",
-                        path_string, name
-                    )),
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
                     other => CoreError::Storage(other),
                 })?;
             let (id, ct, nonce, version, created_at, updated_at) = row;
             let aad = aad_secret_value(&id, version as u32);
             let pt = aead.open(&ct, &nonce, &aad)?;
-            let value = String::from_utf8(pt).map_err(|_| {
-                CoreError::Crypto("secret plaintext is not valid UTF-8".into())
-            })?;
+            let value = String::from_utf8(pt)
+                .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
             Ok(SecretWithValue {
                 id,
                 folder_id: folder_id.clone(),
@@ -173,7 +184,17 @@ impl Storage {
         let aead = Aead256::new(&pdk);
 
         self.with_conn(|c| {
-            type Row = (String, String, String, String, Vec<u8>, Vec<u8>, i64, i64, i64);
+            type Row = (
+                String,
+                String,
+                String,
+                String,
+                Vec<u8>,
+                Vec<u8>,
+                i64,
+                i64,
+                i64,
+            );
             let rows: Vec<Row> = if recursive {
                 let prefix = if path.is_root() {
                     "/%".to_string()
@@ -191,22 +212,19 @@ impl Storage {
                         AND (f.path = ?3 OR f.path LIKE ?4)
                       ORDER BY f.path, s.name",
                 )?;
-                stmt.query_map(
-                    params![env_id, SECRET_TYPE, path_or_prefix, prefix],
-                    |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                            r.get::<_, String>(3)?,
-                            r.get::<_, Vec<u8>>(4)?,
-                            r.get::<_, Vec<u8>>(5)?,
-                            r.get::<_, i64>(6)?,
-                            r.get::<_, i64>(7)?,
-                            r.get::<_, i64>(8)?,
-                        ))
-                    },
-                )?
+                stmt.query_map(params![env_id, SECRET_TYPE, path_or_prefix, prefix], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Vec<u8>>(4)?,
+                        r.get::<_, Vec<u8>>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, i64>(7)?,
+                        r.get::<_, i64>(8)?,
+                    ))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?
             } else {
                 let path_string = path.as_str().to_string();
@@ -240,9 +258,8 @@ impl Storage {
             for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows {
                 let aad = aad_secret_value(&id, version as u32);
                 let pt = aead.open(&ct, &nonce, &aad)?;
-                let value = String::from_utf8(pt).map_err(|_| {
-                    CoreError::Crypto("secret plaintext is not valid UTF-8".into())
-                })?;
+                let value = String::from_utf8(pt)
+                    .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
                 out.push(SecretWithValue {
                     id,
                     folder_id,
