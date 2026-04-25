@@ -72,6 +72,12 @@ fn list_recursive_walks_subtree() {
         .unwrap();
     let all = s.list_secrets("myapp", "dev", &p("/db"), true).unwrap();
     assert_eq!(all.len(), 2);
+    let by_path: std::collections::HashMap<&str, &str> = all
+        .iter()
+        .map(|s| (s.path.as_str(), s.value.as_str()))
+        .collect();
+    assert_eq!(by_path.get("/db"), Some(&"outer"));
+    assert_eq!(by_path.get("/db/postgres"), Some(&"inner"));
     let paths: Vec<&str> = all.iter().map(|x| x.path.as_str()).collect();
     assert!(paths.contains(&"/db"));
     assert!(paths.contains(&"/db/postgres"));

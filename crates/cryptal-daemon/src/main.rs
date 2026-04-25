@@ -3,6 +3,7 @@ mod error;
 mod folders;
 mod health;
 mod listener;
+mod lock;
 mod projects;
 mod secrets;
 mod state;
@@ -64,6 +65,14 @@ async fn main() -> anyhow::Result<()> {
         .expect("could not resolve config dir");
     let socket_path = args.socket.unwrap_or_else(listener::default_socket_path);
 
+    // Single-instance lock: prevents two daemons from racing the socket
+    // bind or writing the DB concurrently. Held for the lifetime of the
+    // process; OS releases it on exit (clean or crash).
+    let lock_path = socket_path.with_extension("lock");
+    let _lock = lock::acquire(&lock_path).map_err(|e| {
+        anyhow::anyhow!("cannot start cryptal-daemon: {e}. Another instance may be running.")
+    })?;
+
     let root_key = load_root_key(&config_dir)?;
     let state = state::AppState::new(data_dir.join("cryptal.db"), root_key)?;
 
@@ -78,6 +87,18 @@ async fn main() -> anyhow::Result<()> {
     let unix = listener::bind_unix(&socket_path)?;
     tracing::info!(socket=?socket_path, "cryptal-daemon listening");
 
-    axum::serve(unix, app).await?;
+    axum::serve(unix, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut sigterm = signal(SignalKind::terminate()).expect("install SIGTERM handler");
+    let mut sigint = signal(SignalKind::interrupt()).expect("install SIGINT handler");
+    tokio::select! {
+        _ = sigterm.recv() => tracing::info!("SIGTERM received, shutting down"),
+        _ = sigint.recv()  => tracing::info!("SIGINT received, shutting down"),
+    }
 }

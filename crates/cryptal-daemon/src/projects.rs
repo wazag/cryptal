@@ -2,6 +2,7 @@ use crate::{error::ApiError, state::AppState};
 use axum::{
     Json, Router,
     extract::{Path, State},
+    http::StatusCode,
     routing::{get, post},
 };
 use cryptal_proto::{CreateProjectRequest, ListProjectsResponse, ProjectDto, UpdateProjectRequest};
@@ -57,7 +58,10 @@ async fn update(
     Ok(Json(to_dto(p)))
 }
 
-async fn destroy(State(s): State<AppState>, Path(slug): Path<String>) -> Result<(), ApiError> {
+async fn destroy(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<StatusCode, ApiError> {
     s.storage.delete_project(&slug)?;
-    Ok(())
+    Ok(StatusCode::NO_CONTENT)
 }

@@ -30,8 +30,11 @@ def test_recursive_list(cryptal_client):
     c.secrets.put("myapp", "dev", path="/db", name="host", value="outer")
     c.secrets.put("myapp", "dev", path="/db/postgres", name="host", value="inner")
     flat = c.secrets.list("myapp", "dev", path="/", recursive=True)
-    paths = sorted((s["path"], s["name"]) for s in flat)
-    assert paths == [("/db", "host"), ("/db/postgres", "host")]
+    by_path = {(s["path"], s["name"]): s["value"] for s in flat}
+    assert by_path == {
+        ("/db", "host"): "outer",
+        ("/db/postgres", "host"): "inner",
+    }
 
 
 def test_missing_secret_keyerror(cryptal_client):
