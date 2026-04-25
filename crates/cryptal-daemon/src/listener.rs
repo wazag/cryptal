@@ -1,0 +1,32 @@
+use std::path::{Path, PathBuf};
+use tokio::net::UnixListener;
+
+pub fn default_socket_path() -> PathBuf {
+    if let Ok(p) = std::env::var("CRYPTAL_SOCKET") {
+        return PathBuf::from(p);
+    }
+    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return PathBuf::from(run).join("cryptal.sock");
+    }
+    let tmp = std::env::temp_dir();
+    let uid = unsafe { libc::getuid() };
+    tmp.join(format!("cryptal-{uid}.sock"))
+}
+
+pub fn bind_unix(path: &Path) -> std::io::Result<UnixListener> {
+    if path.exists() {
+        // Stale socket from a crashed daemon; safe to remove since we hold the
+        // file lock before calling this in `main`.
+        std::fs::remove_file(path)?;
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let listener = UnixListener::bind(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(listener)
+}

@@ -1,0 +1,74 @@
+"""Socket discovery + daemon spawn.
+
+Keeps daemon lifecycle transparent to the Python caller. First import tries
+to connect to the default socket; if the socket is absent, forks the
+bundled daemon binary and waits for readiness.
+"""
+from __future__ import annotations
+
+import os
+import sys
+import time
+import socket
+import subprocess
+from pathlib import Path
+from importlib.resources import files
+
+
+def default_socket_path() -> Path:
+    env = os.environ.get("CRYPTAL_SOCKET")
+    if env:
+        return Path(env)
+    if sys.platform == "win32":
+        raise NotImplementedError("Windows support lands in phase 1.E")
+    run_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if run_dir:
+        return Path(run_dir) / "cryptal.sock"
+    return Path(f"/tmp/cryptal-{os.getuid()}.sock")
+
+
+def bundled_daemon_path() -> Path:
+    binary = "cryptal-daemon.exe" if sys.platform == "win32" else "cryptal-daemon"
+    candidate = files("cryptal").joinpath("bin", binary)
+    path = Path(str(candidate))
+    if not path.exists():
+        raise FileNotFoundError(
+            f"cryptal daemon binary not bundled at {path}. "
+            "Build with `maturin develop` or install a released wheel."
+        )
+    return path
+
+
+def socket_is_alive(path: Path) -> bool:
+    if not path.exists():
+        return False
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.5)
+        s.connect(str(path))
+        s.close()
+        return True
+    except OSError:
+        return False
+
+
+def ensure_daemon(socket_path: Path | None = None, timeout_s: float = 3.0) -> Path:
+    path = socket_path or default_socket_path()
+    if socket_is_alive(path):
+        return path
+    daemon = bundled_daemon_path()
+    env = os.environ.copy()
+    env["CRYPTAL_SOCKET"] = str(path)
+    subprocess.Popen(
+        [str(daemon), "--socket", str(path)],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        if socket_is_alive(path):
+            return path
+        time.sleep(0.1)
+    raise RuntimeError(f"cryptal daemon did not come up on {path} within {timeout_s}s")

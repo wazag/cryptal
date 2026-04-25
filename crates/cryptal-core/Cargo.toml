@@ -1,0 +1,27 @@
+[package]
+name = "cryptal-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+ulid.workspace = true
+rusqlite = { version = "0.32", features = ["bundled"] }
+refinery = { version = "0.8", features = ["rusqlite"] }
+aes-gcm = "0.10"
+argon2 = "0.5"
+rand = "0.8"
+getrandom = "0.2"
+zeroize = { version = "1", features = ["zeroize_derive"] }
+subtle = "2"
+base64 = "0.22"
+dirs = "5"
+time = { version = "0.3", features = ["serde", "formatting"] }
+
+[dev-dependencies]
+tempfile = "3"

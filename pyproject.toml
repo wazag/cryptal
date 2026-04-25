@@ -1,0 +1,26 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "cryptal"
+version = "0.1.0"
+description = "Local, infrastructure-free secrets manager (Infisical-style)"
+requires-python = ">=3.10"
+readme = "README.md"
+license = { text = "MIT OR Apache-2.0" }
+authors = [{ name = "cryptal contributors" }]
+classifiers = [
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Rust",
+]
+
+[tool.maturin]
+manifest-path = "crates/cryptal-py/Cargo.toml"
+python-source = "python"
+module-name = "cryptal.cryptal_rust"
+features = ["pyo3/extension-module"]
+include = [
+    { path = "python/cryptal/bin/*", format = "sdist" },
+]
