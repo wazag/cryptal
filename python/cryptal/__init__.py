@@ -10,7 +10,7 @@ from .cryptal_rust import Client as NativeClient
 __all__ = ["Client", "ensure_daemon"]
 
 
-class ProjectsApi:
+class ProjectsAPI:
     def __init__(self, native: NativeClient) -> None:
         self.native = native
 
@@ -42,4 +42,4 @@ class Client:
             if auto_spawn:
                 ensure_daemon(Path(socket_path))
         self.native = NativeClient(socket_path)
-        self.projects = ProjectsApi(self.native)
+        self.projects = ProjectsAPI(self.native)

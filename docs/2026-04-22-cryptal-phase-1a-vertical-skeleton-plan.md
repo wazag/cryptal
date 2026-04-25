@@ -2161,7 +2161,7 @@ from .cryptal_rust import Client as NativeClient
 __all__ = ["Client", "ensure_daemon"]
 
 
-class ProjectsApi:
+class ProjectsAPI:
     def __init__(self, native: NativeClient) -> None:
         self.native = native
 
@@ -2193,10 +2193,10 @@ class Client:
             if auto_spawn:
                 ensure_daemon(Path(socket_path))
         self.native = NativeClient(socket_path)
-        self.projects = ProjectsApi(self.native)
+        self.projects = ProjectsAPI(self.native)
 ```
 
-Names follow the project rule (no leading underscores). `NativeClient` is an import alias to avoid collision with the public `Client`. `ProjectsApi` is deliberately public-looking — users interact with it via `client.projects.*`.
+Names follow the project rule (no leading underscores). `NativeClient` is an import alias to avoid collision with the public `Client`. `ProjectsAPI` is deliberately public-looking — users interact with it via `client.projects.*`.
 
 - [ ] **Step 4: Create `py.typed` marker**
 
