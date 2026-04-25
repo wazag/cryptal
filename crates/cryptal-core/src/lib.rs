@@ -4,7 +4,7 @@ pub mod error;
 pub mod migrations;
 pub mod path;
 pub mod storage;
-pub use domain::Project;
+pub use domain::{Environment, Folder, Project, Secret, SecretWithValue};
 pub use error::{CoreError, Result};
 pub use path::FolderPath;
 pub use storage::Storage;
