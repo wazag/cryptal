@@ -5,9 +5,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post},
 };
-use cryptal_proto::{
-    CreateTagRequest, ListTagsResponse, TagDto, UpdateTagRequest,
-};
+use cryptal_proto::{CreateTagRequest, ListTagsResponse, TagDto, UpdateTagRequest};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -32,9 +30,11 @@ async fn create(
     Path(project): Path<String>,
     Json(req): Json<CreateTagRequest>,
 ) -> Result<Json<TagDto>, ApiError> {
-    Ok(Json(to_dto(
-        s.storage.create_tag(&project, &req.slug, req.color.as_deref())?,
-    )))
+    Ok(Json(to_dto(s.storage.create_tag(
+        &project,
+        &req.slug,
+        req.color.as_deref(),
+    )?)))
 }
 
 async fn list(

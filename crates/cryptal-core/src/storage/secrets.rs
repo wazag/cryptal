@@ -503,13 +503,27 @@ fn fetch_tags_for_secret(
     Ok(rows)
 }
 
+/// Row shape returned by `list_candidate_secrets`:
+/// (id, folder_id, folder_path, name, value_ct, value_nonce, current_version, created_at, updated_at)
+type SecretRow = (
+    String,
+    String,
+    String,
+    String,
+    Vec<u8>,
+    Vec<u8>,
+    i64,
+    i64,
+    i64,
+);
+
 fn list_candidate_secrets(
     conn: &rusqlite::Connection,
     env_id: &str,
     path: &FolderPath,
     recursive: bool,
     filter_tags: &[String],
-) -> Result<Vec<(String, String, String, String, Vec<u8>, Vec<u8>, i64, i64, i64)>> {
+) -> Result<Vec<SecretRow>> {
     let mut sql = String::from(
         "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
                 s.current_version, s.created_at, s.updated_at

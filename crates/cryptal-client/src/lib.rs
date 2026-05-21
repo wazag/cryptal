@@ -2,8 +2,8 @@ use cryptal_proto::{
     CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, CreateTagRequest,
     EnvironmentDto, FolderDto, ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse,
     ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, ProblemDetails, ProjectDto,
-    PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto,
-    TagDto, UpdateEnvironmentRequest, UpdateFolderRequest, UpdateProjectRequest, UpdateTagRequest,
+    PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
+    UpdateEnvironmentRequest, UpdateFolderRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -437,11 +437,8 @@ impl Client {
     }
 
     pub async fn get_tag(&self, project: &str, slug: &str) -> Result<TagDto> {
-        self.send_empty(
-            Method::GET,
-            &format!("/v1/projects/{project}/tags/{slug}"),
-        )
-        .await
+        self.send_empty(Method::GET, &format!("/v1/projects/{project}/tags/{slug}"))
+            .await
     }
 
     pub async fn list_tags(&self, project: &str) -> Result<ListTagsResponse> {

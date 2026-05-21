@@ -7,12 +7,7 @@ use rusqlite::params;
 use ulid::Ulid;
 
 impl Storage {
-    pub fn create_tag(
-        &self,
-        project_slug: &str,
-        slug: &str,
-        color: Option<&str>,
-    ) -> Result<Tag> {
+    pub fn create_tag(&self, project_slug: &str, slug: &str, color: Option<&str>) -> Result<Tag> {
         validate_tag_slug(slug)?;
         validate_tag_color(color)?;
         let project_id = self.lookup_project_id(project_slug)?;
@@ -58,9 +53,7 @@ impl Storage {
                 },
             )
             .map_err(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => {
-                    CoreError::NotFound(format!("tag:{slug}"))
-                }
+                rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(format!("tag:{slug}")),
                 other => CoreError::Storage(other),
             })
         })
@@ -118,10 +111,7 @@ impl Storage {
                     rusqlite::Error::SqliteFailure(err, _)
                         if err.code == rusqlite::ErrorCode::ConstraintViolation =>
                     {
-                        CoreError::AlreadyExists(format!(
-                            "tag:{}",
-                            new_slug.unwrap_or(slug)
-                        ))
+                        CoreError::AlreadyExists(format!("tag:{}", new_slug.unwrap_or(slug)))
                     }
                     other => CoreError::Storage(other),
                 })?;
@@ -156,9 +146,7 @@ impl Storage {
                 |r| r.get::<_, String>(0),
             )
             .map_err(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => {
-                    CoreError::NotFound(format!("tag:{slug}"))
-                }
+                rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(format!("tag:{slug}")),
                 other => CoreError::Storage(other),
             })
         })
@@ -186,9 +174,9 @@ impl Storage {
                     |r| r.get(0),
                 )
                 .map_err(|e| match e {
-                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(
-                        format!("secret:{}/{}", path_string, secret_name),
-                    ),
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, secret_name))
+                    }
                     other => CoreError::Storage(other),
                 })?;
             // Idempotent — second attach silently succeeds.
@@ -222,9 +210,9 @@ impl Storage {
                     |r| r.get(0),
                 )
                 .map_err(|e| match e {
-                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(
-                        format!("secret:{}/{}", path_string, secret_name),
-                    ),
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, secret_name))
+                    }
                     other => CoreError::Storage(other),
                 })?;
             // Idempotent — zero rows affected is still Ok.

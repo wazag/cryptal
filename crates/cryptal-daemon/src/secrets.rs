@@ -101,7 +101,9 @@ async fn put_one(
         &req.value,
         req.comment.as_deref(),
     )?;
-    let full = s.storage.get_secret(&project, &env, &path, &req.name, false)?;
+    let full = s
+        .storage
+        .get_secret(&project, &env, &path, &req.name, false)?;
     Ok(Json(to_dto(full)))
 }
 
@@ -111,10 +113,13 @@ async fn get_one(
     Query(q): Query<GetQuery>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    Ok(Json(to_dto(
-        s.storage
-            .get_secret(&project, &env, &path, &name, q.include_tags)?,
-    )))
+    Ok(Json(to_dto(s.storage.get_secret(
+        &project,
+        &env,
+        &path,
+        &name,
+        q.include_tags,
+    )?)))
 }
 
 async fn list(
@@ -216,8 +221,7 @@ async fn attach_tag(
     Query(q): Query<GetQuery>,
 ) -> Result<StatusCode, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    s.storage
-        .attach_tag(&project, &env, &path, &name, &tag)?;
+    s.storage.attach_tag(&project, &env, &path, &name, &tag)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -227,7 +231,6 @@ async fn detach_tag(
     Query(q): Query<GetQuery>,
 ) -> Result<StatusCode, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    s.storage
-        .detach_tag(&project, &env, &path, &name, &tag)?;
+    s.storage.detach_tag(&project, &env, &path, &name, &tag)?;
     Ok(StatusCode::NO_CONTENT)
 }

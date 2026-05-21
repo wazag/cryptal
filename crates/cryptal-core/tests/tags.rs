@@ -72,7 +72,10 @@ fn invalid_colors_rejected() {
     let (_d, s) = store();
     for bad in ["red", "#xyz", "#ff", "rgb(1,2,3)", "fff", "#ffff00ff00"] {
         assert!(
-            matches!(s.create_tag("myapp", "t", Some(bad)), Err(CoreError::Invalid(_))),
+            matches!(
+                s.create_tag("myapp", "t", Some(bad)),
+                Err(CoreError::Invalid(_))
+            ),
             "expected Invalid for color {bad:?}"
         );
     }
@@ -81,19 +84,24 @@ fn invalid_colors_rejected() {
 #[test]
 fn missing_project_not_found() {
     let (_d, s) = store();
-    assert!(matches!(
-        s.list_tags("nope"),
-        Err(CoreError::NotFound(_))
-    ));
+    assert!(matches!(s.list_tags("nope"), Err(CoreError::NotFound(_))));
 }
 
 use cryptal_core::FolderPath;
 
 fn store_with_secret() -> (tempfile::TempDir, Storage) {
     let (dir, s) = store();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db").unwrap();
-    s.put_secret("myapp", "dev", &FolderPath::parse("/db").unwrap(), "host", "v1", None)
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &FolderPath::parse("/db").unwrap(),
+        "host",
+        "v1",
+        None,
+    )
+    .unwrap();
     (dir, s)
 }
 
@@ -105,9 +113,11 @@ fn pp(s: &str) -> FolderPath {
 fn attach_idempotent() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
     // Second attach is still Ok (idempotent), no AlreadyExists.
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
 }
 
 #[test]
@@ -115,7 +125,8 @@ fn detach_idempotent_when_absent() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", None).unwrap();
     // Detach before attach — still Ok.
-    s.detach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.detach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
 }
 
 #[test]
@@ -143,10 +154,13 @@ fn delete_tag_cascades_secret_tag() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App").unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db").unwrap();
-    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None).unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+        .unwrap();
+    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None)
+        .unwrap();
     let t = s.create_tag("myapp", "db", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
 
     s.delete_tag("myapp", "db").unwrap();
 
@@ -167,17 +181,23 @@ fn get_secret_with_tags_returns_them() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", Some("#3aa")).unwrap();
     s.create_tag("myapp", "prod", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod")
+        .unwrap();
 
-    let got = s.get_secret("myapp", "dev", &pp("/db"), "host", true).unwrap();
+    let got = s
+        .get_secret("myapp", "dev", &pp("/db"), "host", true)
+        .unwrap();
     let slugs: Vec<&str> = got.tags.iter().map(|t| t.slug.as_str()).collect();
     assert!(slugs.contains(&"db"));
     assert!(slugs.contains(&"prod"));
     let db_tag = got.tags.iter().find(|t| t.slug == "db").unwrap();
     assert_eq!(db_tag.color.as_deref(), Some("#3aa"));
 
-    let plain = s.get_secret("myapp", "dev", &pp("/db"), "host", false).unwrap();
+    let plain = s
+        .get_secret("myapp", "dev", &pp("/db"), "host", false)
+        .unwrap();
     assert!(plain.tags.is_empty());
 }
 
@@ -188,12 +208,16 @@ fn list_secrets_filter_tags_and_match() {
     s.create_tag("myapp", "prod", None).unwrap();
 
     // /db/host has only "db"; excluded when filter is ["db","prod"].
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
 
     // Second secret carries BOTH "db" and "prod".
-    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "user", "db").unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "user", "prod").unwrap();
+    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None)
+        .unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "user", "db")
+        .unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "user", "prod")
+        .unwrap();
 
     let filter = vec!["db".to_string(), "prod".to_string()];
     let filtered = s
@@ -218,7 +242,8 @@ fn list_secrets_filter_tags_and_match() {
 fn list_secrets_include_tags_populates_them() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+        .unwrap();
 
     let with_tags = s
         .list_secrets("myapp", "dev", &pp("/db"), false, true, &[])

@@ -65,7 +65,9 @@ fn list_folder_only() {
         .unwrap();
     s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
         .unwrap();
-    let outer = s.list_secrets("myapp", "dev", &p("/db"), false, false, &[]).unwrap();
+    let outer = s
+        .list_secrets("myapp", "dev", &p("/db"), false, false, &[])
+        .unwrap();
     assert_eq!(outer.len(), 1);
     assert_eq!(outer[0].value, "outer");
 }
@@ -77,7 +79,9 @@ fn list_recursive_walks_subtree() {
         .unwrap();
     s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
         .unwrap();
-    let all = s.list_secrets("myapp", "dev", &p("/db"), true, false, &[]).unwrap();
+    let all = s
+        .list_secrets("myapp", "dev", &p("/db"), true, false, &[])
+        .unwrap();
     assert_eq!(all.len(), 2);
     let by_path: std::collections::HashMap<&str, &str> = all
         .iter()
@@ -139,7 +143,9 @@ fn tampered_ciphertext_fails() {
         )
         .unwrap();
     }
-    let err = s.get_secret("myapp", "dev", &p("/db"), "host", false).unwrap_err();
+    let err = s
+        .get_secret("myapp", "dev", &p("/db"), "host", false)
+        .unwrap_err();
     assert!(matches!(err, CoreError::Crypto(_)), "got {err:?}");
 }
 
@@ -291,7 +297,9 @@ fn restore_version_creates_new_live_version() {
     assert_eq!(restored.current_version, 4);
 
     // The live row now has v1's value.
-    let live = s.get_secret("myapp", "dev", &p("/db"), "host", false).unwrap();
+    let live = s
+        .get_secret("myapp", "dev", &p("/db"), "host", false)
+        .unwrap();
     assert_eq!(live.value, "v1");
     assert_eq!(live.current_version, 4);
 
@@ -350,7 +358,9 @@ fn restore_version_aad_binds_to_new_version_not_old() {
         .unwrap();
 
     // If AAD were wrong, get_secret would return CoreError::Crypto.
-    let live = s.get_secret("myapp", "dev", &p("/db"), "host", false).unwrap();
+    let live = s
+        .get_secret("myapp", "dev", &p("/db"), "host", false)
+        .unwrap();
     assert_eq!(live.value, "v1");
     assert_eq!(live.current_version, 3);
 }

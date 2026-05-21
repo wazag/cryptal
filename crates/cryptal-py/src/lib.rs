@@ -345,7 +345,8 @@ impl Client {
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.get_secret(&project, &env, &path, &name, include_tags).await
+                    c.get_secret(&project, &env, &path, &name, include_tags)
+                        .await
                 })
             })
             .map_err(map_err)?;
@@ -371,11 +372,15 @@ impl Client {
         let resp = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.list_secrets(&project, &env, &path, recursive, include_tags, &tags_vec).await
+                    c.list_secrets(&project, &env, &path, recursive, include_tags, &tags_vec)
+                        .await
                 })
             })
             .map_err(map_err)?;
-        resp.secrets.iter().map(|s| secret_value_dto_to_dict(py, s)).collect()
+        resp.secrets
+            .iter()
+            .map(|s| secret_value_dto_to_dict(py, s))
+            .collect()
     }
 
     fn delete_secret(
@@ -500,9 +505,8 @@ impl Client {
         let color = color.map(|s| s.to_string());
         let dto = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.create_tag(&project, &slug, color.as_deref()).await
-                })
+                self.runtime
+                    .block_on(async move { c.create_tag(&project, &slug, color.as_deref()).await })
             })
             .map_err(map_err)?;
         tag_dto_to_dict(py, &dto)
@@ -514,9 +518,8 @@ impl Client {
         let slug = slug.to_string();
         let dto = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.get_tag(&project, &slug).await
-                })
+                self.runtime
+                    .block_on(async move { c.get_tag(&project, &slug).await })
             })
             .map_err(map_err)?;
         tag_dto_to_dict(py, &dto)
@@ -527,9 +530,8 @@ impl Client {
         let project = project.to_string();
         let resp = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.list_tags(&project).await
-                })
+                self.runtime
+                    .block_on(async move { c.list_tags(&project).await })
             })
             .map_err(map_err)?;
         resp.tags.iter().map(|t| tag_dto_to_dict(py, t)).collect()
@@ -552,7 +554,8 @@ impl Client {
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.update_tag(&project, &slug, new_slug.as_deref(), new_color.as_deref()).await
+                    c.update_tag(&project, &slug, new_slug.as_deref(), new_color.as_deref())
+                        .await
                 })
             })
             .map_err(map_err)?;
@@ -564,9 +567,8 @@ impl Client {
         let project = project.to_string();
         let slug = slug.to_string();
         py.allow_threads(|| {
-            self.runtime.block_on(async move {
-                c.delete_tag(&project, &slug).await
-            })
+            self.runtime
+                .block_on(async move { c.delete_tag(&project, &slug).await })
         })
         .map_err(map_err)
     }
@@ -587,9 +589,8 @@ impl Client {
         let name = name.to_string();
         let tag = tag.to_string();
         py.allow_threads(|| {
-            self.runtime.block_on(async move {
-                c.attach_tag(&project, &env, &path, &name, &tag).await
-            })
+            self.runtime
+                .block_on(async move { c.attach_tag(&project, &env, &path, &name, &tag).await })
         })
         .map_err(map_err)
     }
@@ -610,9 +611,8 @@ impl Client {
         let name = name.to_string();
         let tag = tag.to_string();
         py.allow_threads(|| {
-            self.runtime.block_on(async move {
-                c.detach_tag(&project, &env, &path, &name, &tag).await
-            })
+            self.runtime
+                .block_on(async move { c.detach_tag(&project, &env, &path, &name, &tag).await })
         })
         .map_err(map_err)
     }

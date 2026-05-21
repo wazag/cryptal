@@ -38,14 +38,20 @@ async fn full_tag_lifecycle() {
 
     // Setup
     client.create_project("myapp", "My App").await.unwrap();
-    client.create_folder("myapp", "dev", "/", "db").await.unwrap();
+    client
+        .create_folder("myapp", "dev", "/", "db")
+        .await
+        .unwrap();
     client
         .put_secret("myapp", "dev", "/db", "host", "localhost", None)
         .await
         .unwrap();
 
     // Tag CRUD
-    let t = client.create_tag("myapp", "db", Some("#3aa")).await.unwrap();
+    let t = client
+        .create_tag("myapp", "db", Some("#3aa"))
+        .await
+        .unwrap();
     assert_eq!(t.slug, "db");
     assert_eq!(t.color.as_deref(), Some("#3aa"));
 
@@ -53,7 +59,10 @@ async fn full_tag_lifecycle() {
     assert_eq!(listed.tags.len(), 1);
 
     // Attach
-    client.attach_tag("myapp", "dev", "/db", "host", "db").await.unwrap();
+    client
+        .attach_tag("myapp", "dev", "/db", "host", "db")
+        .await
+        .unwrap();
 
     // get_secret with include_tags=true returns the tag
     let with_tags = client
@@ -78,7 +87,10 @@ async fn full_tag_lifecycle() {
     assert_eq!(filtered.secrets.len(), 1);
 
     // Detach + verify
-    client.detach_tag("myapp", "dev", "/db", "host", "db").await.unwrap();
+    client
+        .detach_tag("myapp", "dev", "/db", "host", "db")
+        .await
+        .unwrap();
     let after = client
         .get_secret("myapp", "dev", "/db", "host", true)
         .await
