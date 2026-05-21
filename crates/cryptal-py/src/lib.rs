@@ -410,7 +410,8 @@ impl Client {
         let resp = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.list_versions_for_secret(&project, &env, &path, &name).await
+                    c.list_versions_for_secret(&project, &env, &path, &name)
+                        .await
                 })
             })
             .map_err(map_err)?;

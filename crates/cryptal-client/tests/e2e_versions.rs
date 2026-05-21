@@ -37,7 +37,10 @@ async fn full_version_lifecycle() {
     let client = Client::unix(&sock);
 
     client.create_project("myapp", "My App").await.unwrap();
-    client.create_folder("myapp", "dev", "/", "db").await.unwrap();
+    client
+        .create_folder("myapp", "dev", "/", "db")
+        .await
+        .unwrap();
 
     client
         .put_secret("myapp", "dev", "/db", "host", "v1", Some("initial"))

@@ -72,8 +72,14 @@ async fn put_one(
     Json(req): Json<PutSecretRequest>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&req.path)?;
-    s.storage
-        .put_secret(&project, &env, &path, &req.name, &req.value, req.comment.as_deref())?;
+    s.storage.put_secret(
+        &project,
+        &env,
+        &path,
+        &req.name,
+        &req.value,
+        req.comment.as_deref(),
+    )?;
     let full = s.storage.get_secret(&project, &env, &path, &req.name)?;
     Ok(Json(to_dto(full)))
 }
@@ -124,9 +130,7 @@ fn version_meta_to_dto(m: cryptal_core::SecretVersionMeta) -> SecretVersionMetaD
     }
 }
 
-fn version_value_to_dto(
-    v: cryptal_core::SecretVersionWithValue,
-) -> SecretVersionWithValueDto {
+fn version_value_to_dto(v: cryptal_core::SecretVersionWithValue) -> SecretVersionWithValueDto {
     SecretVersionWithValueDto {
         id: v.id,
         version: v.version,
@@ -159,7 +163,8 @@ async fn get_version(
 ) -> Result<Json<SecretVersionWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
     Ok(Json(version_value_to_dto(
-        s.storage.get_version(&project, &env, &path, &name, version)?,
+        s.storage
+            .get_version(&project, &env, &path, &name, version)?,
     )))
 }
 

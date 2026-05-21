@@ -25,7 +25,14 @@ fn p(s: &str) -> FolderPath {
 fn put_then_get_round_trip() {
     let (_d, s) = store();
     let put = s
-        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "localhost", None)
+        .put_secret(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            "localhost",
+            None,
+        )
         .unwrap();
     assert_eq!(put.current_version, 1);
     let got = s
@@ -189,13 +196,14 @@ fn comment_on_put_persists_to_version_row() {
 fn list_versions_returns_desc_order() {
     let (_d, s) = store();
     // store() already creates /db and /db/postgres
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("dns flip")).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None).unwrap();
-
-    let versions = s
-        .list_versions("myapp", "dev", &p("/db"), "host")
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
         .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("dns flip"))
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None)
+        .unwrap();
+
+    let versions = s.list_versions("myapp", "dev", &p("/db"), "host").unwrap();
     assert_eq!(versions.len(), 3);
     assert_eq!(versions[0].version, 3);
     assert_eq!(versions[1].version, 2);
@@ -207,9 +215,12 @@ fn list_versions_returns_desc_order() {
 #[test]
 fn list_versions_excludes_other_secrets() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "h1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "h2", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "port", "5432", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "h1", None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "h2", None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "port", "5432", None)
+        .unwrap();
 
     let host_versions = s.list_versions("myapp", "dev", &p("/db"), "host").unwrap();
     let port_versions = s.list_versions("myapp", "dev", &p("/db"), "port").unwrap();
@@ -229,19 +240,17 @@ fn list_versions_missing_secret_404() {
 #[test]
 fn get_version_decrypts_old_value() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("rotation")).unwrap();
-
-    let v1 = s
-        .get_version("myapp", "dev", &p("/db"), "host", 1)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
         .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("rotation"))
+        .unwrap();
+
+    let v1 = s.get_version("myapp", "dev", &p("/db"), "host", 1).unwrap();
     assert_eq!(v1.value, "v1");
     assert_eq!(v1.version, 1);
     assert_eq!(v1.comment, None);
 
-    let v2 = s
-        .get_version("myapp", "dev", &p("/db"), "host", 2)
-        .unwrap();
+    let v2 = s.get_version("myapp", "dev", &p("/db"), "host", 2).unwrap();
     assert_eq!(v2.value, "v2");
     assert_eq!(v2.comment.as_deref(), Some("rotation"));
 }
@@ -249,7 +258,8 @@ fn get_version_decrypts_old_value() {
 #[test]
 fn get_version_missing_version_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+        .unwrap();
     assert!(matches!(
         s.get_version("myapp", "dev", &p("/db"), "host", 99),
         Err(CoreError::NotFound(_))
@@ -268,9 +278,12 @@ fn get_version_missing_secret_404() {
 #[test]
 fn restore_version_creates_new_live_version() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None)
+        .unwrap();
 
     let restored = s
         .restore_version("myapp", "dev", &p("/db"), "host", 1, None)
@@ -290,9 +303,12 @@ fn restore_version_creates_new_live_version() {
 #[test]
 fn restore_version_default_comment() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
-    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+        .unwrap();
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None)
+        .unwrap();
 
     let v3 = s.get_version("myapp", "dev", &p("/db"), "host", 3).unwrap();
     assert_eq!(v3.comment.as_deref(), Some("restored from v1"));
@@ -301,10 +317,19 @@ fn restore_version_default_comment() {
 #[test]
 fn restore_version_user_comment_overrides_default() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
-    s.restore_version("myapp", "dev", &p("/db"), "host", 1, Some("reverting bad push"))
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
         .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+        .unwrap();
+    s.restore_version(
+        "myapp",
+        "dev",
+        &p("/db"),
+        "host",
+        1,
+        Some("reverting bad push"),
+    )
+    .unwrap();
 
     let v3 = s.get_version("myapp", "dev", &p("/db"), "host", 3).unwrap();
     assert_eq!(v3.comment.as_deref(), Some("reverting bad push"));
@@ -317,9 +342,12 @@ fn restore_version_aad_binds_to_new_version_not_old() {
     // live row would fail AEAD verification (AAD says v3, ciphertext was
     // sealed for v1).
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
-    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+        .unwrap();
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None)
+        .unwrap();
 
     // If AAD were wrong, get_secret would return CoreError::Crypto.
     let live = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap();
@@ -330,7 +358,8 @@ fn restore_version_aad_binds_to_new_version_not_old() {
 #[test]
 fn restore_version_missing_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+        .unwrap();
     assert!(matches!(
         s.restore_version("myapp", "dev", &p("/db"), "host", 99, None),
         Err(CoreError::NotFound(_))

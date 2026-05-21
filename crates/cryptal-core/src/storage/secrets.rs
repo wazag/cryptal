@@ -431,10 +431,9 @@ impl Storage {
                     },
                 )
                 .map_err(|e| match e {
-                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(format!(
-                        "secret_version:{}:v{}",
-                        name, version
-                    )),
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret_version:{}:v{}", name, version))
+                    }
                     other => CoreError::Storage(other),
                 })?;
             let aad = aad_secret_value(&secret_id, version as u32);
@@ -500,10 +499,9 @@ impl Storage {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .map_err(|e| match e {
-                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(format!(
-                        "secret_version:{}:v{}",
-                        name, version
-                    )),
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret_version:{}:v{}", name, version))
+                    }
                     other => CoreError::Storage(other),
                 })?;
 

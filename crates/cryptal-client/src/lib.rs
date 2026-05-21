@@ -1,9 +1,9 @@
 use cryptal_proto::{
     CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, EnvironmentDto, FolderDto,
-    ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse, ListSecretVersionsResponse,
-    ListSecretsResponse, ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest,
-    SecretVersionWithValueDto, SecretWithValueDto, UpdateEnvironmentRequest, UpdateFolderRequest,
-    UpdateProjectRequest,
+    ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse,
+    ListSecretVersionsResponse, ListSecretsResponse, ProblemDetails, ProjectDto, PutSecretRequest,
+    RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, UpdateEnvironmentRequest,
+    UpdateFolderRequest, UpdateProjectRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};

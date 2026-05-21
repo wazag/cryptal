@@ -141,7 +141,10 @@ mod redaction_tests {
         };
         let dbg = format!("{v:?}");
         assert!(!dbg.contains("supersecret"), "Debug leaked value: {dbg}");
-        assert!(dbg.contains("redacted"), "Debug missing redaction marker: {dbg}");
+        assert!(
+            dbg.contains("redacted"),
+            "Debug missing redaction marker: {dbg}"
+        );
         assert!(dbg.contains("11"), "Debug missing byte count: {dbg}");
     }
 }
