@@ -166,6 +166,7 @@ impl Storage {
                 created_at,
                 updated_at,
                 tags: Vec::new(),
+                imported_from: None,
             };
             if include_tags {
                 let tags = fetch_tags_for_secret(c, &secret.id)?;
@@ -218,6 +219,7 @@ impl Storage {
                     created_at,
                     updated_at,
                     tags,
+                    imported_from: None,
                 });
             }
             Ok(out)
