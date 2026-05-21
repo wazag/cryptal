@@ -86,3 +86,78 @@ fn missing_project_not_found() {
         Err(CoreError::NotFound(_))
     ));
 }
+
+use cryptal_core::FolderPath;
+
+fn store_with_secret() -> (tempfile::TempDir, Storage) {
+    let (dir, s) = store();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db").unwrap();
+    s.put_secret("myapp", "dev", &FolderPath::parse("/db").unwrap(), "host", "v1", None)
+        .unwrap();
+    (dir, s)
+}
+
+fn pp(s: &str) -> FolderPath {
+    FolderPath::parse(s).unwrap()
+}
+
+#[test]
+fn attach_idempotent() {
+    let (_d, s) = store_with_secret();
+    s.create_tag("myapp", "db", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    // Second attach is still Ok (idempotent), no AlreadyExists.
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+}
+
+#[test]
+fn detach_idempotent_when_absent() {
+    let (_d, s) = store_with_secret();
+    s.create_tag("myapp", "db", None).unwrap();
+    // Detach before attach — still Ok.
+    s.detach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+}
+
+#[test]
+fn attach_missing_tag_404() {
+    let (_d, s) = store_with_secret();
+    assert!(matches!(
+        s.attach_tag("myapp", "dev", &pp("/db"), "host", "nope"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn attach_missing_secret_404() {
+    let (_d, s) = store_with_secret();
+    s.create_tag("myapp", "db", None).unwrap();
+    assert!(matches!(
+        s.attach_tag("myapp", "dev", &pp("/db"), "missing", "db"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn delete_tag_cascades_secret_tag() {
+    use rusqlite::Connection;
+    let dir = tempdir().unwrap();
+    let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
+    s.create_project("myapp", "My App").unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db").unwrap();
+    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None).unwrap();
+    let t = s.create_tag("myapp", "db", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+
+    s.delete_tag("myapp", "db").unwrap();
+
+    // Verify the secret_tag join row also vanished via FK cascade.
+    let conn = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let count: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM secret_tag WHERE tag_id = ?1",
+            rusqlite::params![t.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 0);
+}

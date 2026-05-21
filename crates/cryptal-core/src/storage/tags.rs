@@ -2,6 +2,7 @@ use super::{Storage, now_ms};
 use crate::Result;
 use crate::domain::Tag;
 use crate::error::CoreError;
+use crate::path::FolderPath;
 use rusqlite::params;
 use ulid::Ulid;
 
@@ -160,6 +161,78 @@ impl Storage {
                 }
                 other => CoreError::Storage(other),
             })
+        })
+    }
+
+    pub fn attach_tag(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        secret_name: &str,
+        tag_slug: &str,
+    ) -> Result<()> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+        let tag_id = self.lookup_tag_id(&project_id, tag_slug)?;
+
+        self.with_tx(|c| {
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = 'shared'",
+                    params![folder_id, secret_name],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(
+                        format!("secret:{}/{}", path_string, secret_name),
+                    ),
+                    other => CoreError::Storage(other),
+                })?;
+            // Idempotent — second attach silently succeeds.
+            c.execute(
+                "INSERT OR IGNORE INTO secret_tag (secret_id, tag_id) VALUES (?1, ?2)",
+                params![secret_id, tag_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn detach_tag(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        secret_name: &str,
+        tag_slug: &str,
+    ) -> Result<()> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+        let tag_id = self.lookup_tag_id(&project_id, tag_slug)?;
+
+        self.with_tx(|c| {
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = 'shared'",
+                    params![folder_id, secret_name],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(
+                        format!("secret:{}/{}", path_string, secret_name),
+                    ),
+                    other => CoreError::Storage(other),
+                })?;
+            // Idempotent — zero rows affected is still Ok.
+            c.execute(
+                "DELETE FROM secret_tag WHERE secret_id = ?1 AND tag_id = ?2",
+                params![secret_id, tag_id],
+            )?;
+            Ok(())
         })
     }
 }
