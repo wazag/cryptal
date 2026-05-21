@@ -25,7 +25,7 @@ fn p(s: &str) -> FolderPath {
 fn put_then_get_round_trip() {
     let (_d, s) = store();
     let put = s
-        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "localhost")
+        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "localhost", None)
         .unwrap();
     assert_eq!(put.current_version, 1);
     let got = s
@@ -38,10 +38,10 @@ fn put_then_get_round_trip() {
 #[test]
 fn put_again_bumps_version() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1")
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None)
         .unwrap();
     let v2 = s
-        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2")
+        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None)
         .unwrap();
     assert_eq!(v2.current_version, 2);
     let got = s
@@ -54,9 +54,9 @@ fn put_again_bumps_version() {
 #[test]
 fn list_folder_only() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "outer")
+    s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner")
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
         .unwrap();
     let outer = s.list_secrets("myapp", "dev", &p("/db"), false).unwrap();
     assert_eq!(outer.len(), 1);
@@ -66,9 +66,9 @@ fn list_folder_only() {
 #[test]
 fn list_recursive_walks_subtree() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "outer")
+    s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner")
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
         .unwrap();
     let all = s.list_secrets("myapp", "dev", &p("/db"), true).unwrap();
     assert_eq!(all.len(), 2);
@@ -86,7 +86,7 @@ fn list_recursive_walks_subtree() {
 #[test]
 fn delete_then_get_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1")
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
         .unwrap();
     s.delete_secret("myapp", "dev", &p("/db"), "host").unwrap();
     assert!(matches!(
@@ -99,7 +99,7 @@ fn delete_then_get_404() {
 fn missing_folder_404() {
     let (_d, s) = store();
     assert!(matches!(
-        s.put_secret("myapp", "dev", &p("/missing"), "x", "y"),
+        s.put_secret("myapp", "dev", &p("/missing"), "x", "y", None),
         Err(CoreError::NotFound(_))
     ));
 }
@@ -108,7 +108,7 @@ fn missing_folder_404() {
 fn invalid_secret_name_rejected() {
     let (_d, s) = store();
     assert!(matches!(
-        s.put_secret("myapp", "dev", &p("/db"), "Bad Name!", "x"),
+        s.put_secret("myapp", "dev", &p("/db"), "Bad Name!", "x", None),
         Err(CoreError::Invalid(_))
     ));
 }
@@ -121,7 +121,7 @@ fn tampered_ciphertext_fails() {
     s.create_project("myapp", "My App").unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "localhost")
+    s.put_secret("myapp", "dev", &p("/db"), "host", "localhost", None)
         .unwrap();
     {
         let conn = rusqlite::Connection::open(dir.path().join("cryptal.db")).unwrap();
@@ -143,9 +143,9 @@ fn list_recursive_does_not_match_underscore_wildcard_siblings() {
     let (_d, s) = store();
     s.create_folder("myapp", "dev", &p("/"), "db_test").unwrap();
     s.create_folder("myapp", "dev", &p("/"), "dbatest").unwrap();
-    s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value")
+    s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value", None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value")
+    s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value", None)
         .unwrap();
 
     let listed = s
@@ -154,4 +154,33 @@ fn list_recursive_does_not_match_underscore_wildcard_siblings() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].path, "/db_test");
     assert_eq!(listed[0].value, "u_value");
+}
+
+#[test]
+fn comment_on_put_persists_to_version_row() {
+    let (_d, s) = store();
+    // store() already sets up /db and /db/postgres; use /db/postgres directly.
+    let put = s
+        .put_secret(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            "v1",
+            Some("initial setup"),
+        )
+        .unwrap();
+    assert_eq!(put.current_version, 1);
+
+    // Reach into the DB to confirm the version row has the comment.
+    let path = _d.path().join("cryptal.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    let comment: Option<String> = conn
+        .query_row(
+            "SELECT comment FROM secret_version WHERE secret_id = ?1 AND version = 1",
+            rusqlite::params![put.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(comment.as_deref(), Some("initial setup"));
 }

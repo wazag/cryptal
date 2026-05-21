@@ -58,7 +58,7 @@ async fn put_one(
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&req.path)?;
     s.storage
-        .put_secret(&project, &env, &path, &req.name, &req.value)?;
+        .put_secret(&project, &env, &path, &req.name, &req.value, None)?;
     let full = s.storage.get_secret(&project, &env, &path, &req.name)?;
     Ok(Json(to_dto(full)))
 }

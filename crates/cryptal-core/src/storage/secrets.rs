@@ -19,6 +19,7 @@ impl Storage {
         path: &FolderPath,
         name: &str,
         value: &str,
+        comment: Option<&str>,
     ) -> Result<Secret> {
         validate_secret_name(name)?;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
@@ -84,14 +85,15 @@ impl Storage {
             }
             c.execute(
                 "INSERT INTO secret_version
-                   (id, secret_id, version, value_ct, value_nonce, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                   (id, secret_id, version, value_ct, value_nonce, comment, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     Ulid::new().to_string(),
                     secret_id,
                     version,
                     ct,
                     nonce.to_vec(),
+                    comment,
                     now
                 ],
             )?;
