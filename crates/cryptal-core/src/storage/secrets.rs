@@ -164,6 +164,7 @@ impl Storage {
                 current_version: version,
                 created_at,
                 updated_at,
+                tags: Vec::new(),
             })
         })
     }
@@ -300,6 +301,7 @@ impl Storage {
                     current_version: version,
                     created_at,
                     updated_at,
+                    tags: Vec::new(),
                 });
             }
             Ok(out)

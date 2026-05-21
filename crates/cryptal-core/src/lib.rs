@@ -6,7 +6,7 @@ pub mod path;
 pub mod storage;
 pub use domain::{
     Environment, Folder, Project, Secret, SecretVersionMeta, SecretVersionWithValue,
-    SecretWithValue,
+    SecretWithValue, Tag,
 };
 pub use error::{CoreError, Result};
 pub use path::FolderPath;
