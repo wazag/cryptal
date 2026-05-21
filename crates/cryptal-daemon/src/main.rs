@@ -7,6 +7,7 @@ mod lock;
 mod projects;
 mod secrets;
 mod state;
+mod tags;
 
 use axum::{Router, routing::get};
 use clap::Parser;
@@ -82,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(environments::router())
         .merge(folders::router())
         .merge(secrets::router())
+        .merge(tags::router())
         .with_state(state.clone());
 
     let unix = listener::bind_unix(&socket_path)?;

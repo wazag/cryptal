@@ -53,6 +53,8 @@ pub struct SecretWithValue {
     pub current_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub tags: Vec<Tag>,
 }
 
 impl fmt::Debug for SecretWithValue {
@@ -69,6 +71,7 @@ impl fmt::Debug for SecretWithValue {
             .field("current_version", &self.current_version)
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
+            .field("tags", &self.tags)
             .finish()
     }
 }
@@ -105,6 +108,14 @@ impl fmt::Debug for SecretVersionWithValue {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Tag {
+    pub id: String,
+    pub project_id: String,
+    pub slug: String,
+    pub color: Option<String>,
+}
+
 #[cfg(test)]
 mod redaction_tests {
     use super::*;
@@ -120,6 +131,7 @@ mod redaction_tests {
             current_version: 1,
             created_at: 0,
             updated_at: 0,
+            tags: Vec::new(),
         };
         let dbg = format!("{s:?}");
         assert!(!dbg.contains("supersecret"), "Debug leaked value: {dbg}");

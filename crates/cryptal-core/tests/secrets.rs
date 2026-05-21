@@ -36,7 +36,7 @@ fn put_then_get_round_trip() {
         .unwrap();
     assert_eq!(put.current_version, 1);
     let got = s
-        .get_secret("myapp", "dev", &p("/db/postgres"), "host")
+        .get_secret("myapp", "dev", &p("/db/postgres"), "host", false)
         .unwrap();
     assert_eq!(got.value, "localhost");
     assert_eq!(got.current_version, 1);
@@ -52,7 +52,7 @@ fn put_again_bumps_version() {
         .unwrap();
     assert_eq!(v2.current_version, 2);
     let got = s
-        .get_secret("myapp", "dev", &p("/db/postgres"), "host")
+        .get_secret("myapp", "dev", &p("/db/postgres"), "host", false)
         .unwrap();
     assert_eq!(got.value, "v2");
     assert_eq!(got.current_version, 2);
@@ -65,7 +65,9 @@ fn list_folder_only() {
         .unwrap();
     s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
         .unwrap();
-    let outer = s.list_secrets("myapp", "dev", &p("/db"), false).unwrap();
+    let outer = s
+        .list_secrets("myapp", "dev", &p("/db"), false, false, &[])
+        .unwrap();
     assert_eq!(outer.len(), 1);
     assert_eq!(outer[0].value, "outer");
 }
@@ -77,7 +79,9 @@ fn list_recursive_walks_subtree() {
         .unwrap();
     s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
         .unwrap();
-    let all = s.list_secrets("myapp", "dev", &p("/db"), true).unwrap();
+    let all = s
+        .list_secrets("myapp", "dev", &p("/db"), true, false, &[])
+        .unwrap();
     assert_eq!(all.len(), 2);
     let by_path: std::collections::HashMap<&str, &str> = all
         .iter()
@@ -97,7 +101,7 @@ fn delete_then_get_404() {
         .unwrap();
     s.delete_secret("myapp", "dev", &p("/db"), "host").unwrap();
     assert!(matches!(
-        s.get_secret("myapp", "dev", &p("/db"), "host"),
+        s.get_secret("myapp", "dev", &p("/db"), "host", false),
         Err(CoreError::NotFound(_))
     ));
 }
@@ -139,7 +143,9 @@ fn tampered_ciphertext_fails() {
         )
         .unwrap();
     }
-    let err = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap_err();
+    let err = s
+        .get_secret("myapp", "dev", &p("/db"), "host", false)
+        .unwrap_err();
     assert!(matches!(err, CoreError::Crypto(_)), "got {err:?}");
 }
 
@@ -156,7 +162,7 @@ fn list_recursive_does_not_match_underscore_wildcard_siblings() {
         .unwrap();
 
     let listed = s
-        .list_secrets("myapp", "dev", &p("/db_test"), true)
+        .list_secrets("myapp", "dev", &p("/db_test"), true, false, &[])
         .unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].path, "/db_test");
@@ -291,7 +297,9 @@ fn restore_version_creates_new_live_version() {
     assert_eq!(restored.current_version, 4);
 
     // The live row now has v1's value.
-    let live = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap();
+    let live = s
+        .get_secret("myapp", "dev", &p("/db"), "host", false)
+        .unwrap();
     assert_eq!(live.value, "v1");
     assert_eq!(live.current_version, 4);
 
@@ -350,7 +358,9 @@ fn restore_version_aad_binds_to_new_version_not_old() {
         .unwrap();
 
     // If AAD were wrong, get_secret would return CoreError::Crypto.
-    let live = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap();
+    let live = s
+        .get_secret("myapp", "dev", &p("/db"), "host", false)
+        .unwrap();
     assert_eq!(live.value, "v1");
     assert_eq!(live.current_version, 3);
 }

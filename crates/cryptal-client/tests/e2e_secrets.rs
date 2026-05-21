@@ -62,13 +62,13 @@ async fn full_secret_lifecycle() {
     assert_eq!(put2.current_version, 2);
 
     let got = client
-        .get_secret("myapp", "dev", "/db", "host")
+        .get_secret("myapp", "dev", "/db", "host", false)
         .await
         .unwrap();
     assert_eq!(got.value, "127.0.0.1");
 
     let listed = client
-        .list_secrets("myapp", "dev", "/", true)
+        .list_secrets("myapp", "dev", "/", true, false, &[])
         .await
         .unwrap();
     assert_eq!(listed.secrets.len(), 1);
@@ -79,7 +79,7 @@ async fn full_secret_lifecycle() {
         .await
         .unwrap();
     let after = client
-        .list_secrets("myapp", "dev", "/", true)
+        .list_secrets("myapp", "dev", "/", true, false, &[])
         .await
         .unwrap();
     assert!(after.secrets.is_empty());

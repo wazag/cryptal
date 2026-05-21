@@ -5,6 +5,7 @@ use axum::{
     http::StatusCode,
     routing::{get, post, put},
 };
+use axum_extra::extract::Query as ExtraQuery;
 use cryptal_core::FolderPath;
 use cryptal_proto::{
     ListSecretVersionsResponse, ListSecretsResponse, PutSecretRequest, RestoreVersionRequest,
@@ -15,6 +16,8 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 struct GetQuery {
     path: String,
+    #[serde(default)]
+    include_tags: bool,
 }
 
 #[derive(Deserialize)]
@@ -23,6 +26,10 @@ struct ListQuery {
     path: String,
     #[serde(default)]
     recursive: bool,
+    #[serde(default)]
+    include_tags: bool,
+    #[serde(default, rename = "tag")]
+    tags: Vec<String>,
 }
 
 fn default_root() -> String {
@@ -51,6 +58,10 @@ pub fn router() -> Router<AppState> {
             "/v1/projects/{project}/environments/{env}/secrets/{name}/restore",
             post(restore_version),
         )
+        .route(
+            "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}",
+            put(attach_tag).delete(detach_tag),
+        )
 }
 
 fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
@@ -63,6 +74,16 @@ fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
         current_version: s.current_version,
         created_at: s.created_at,
         updated_at: s.updated_at,
+        tags: s
+            .tags
+            .into_iter()
+            .map(|t| cryptal_proto::TagDto {
+                id: t.id,
+                project_id: t.project_id,
+                slug: t.slug,
+                color: t.color,
+            })
+            .collect(),
     }
 }
 
@@ -80,7 +101,9 @@ async fn put_one(
         &req.value,
         req.comment.as_deref(),
     )?;
-    let full = s.storage.get_secret(&project, &env, &path, &req.name)?;
+    let full = s
+        .storage
+        .get_secret(&project, &env, &path, &req.name, false)?;
     Ok(Json(to_dto(full)))
 }
 
@@ -90,21 +113,25 @@ async fn get_one(
     Query(q): Query<GetQuery>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    Ok(Json(to_dto(
-        s.storage.get_secret(&project, &env, &path, &name)?,
-    )))
+    Ok(Json(to_dto(s.storage.get_secret(
+        &project,
+        &env,
+        &path,
+        &name,
+        q.include_tags,
+    )?)))
 }
 
 async fn list(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
-    Query(q): Query<ListQuery>,
+    ExtraQuery(q): ExtraQuery<ListQuery>,
 ) -> Result<Json<ListSecretsResponse>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
     Ok(Json(ListSecretsResponse {
         secrets: s
             .storage
-            .list_secrets(&project, &env, &path, q.recursive)?
+            .list_secrets(&project, &env, &path, q.recursive, q.include_tags, &q.tags)?
             .into_iter()
             .map(to_dto)
             .collect(),
@@ -184,6 +211,26 @@ async fn restore_version(
         req.comment.as_deref(),
     )?;
     // Re-read for consistent SecretWithValueDto shape.
-    let full = s.storage.get_secret(&project, &env, &path, &name)?;
+    let full = s.storage.get_secret(&project, &env, &path, &name, false)?;
     Ok(Json(to_dto(full)))
+}
+
+async fn attach_tag(
+    State(s): State<AppState>,
+    Path((project, env, name, tag)): Path<(String, String, String, String)>,
+    Query(q): Query<GetQuery>,
+) -> Result<StatusCode, ApiError> {
+    let path = FolderPath::parse(&q.path)?;
+    s.storage.attach_tag(&project, &env, &path, &name, &tag)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn detach_tag(
+    State(s): State<AppState>,
+    Path((project, env, name, tag)): Path<(String, String, String, String)>,
+    Query(q): Query<GetQuery>,
+) -> Result<StatusCode, ApiError> {
+    let path = FolderPath::parse(&q.path)?;
+    s.storage.detach_tag(&project, &env, &path, &name, &tag)?;
+    Ok(StatusCode::NO_CONTENT)
 }

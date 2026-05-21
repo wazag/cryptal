@@ -122,6 +122,8 @@ pub struct SecretWithValueDto {
     pub current_version: i64,
     pub created_at: i64,
     pub updated_at: i64,
+    #[serde(default)]
+    pub tags: Vec<TagDto>,
 }
 
 impl fmt::Debug for SecretWithValueDto {
@@ -138,6 +140,7 @@ impl fmt::Debug for SecretWithValueDto {
             .field("current_version", &self.current_version)
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
+            .field("tags", &self.tags)
             .finish()
     }
 }
@@ -198,4 +201,32 @@ pub struct RestoreVersionRequest {
     pub version: i64,
     #[serde(default)]
     pub comment: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TagDto {
+    pub id: String,
+    pub project_id: String,
+    pub slug: String,
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateTagRequest {
+    pub slug: String,
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateTagRequest {
+    #[serde(default)]
+    pub new_slug: Option<String>,
+    #[serde(default)]
+    pub new_color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListTagsResponse {
+    pub tags: Vec<TagDto>,
 }

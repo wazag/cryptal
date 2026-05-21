@@ -115,6 +115,7 @@ impl Storage {
         env_slug: &str,
         path: &FolderPath,
         name: &str,
+        include_tags: bool,
     ) -> Result<SecretWithValue> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
@@ -155,7 +156,7 @@ impl Storage {
             let pt = aead.open(&ct, &nonce, &aad)?;
             let value = String::from_utf8(pt)
                 .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
-            Ok(SecretWithValue {
+            let secret = SecretWithValue {
                 id,
                 folder_id: folder_id.clone(),
                 path: path_string.clone(),
@@ -164,7 +165,14 @@ impl Storage {
                 current_version: version,
                 created_at,
                 updated_at,
-            })
+                tags: Vec::new(),
+            };
+            if include_tags {
+                let tags = fetch_tags_for_secret(c, &secret.id)?;
+                Ok(SecretWithValue { tags, ..secret })
+            } else {
+                Ok(secret)
+            }
         })
     }
 
@@ -174,6 +182,8 @@ impl Storage {
         env_slug: &str,
         path: &FolderPath,
         recursive: bool,
+        include_tags: bool,
+        filter_tags: &[String],
     ) -> Result<Vec<SecretWithValue>> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         // Validate path resolves (gives 404 cleanly even when recursive).
@@ -186,111 +196,18 @@ impl Storage {
         let aead = Aead256::new(&pdk);
 
         self.with_conn(|c| {
-            type Row = (
-                String,
-                String,
-                String,
-                String,
-                Vec<u8>,
-                Vec<u8>,
-                i64,
-                i64,
-                i64,
-            );
-            let rows: Vec<Row> = if recursive {
-                // Match descendants by prefix equality, NOT LIKE — folder names may
-                // contain '_' which is a single-char wildcard in SQL LIKE.
-                // Root case: all folders in env. Non-root: path itself + path||'/' prefix.
-                if path.is_root() {
-                    let mut stmt = c.prepare(
-                        "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
-                                s.current_version, s.created_at, s.updated_at
-                           FROM secret s
-                           JOIN folder f ON f.id = s.folder_id
-                          WHERE f.environment_id = ?1
-                            AND s.type = ?2
-                          ORDER BY f.path, s.name",
-                    )?;
-                    stmt.query_map(params![env_id, SECRET_TYPE], |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, String>(2)?,
-                            r.get::<_, String>(3)?,
-                            r.get::<_, Vec<u8>>(4)?,
-                            r.get::<_, Vec<u8>>(5)?,
-                            r.get::<_, i64>(6)?,
-                            r.get::<_, i64>(7)?,
-                            r.get::<_, i64>(8)?,
-                        ))
-                    })?
-                    .collect::<std::result::Result<Vec<_>, _>>()?
-                } else {
-                    let path_str = path.as_str().to_string();
-                    let descendant_prefix = format!("{path_str}/");
-                    let prefix_len = descendant_prefix.len() as i64;
-                    let mut stmt = c.prepare(
-                        "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
-                                s.current_version, s.created_at, s.updated_at
-                           FROM secret s
-                           JOIN folder f ON f.id = s.folder_id
-                          WHERE f.environment_id = ?1
-                            AND s.type = ?2
-                            AND (f.path = ?3 OR substr(f.path, 1, ?4) = ?5)
-                          ORDER BY f.path, s.name",
-                    )?;
-                    stmt.query_map(
-                        params![env_id, SECRET_TYPE, path_str, prefix_len, descendant_prefix],
-                        |r| {
-                            Ok((
-                                r.get::<_, String>(0)?,
-                                r.get::<_, String>(1)?,
-                                r.get::<_, String>(2)?,
-                                r.get::<_, String>(3)?,
-                                r.get::<_, Vec<u8>>(4)?,
-                                r.get::<_, Vec<u8>>(5)?,
-                                r.get::<_, i64>(6)?,
-                                r.get::<_, i64>(7)?,
-                                r.get::<_, i64>(8)?,
-                            ))
-                        },
-                    )?
-                    .collect::<std::result::Result<Vec<_>, _>>()?
-                }
-            } else {
-                let path_string = path.as_str().to_string();
-                let mut stmt = c.prepare(
-                    "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
-                            s.current_version, s.created_at, s.updated_at
-                       FROM secret s
-                       JOIN folder f ON f.id = s.folder_id
-                      WHERE f.environment_id = ?1
-                        AND s.type = ?2
-                        AND f.path = ?3
-                      ORDER BY s.name",
-                )?;
-                stmt.query_map(params![env_id, SECRET_TYPE, path_string], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, Vec<u8>>(4)?,
-                        r.get::<_, Vec<u8>>(5)?,
-                        r.get::<_, i64>(6)?,
-                        r.get::<_, i64>(7)?,
-                        r.get::<_, i64>(8)?,
-                    ))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?
-            };
-
+            let rows = list_candidate_secrets(c, &env_id, path, recursive, filter_tags)?;
             let mut out = Vec::with_capacity(rows.len());
             for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows {
                 let aad = aad_secret_value(&id, version as u32);
                 let pt = aead.open(&ct, &nonce, &aad)?;
                 let value = String::from_utf8(pt)
                     .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+                let tags = if include_tags {
+                    fetch_tags_for_secret(c, &id)?
+                } else {
+                    Vec::new()
+                };
                 out.push(SecretWithValue {
                     id,
                     folder_id,
@@ -300,6 +217,7 @@ impl Storage {
                     current_version: version,
                     created_at,
                     updated_at,
+                    tags,
                 });
             }
             Ok(out)
@@ -559,6 +477,142 @@ impl Storage {
             })
         })
     }
+}
+
+fn fetch_tags_for_secret(
+    conn: &rusqlite::Connection,
+    secret_id: &str,
+) -> Result<Vec<crate::domain::Tag>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.id, t.project_id, t.slug, t.color
+           FROM tag t
+           JOIN secret_tag st ON st.tag_id = t.id
+          WHERE st.secret_id = ?1
+          ORDER BY t.slug",
+    )?;
+    let rows = stmt
+        .query_map(params![secret_id], |r| {
+            Ok(crate::domain::Tag {
+                id: r.get(0)?,
+                project_id: r.get(1)?,
+                slug: r.get(2)?,
+                color: r.get(3)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Row shape returned by `list_candidate_secrets`:
+/// (id, folder_id, folder_path, name, value_ct, value_nonce, current_version, created_at, updated_at)
+type SecretRow = (
+    String,
+    String,
+    String,
+    String,
+    Vec<u8>,
+    Vec<u8>,
+    i64,
+    i64,
+    i64,
+);
+
+fn list_candidate_secrets(
+    conn: &rusqlite::Connection,
+    env_id: &str,
+    path: &FolderPath,
+    recursive: bool,
+    filter_tags: &[String],
+) -> Result<Vec<SecretRow>> {
+    let mut sql = String::from(
+        "SELECT s.id, s.folder_id, f.path, s.name, s.value_ct, s.value_nonce,
+                s.current_version, s.created_at, s.updated_at
+           FROM secret s
+           JOIN folder f ON f.id = s.folder_id ",
+    );
+    let has_filter = !filter_tags.is_empty();
+    if has_filter {
+        sql.push_str(
+            "JOIN secret_tag st ON st.secret_id = s.id
+             JOIN tag t       ON t.id = st.tag_id ",
+        );
+    }
+    sql.push_str("WHERE f.environment_id = :env AND s.type = 'shared' AND ");
+
+    let path_str = path.as_str().to_string();
+    let descendant_prefix = if !path.is_root() {
+        format!("{path_str}/")
+    } else {
+        String::new()
+    };
+    let prefix_len = descendant_prefix.len() as i64;
+
+    if recursive {
+        if path.is_root() {
+            sql.push_str("1 = 1");
+        } else {
+            sql.push_str("(f.path = :path OR substr(f.path, 1, :prefix_len) = :prefix)");
+        }
+    } else {
+        sql.push_str("f.path = :path");
+    }
+
+    if has_filter {
+        sql.push_str(" AND t.slug IN (");
+        for i in 0..filter_tags.len() {
+            if i > 0 {
+                sql.push_str(", ");
+            }
+            sql.push_str(&format!(":tag{i}"));
+        }
+        sql.push(')');
+        sql.push_str(" GROUP BY s.id HAVING COUNT(DISTINCT t.slug) = :tagcount");
+    }
+
+    sql.push_str(" ORDER BY f.path, s.name");
+
+    let mut stmt = conn.prepare(&sql)?;
+
+    // Build named params dynamically. Box keeps owned values alive across the .as_ref() borrow.
+    let mut owned: Vec<(String, Box<dyn rusqlite::ToSql>)> = Vec::new();
+    owned.push((":env".to_string(), Box::new(env_id.to_string())));
+    if recursive {
+        if !path.is_root() {
+            owned.push((":path".to_string(), Box::new(path_str.clone())));
+            owned.push((":prefix_len".to_string(), Box::new(prefix_len)));
+            owned.push((":prefix".to_string(), Box::new(descendant_prefix.clone())));
+        }
+    } else {
+        owned.push((":path".to_string(), Box::new(path_str.clone())));
+    }
+    for (i, tag) in filter_tags.iter().enumerate() {
+        owned.push((format!(":tag{i}"), Box::new(tag.clone())));
+    }
+    if has_filter {
+        owned.push((":tagcount".to_string(), Box::new(filter_tags.len() as i64)));
+    }
+
+    let params_refs: Vec<(&str, &dyn rusqlite::ToSql)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_ref()))
+        .collect();
+
+    let rows = stmt
+        .query_map(params_refs.as_slice(), |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Vec<u8>>(4)?,
+                r.get::<_, Vec<u8>>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, i64>(7)?,
+                r.get::<_, i64>(8)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
 }
 
 fn validate_secret_name(name: &str) -> Result<()> {

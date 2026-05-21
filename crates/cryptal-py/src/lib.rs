@@ -327,6 +327,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    #[pyo3(signature = (project, env, path, name, include_tags=false))]
     fn get_secret(
         &self,
         py: Python<'_>,
@@ -334,6 +335,7 @@ impl Client {
         env: &str,
         path: &str,
         name: &str,
+        include_tags: bool,
     ) -> PyResult<Py<PyDict>> {
         let c = self.inner.clone();
         let project = project.to_string();
@@ -342,14 +344,16 @@ impl Client {
         let name = name.to_string();
         let dto = py
             .allow_threads(|| {
-                self.runtime
-                    .block_on(async move { c.get_secret(&project, &env, &path, &name).await })
+                self.runtime.block_on(async move {
+                    c.get_secret(&project, &env, &path, &name, include_tags)
+                        .await
+                })
             })
             .map_err(map_err)?;
         secret_value_dto_to_dict(py, &dto)
     }
 
-    #[pyo3(signature = (project, env, path, recursive=false))]
+    #[pyo3(signature = (project, env, path, recursive=false, include_tags=false, tags=None))]
     fn list_secrets(
         &self,
         py: Python<'_>,
@@ -357,15 +361,20 @@ impl Client {
         env: &str,
         path: &str,
         recursive: bool,
+        include_tags: bool,
+        tags: Option<Vec<String>>,
     ) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let project = project.to_string();
         let env = env.to_string();
         let path = path.to_string();
+        let tags_vec = tags.unwrap_or_default();
         let resp = py
             .allow_threads(|| {
-                self.runtime
-                    .block_on(async move { c.list_secrets(&project, &env, &path, recursive).await })
+                self.runtime.block_on(async move {
+                    c.list_secrets(&project, &env, &path, recursive, include_tags, &tags_vec)
+                        .await
+                })
             })
             .map_err(map_err)?;
         resp.secrets
@@ -480,6 +489,133 @@ impl Client {
             .map_err(map_err)?;
         secret_value_dto_to_dict(py, &dto)
     }
+
+    // ---- Tags ----
+    #[pyo3(signature = (project, slug, color=None))]
+    fn create_tag(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        slug: &str,
+        color: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let slug = slug.to_string();
+        let color = color.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.create_tag(&project, &slug, color.as_deref()).await })
+            })
+            .map_err(map_err)?;
+        tag_dto_to_dict(py, &dto)
+    }
+
+    fn get_tag(&self, py: Python<'_>, project: &str, slug: &str) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let slug = slug.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.get_tag(&project, &slug).await })
+            })
+            .map_err(map_err)?;
+        tag_dto_to_dict(py, &dto)
+    }
+
+    fn list_tags(&self, py: Python<'_>, project: &str) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_tags(&project).await })
+            })
+            .map_err(map_err)?;
+        resp.tags.iter().map(|t| tag_dto_to_dict(py, t)).collect()
+    }
+
+    #[pyo3(signature = (project, slug, new_slug=None, new_color=None))]
+    fn update_tag(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        slug: &str,
+        new_slug: Option<&str>,
+        new_color: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let slug = slug.to_string();
+        let new_slug = new_slug.map(|s| s.to_string());
+        let new_color = new_color.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.update_tag(&project, &slug, new_slug.as_deref(), new_color.as_deref())
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        tag_dto_to_dict(py, &dto)
+    }
+
+    fn delete_tag(&self, py: Python<'_>, project: &str, slug: &str) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let slug = slug.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_tag(&project, &slug).await })
+        })
+        .map_err(map_err)
+    }
+
+    fn attach_tag(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        tag: &str,
+    ) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let tag = tag.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.attach_tag(&project, &env, &path, &name, &tag).await })
+        })
+        .map_err(map_err)
+    }
+
+    fn detach_tag(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        tag: &str,
+    ) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let tag = tag.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.detach_tag(&project, &env, &path, &name, &tag).await })
+        })
+        .map_err(map_err)
+    }
 }
 
 fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyDict>> {
@@ -529,6 +665,21 @@ fn secret_value_dto_to_dict(
     dict.set_item("current_version", s.current_version)?;
     dict.set_item("created_at", s.created_at)?;
     dict.set_item("updated_at", s.updated_at)?;
+    let tags: Vec<Py<PyDict>> = s
+        .tags
+        .iter()
+        .map(|t| tag_dto_to_dict(py, t))
+        .collect::<PyResult<Vec<_>>>()?;
+    dict.set_item("tags", tags)?;
+    Ok(dict.into())
+}
+
+fn tag_dto_to_dict(py: Python<'_>, t: &cryptal_proto::TagDto) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &t.id)?;
+    dict.set_item("project_id", &t.project_id)?;
+    dict.set_item("slug", &t.slug)?;
+    dict.set_item("color", &t.color)?;
     Ok(dict.into())
 }
 

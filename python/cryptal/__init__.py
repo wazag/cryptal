@@ -105,8 +105,16 @@ class SecretsAPI:
     ) -> dict[str, Any]:
         return self.native.put_secret(project, env, path, name, value, comment)
 
-    def get(self, project: str, env: str, *, path: str, name: str) -> dict[str, Any]:
-        return self.native.get_secret(project, env, path, name)
+    def get(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        include_tags: bool = False,
+    ) -> dict[str, Any]:
+        return self.native.get_secret(project, env, path, name, include_tags)
 
     def list(
         self,
@@ -115,8 +123,10 @@ class SecretsAPI:
         *,
         path: str = "/",
         recursive: bool = False,
+        include_tags: bool = False,
+        tags: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        return self.native.list_secrets(project, env, path, recursive)
+        return self.native.list_secrets(project, env, path, recursive, include_tags, tags)
 
     def delete(self, project: str, env: str, *, path: str, name: str) -> None:
         self.native.delete_secret(project, env, path, name)
@@ -155,6 +165,61 @@ class SecretsAPI:
         return self.native.restore_secret_version(project, env, path, name, version, comment)
 
 
+class TagsAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def create(
+        self,
+        project: str,
+        slug: str,
+        *,
+        color: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.create_tag(project, slug, color)
+
+    def get(self, project: str, slug: str) -> dict[str, Any]:
+        return self.native.get_tag(project, slug)
+
+    def list(self, project: str) -> list[dict[str, Any]]:
+        return self.native.list_tags(project)
+
+    def update(
+        self,
+        project: str,
+        slug: str,
+        *,
+        new_slug: str | None = None,
+        new_color: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.update_tag(project, slug, new_slug, new_color)
+
+    def delete(self, project: str, slug: str) -> None:
+        self.native.delete_tag(project, slug)
+
+    def attach(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        tag: str,
+    ) -> None:
+        self.native.attach_tag(project, env, path, name, tag)
+
+    def detach(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        tag: str,
+    ) -> None:
+        self.native.detach_tag(project, env, path, name, tag)
+
+
 class Client:
     def __init__(self, *, socket: str | Path | None = None, auto_spawn: bool = True) -> None:
         if socket is None:
@@ -171,3 +236,4 @@ class Client:
         self.environments = EnvironmentsAPI(self.native)
         self.folders = FoldersAPI(self.native)
         self.secrets = SecretsAPI(self.native)
+        self.tags = TagsAPI(self.native)

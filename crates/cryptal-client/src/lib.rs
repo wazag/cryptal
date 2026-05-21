@@ -1,9 +1,9 @@
 use cryptal_proto::{
-    CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, EnvironmentDto, FolderDto,
-    ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse,
-    ListSecretVersionsResponse, ListSecretsResponse, ProblemDetails, ProjectDto, PutSecretRequest,
-    RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, UpdateEnvironmentRequest,
-    UpdateFolderRequest, UpdateProjectRequest,
+    CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, CreateTagRequest,
+    EnvironmentDto, FolderDto, ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse,
+    ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, ProblemDetails, ProjectDto,
+    PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
+    UpdateEnvironmentRequest, UpdateFolderRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -312,11 +312,14 @@ impl Client {
         env: &str,
         path: &str,
         name: &str,
+        include_tags: bool,
     ) -> Result<SecretWithValueDto> {
         let escaped = urlencoding::encode(path);
         self.send_empty(
             Method::GET,
-            &format!("/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}"),
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}&include_tags={include_tags}"
+            ),
         )
         .await
     }
@@ -327,15 +330,17 @@ impl Client {
         env: &str,
         path: &str,
         recursive: bool,
+        include_tags: bool,
+        tags: &[String],
     ) -> Result<ListSecretsResponse> {
         let escaped = urlencoding::encode(path);
-        self.send_empty(
-            Method::GET,
-            &format!(
-                "/v1/projects/{project}/environments/{env}/secrets?path={escaped}&recursive={recursive}"
-            ),
-        )
-        .await
+        let mut url = format!(
+            "/v1/projects/{project}/environments/{env}/secrets?path={escaped}&recursive={recursive}&include_tags={include_tags}"
+        );
+        for tag in tags {
+            url.push_str(&format!("&tag={}", urlencoding::encode(tag)));
+        }
+        self.send_empty(Method::GET, &url).await
     }
 
     pub async fn delete_secret(
@@ -411,5 +416,101 @@ impl Client {
             },
         )
         .await
+    }
+
+    // ---- Tags ----
+    pub async fn create_tag(
+        &self,
+        project: &str,
+        slug: &str,
+        color: Option<&str>,
+    ) -> Result<TagDto> {
+        self.send_json(
+            Method::POST,
+            &format!("/v1/projects/{project}/tags"),
+            &CreateTagRequest {
+                slug: slug.into(),
+                color: color.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    pub async fn get_tag(&self, project: &str, slug: &str) -> Result<TagDto> {
+        self.send_empty(Method::GET, &format!("/v1/projects/{project}/tags/{slug}"))
+            .await
+    }
+
+    pub async fn list_tags(&self, project: &str) -> Result<ListTagsResponse> {
+        self.send_empty(Method::GET, &format!("/v1/projects/{project}/tags"))
+            .await
+    }
+
+    pub async fn update_tag(
+        &self,
+        project: &str,
+        slug: &str,
+        new_slug: Option<&str>,
+        new_color: Option<&str>,
+    ) -> Result<TagDto> {
+        self.send_json(
+            Method::PATCH,
+            &format!("/v1/projects/{project}/tags/{slug}"),
+            &UpdateTagRequest {
+                new_slug: new_slug.map(|s| s.to_string()),
+                new_color: new_color.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    pub async fn delete_tag(&self, project: &str, slug: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!("/v1/projects/{project}/tags/{slug}"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn attach_tag(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        tag: &str,
+    ) -> Result<()> {
+        let escaped = urlencoding::encode(path);
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::PUT,
+                &format!(
+                    "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}?path={escaped}"
+                ),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn detach_tag(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        tag: &str,
+    ) -> Result<()> {
+        let escaped = urlencoding::encode(path);
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!(
+                    "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}?path={escaped}"
+                ),
+            )
+            .await?;
+        Ok(())
     }
 }
