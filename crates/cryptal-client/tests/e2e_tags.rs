@@ -66,7 +66,7 @@ async fn full_tag_lifecycle() {
 
     // get_secret with include_tags=true returns the tag
     let with_tags = client
-        .get_secret("myapp", "dev", "/db", "host", true)
+        .get_secret("myapp", "dev", "/db", "host", true, false)
         .await
         .unwrap();
     assert_eq!(with_tags.tags.len(), 1);
@@ -74,14 +74,14 @@ async fn full_tag_lifecycle() {
 
     // get_secret with include_tags=false returns empty
     let plain = client
-        .get_secret("myapp", "dev", "/db", "host", false)
+        .get_secret("myapp", "dev", "/db", "host", false, false)
         .await
         .unwrap();
     assert!(plain.tags.is_empty());
 
     // list_secrets filter by tag finds it
     let filtered = client
-        .list_secrets("myapp", "dev", "/", true, false, &["db".to_string()])
+        .list_secrets("myapp", "dev", "/", true, false, &["db".to_string()], false)
         .await
         .unwrap();
     assert_eq!(filtered.secrets.len(), 1);
@@ -92,7 +92,7 @@ async fn full_tag_lifecycle() {
         .await
         .unwrap();
     let after = client
-        .get_secret("myapp", "dev", "/db", "host", true)
+        .get_secret("myapp", "dev", "/db", "host", true, false)
         .await
         .unwrap();
     assert!(after.tags.is_empty());
