@@ -18,6 +18,8 @@ struct GetQuery {
     path: String,
     #[serde(default)]
     include_tags: bool,
+    #[serde(default)]
+    include_imports: bool,
 }
 
 #[derive(Deserialize)]
@@ -30,6 +32,8 @@ struct ListQuery {
     include_tags: bool,
     #[serde(default, rename = "tag")]
     tags: Vec<String>,
+    #[serde(default)]
+    include_imports: bool,
 }
 
 fn default_root() -> String {
@@ -84,6 +88,10 @@ fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
                 color: t.color,
             })
             .collect(),
+        imported_from: s.imported_from.map(|src| cryptal_proto::ImportSourceDto {
+            env: src.env,
+            path: src.path,
+        }),
     }
 }
 
@@ -119,7 +127,7 @@ async fn get_one(
         &path,
         &name,
         q.include_tags,
-        false,
+        q.include_imports,
     )?)))
 }
 
@@ -132,7 +140,7 @@ async fn list(
     Ok(Json(ListSecretsResponse {
         secrets: s
             .storage
-            .list_secrets(&project, &env, &path, q.recursive, q.include_tags, &q.tags, false)?
+            .list_secrets(&project, &env, &path, q.recursive, q.include_tags, &q.tags, q.include_imports)?
             .into_iter()
             .map(to_dto)
             .collect(),
