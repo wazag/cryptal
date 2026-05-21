@@ -161,3 +161,75 @@ fn delete_tag_cascades_secret_tag() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[test]
+fn get_secret_with_tags_returns_them() {
+    let (_d, s) = store_with_secret();
+    s.create_tag("myapp", "db", Some("#3aa")).unwrap();
+    s.create_tag("myapp", "prod", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod").unwrap();
+
+    let got = s.get_secret("myapp", "dev", &pp("/db"), "host", true).unwrap();
+    let slugs: Vec<&str> = got.tags.iter().map(|t| t.slug.as_str()).collect();
+    assert!(slugs.contains(&"db"));
+    assert!(slugs.contains(&"prod"));
+    let db_tag = got.tags.iter().find(|t| t.slug == "db").unwrap();
+    assert_eq!(db_tag.color.as_deref(), Some("#3aa"));
+
+    let plain = s.get_secret("myapp", "dev", &pp("/db"), "host", false).unwrap();
+    assert!(plain.tags.is_empty());
+}
+
+#[test]
+fn list_secrets_filter_tags_and_match() {
+    let (_d, s) = store_with_secret();
+    s.create_tag("myapp", "db", None).unwrap();
+    s.create_tag("myapp", "prod", None).unwrap();
+
+    // /db/host has only "db"; excluded when filter is ["db","prod"].
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+
+    // Second secret carries BOTH "db" and "prod".
+    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "user", "db").unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "user", "prod").unwrap();
+
+    let filter = vec!["db".to_string(), "prod".to_string()];
+    let filtered = s
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &filter)
+        .unwrap();
+    let names: Vec<&str> = filtered.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, vec!["user"]);
+
+    let single = vec!["db".to_string()];
+    let both = s
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &single)
+        .unwrap();
+    assert_eq!(both.len(), 2);
+
+    let all = s
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &[])
+        .unwrap();
+    assert_eq!(all.len(), 2);
+}
+
+#[test]
+fn list_secrets_include_tags_populates_them() {
+    let (_d, s) = store_with_secret();
+    s.create_tag("myapp", "db", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db").unwrap();
+
+    let with_tags = s
+        .list_secrets("myapp", "dev", &pp("/db"), false, true, &[])
+        .unwrap();
+    assert_eq!(with_tags.len(), 1);
+    assert_eq!(with_tags[0].tags.len(), 1);
+    assert_eq!(with_tags[0].tags[0].slug, "db");
+
+    let without = s
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &[])
+        .unwrap();
+    assert_eq!(without.len(), 1);
+    assert!(without[0].tags.is_empty());
+}
