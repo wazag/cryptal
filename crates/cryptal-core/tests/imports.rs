@@ -171,3 +171,115 @@ fn delete_source_env_cascades_imports() {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[test]
+fn local_secret_wins_over_imported() {
+    let (_d, s) = store_two_envs();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &pp("/a"), "db_url", "dev-local", None).unwrap();
+
+    let got = s.get_secret("myapp", "dev", &pp("/a"), "db_url", false, true).unwrap();
+    assert_eq!(got.value, "dev-local");
+    assert!(got.imported_from.is_none());
+}
+
+#[test]
+fn last_position_wins_among_imports() {
+    let (_d, s) = store_two_envs();
+    s.create_folder("myapp", "staging", &FolderPath::root(), "alt").unwrap();
+    s.put_secret("myapp", "staging", &pp("/alt"), "db_url", "alt-db", None).unwrap();
+
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, Some(0))
+        .unwrap();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/alt"), false, Some(1))
+        .unwrap();
+
+    let got = s.get_secret("myapp", "dev", &pp("/a"), "db_url", false, true).unwrap();
+    assert_eq!(got.value, "alt-db");
+    assert_eq!(got.imported_from.as_ref().unwrap().path, "/alt");
+}
+
+#[test]
+fn import_recursive_false_pulls_single_folder() {
+    let (_d, s) = store_two_envs();
+    s.create_folder("myapp", "staging", &pp("/shared"), "nested").unwrap();
+    s.put_secret("myapp", "staging", &pp("/shared/nested"), "nested_key", "nested-val", None)
+        .unwrap();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .unwrap();
+
+    let listed = s
+        .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
+        .unwrap();
+    let names: Vec<&str> = listed.iter().map(|x| x.name.as_str()).collect();
+    assert!(names.contains(&"db_url"));
+    assert!(!names.contains(&"nested_key"));
+}
+
+#[test]
+fn import_recursive_true_pulls_subtree() {
+    let (_d, s) = store_two_envs();
+    s.create_folder("myapp", "staging", &pp("/shared"), "nested").unwrap();
+    s.put_secret("myapp", "staging", &pp("/shared/nested"), "nested_key", "nested-val", None)
+        .unwrap();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), true, None)
+        .unwrap();
+
+    let listed = s
+        .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
+        .unwrap();
+    let names: Vec<&str> = listed.iter().map(|x| x.name.as_str()).collect();
+    assert!(names.contains(&"db_url"));
+    assert!(names.contains(&"nested_key"));
+}
+
+#[test]
+fn transitive_chain_resolves() {
+    let (_d, s) = store_two_envs();
+    s.create_folder("myapp", "prod", &FolderPath::root(), "base").unwrap();
+    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None).unwrap();
+    s.create_folder_import("myapp", "staging", &pp("/shared"), "prod", &pp("/base"), false, None)
+        .unwrap();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .unwrap();
+
+    let listed = s
+        .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
+        .unwrap();
+    let names: Vec<&str> = listed.iter().map(|x| x.name.as_str()).collect();
+    assert!(names.contains(&"db_url"));
+    assert!(names.contains(&"prod_only"));
+}
+
+#[test]
+fn cycle_returns_invalid() {
+    let (_d, s) = store_two_envs();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .unwrap();
+    s.create_folder_import("myapp", "staging", &pp("/shared"), "dev", &pp("/a"), false, None)
+        .unwrap();
+
+    let err = s
+        .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
+        .unwrap_err();
+    assert!(matches!(err, CoreError::Invalid(_)), "got {err:?}");
+}
+
+#[test]
+fn imported_from_populated_with_direct_source() {
+    let (_d, s) = store_two_envs();
+    s.create_folder("myapp", "prod", &FolderPath::root(), "base").unwrap();
+    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None).unwrap();
+    s.create_folder_import("myapp", "staging", &pp("/shared"), "prod", &pp("/base"), false, None)
+        .unwrap();
+    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .unwrap();
+
+    let listed = s
+        .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
+        .unwrap();
+    let prod_secret = listed.iter().find(|x| x.name == "prod_only").unwrap();
+    assert_eq!(prod_secret.imported_from.as_ref().unwrap().env, "staging");
+    assert_eq!(prod_secret.imported_from.as_ref().unwrap().path, "/shared");
+}

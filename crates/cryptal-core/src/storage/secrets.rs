@@ -118,7 +118,6 @@ impl Storage {
         include_tags: bool,
         include_imports: bool,
     ) -> Result<SecretWithValue> {
-        let _ = include_imports;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let pdk = {
@@ -128,6 +127,28 @@ impl Storage {
         };
         let aead = Aead256::new(&pdk);
         let path_string = path.as_str().to_string();
+
+        // Resolver path — when include_imports=true, walk the import graph.
+        if include_imports {
+            let result = self.with_conn(|c| {
+                let mut visited = std::collections::HashSet::new();
+                let all = resolve_secrets_at(
+                    c,
+                    &aead,
+                    &env_id,
+                    &folder_id,
+                    &path_string,
+                    include_tags,
+                    &[],
+                    &mut visited,
+                )?;
+                Ok(all.into_iter().find(|s| s.name == name))
+            })?;
+            if let Some(s) = result {
+                return Ok(s);
+            }
+            // Not found via resolver — fall through to local-only 404.
+        }
 
         self.with_conn(|c| {
             let row = c
@@ -189,7 +210,6 @@ impl Storage {
         filter_tags: &[String],
         include_imports: bool,
     ) -> Result<Vec<SecretWithValue>> {
-        let _ = include_imports;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         // Validate path resolves (gives 404 cleanly even when recursive).
         self.resolve_folder_id_for(&env_id, path)?;
@@ -201,32 +221,54 @@ impl Storage {
         let aead = Aead256::new(&pdk);
 
         self.with_conn(|c| {
-            let rows = list_candidate_secrets(c, &env_id, path, recursive, filter_tags)?;
-            let mut out = Vec::with_capacity(rows.len());
-            for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows {
-                let aad = aad_secret_value(&id, version as u32);
-                let pt = aead.open(&ct, &nonce, &aad)?;
-                let value = String::from_utf8(pt)
-                    .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
-                let tags = if include_tags {
-                    fetch_tags_for_secret(c, &id)?
-                } else {
-                    Vec::new()
-                };
-                out.push(SecretWithValue {
-                    id,
-                    folder_id,
-                    path: fpath,
-                    name,
-                    value,
-                    current_version: version,
-                    created_at,
-                    updated_at,
-                    tags,
-                    imported_from: None,
-                });
+            if !include_imports {
+                // 1.C2 fast path — unchanged.
+                let rows = list_candidate_secrets(c, &env_id, path, recursive, filter_tags)?;
+                let mut out = Vec::with_capacity(rows.len());
+                for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows {
+                    let aad = aad_secret_value(&id, version as u32);
+                    let pt = aead.open(&ct, &nonce, &aad)?;
+                    let value = String::from_utf8(pt)
+                        .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+                    let tags = if include_tags {
+                        fetch_tags_for_secret(c, &id)?
+                    } else {
+                        Vec::new()
+                    };
+                    out.push(SecretWithValue {
+                        id,
+                        folder_id,
+                        path: fpath,
+                        name,
+                        value,
+                        current_version: version,
+                        created_at,
+                        updated_at,
+                        tags,
+                        imported_from: None,
+                    });
+                }
+                Ok(out)
+            } else {
+                // Resolver path: per-candidate-folder resolution.
+                let folders = candidate_folders(c, &env_id, path, recursive)?;
+                let mut out: Vec<SecretWithValue> = Vec::new();
+                for (folder_id, folder_path) in folders {
+                    let mut visited = std::collections::HashSet::new();
+                    let resolved = resolve_secrets_at(
+                        c,
+                        &aead,
+                        &env_id,
+                        &folder_id,
+                        &folder_path,
+                        include_tags,
+                        filter_tags,
+                        &mut visited,
+                    )?;
+                    out.extend(resolved);
+                }
+                Ok(out)
             }
-            Ok(out)
         })
     }
 
@@ -636,4 +678,252 @@ fn validate_secret_name(name: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+// ---- Folder-import resolver (1.C3) ----
+
+use std::collections::{HashMap, HashSet};
+
+fn resolve_secrets_at(
+    conn: &rusqlite::Connection,
+    aead: &Aead256,
+    env_id: &str,
+    folder_id: &str,
+    folder_path: &str,
+    include_tags: bool,
+    filter_tags: &[String],
+    visited: &mut HashSet<(String, String)>,
+) -> Result<Vec<SecretWithValue>> {
+    if !visited.insert((env_id.to_string(), folder_id.to_string())) {
+        return Err(CoreError::Invalid(format!(
+            "folder import cycle: env_id={env_id} folder_id={folder_id}"
+        )));
+    }
+
+    let mut by_name: HashMap<String, SecretWithValue> = HashMap::new();
+
+    // 1. Local secrets (seed first so they always win via entry().or_insert()).
+    let local_rows = list_local_secrets_in_folder(conn, folder_id, filter_tags)?;
+    for (id, name, ct, nonce, version, created_at, updated_at) in local_rows {
+        let aad = aad_secret_value(&id, version as u32);
+        let pt = aead.open(&ct, &nonce, &aad)?;
+        let value = String::from_utf8(pt)
+            .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+        let tags = if include_tags {
+            fetch_tags_for_secret(conn, &id)?
+        } else {
+            Vec::new()
+        };
+        let secret = SecretWithValue {
+            id: id.clone(),
+            folder_id: folder_id.to_string(),
+            path: folder_path.to_string(),
+            name: name.clone(),
+            value,
+            current_version: version,
+            created_at,
+            updated_at,
+            tags,
+            imported_from: None,
+        };
+        by_name.insert(name, secret);
+    }
+
+    // 2. Imports DESC by position (first writer wins → highest position wins among imports).
+    let imports = crate::storage::imports::list_imports_for_folder(conn, folder_id)?;
+
+    for imp in imports {
+        // Resolve source folder by (env_id, path) — UNIQUE(environment_id, path) index.
+        let source_folder = conn
+            .query_row(
+                "SELECT id, path FROM folder
+                   WHERE environment_id = ?1 AND path = ?2",
+                params![imp.source_env_id, imp.source_path],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .ok();
+        let Some((source_folder_id, source_folder_path)) = source_folder else {
+            continue; // dangling source — silent skip
+        };
+
+        let target_folders: Vec<(String, String)> = if imp.source_recursive {
+            let mut v = vec![(source_folder_id.clone(), source_folder_path.clone())];
+            v.extend(list_descendant_folders(
+                conn,
+                &imp.source_env_id,
+                &source_folder_path,
+            )?);
+            v
+        } else {
+            vec![(source_folder_id, source_folder_path)]
+        };
+
+        for (tf_id, tf_path) in target_folders {
+            let sub = resolve_secrets_at(
+                conn,
+                aead,
+                &imp.source_env_id,
+                &tf_id,
+                &tf_path,
+                include_tags,
+                filter_tags,
+                visited,
+            )?;
+            for mut sub_secret in sub {
+                // Stamp imported_from with the DIRECT edge (overwrites transitive chain's value).
+                sub_secret.imported_from = Some(crate::domain::ImportSource {
+                    env: imp.source_env_slug.clone(),
+                    path: imp.source_path.clone(),
+                });
+                by_name.entry(sub_secret.name.clone()).or_insert(sub_secret);
+            }
+        }
+    }
+
+    Ok(by_name.into_values().collect())
+}
+
+type LocalSecretRow = (String, String, Vec<u8>, Vec<u8>, i64, i64, i64);
+
+fn list_local_secrets_in_folder(
+    conn: &rusqlite::Connection,
+    folder_id: &str,
+    filter_tags: &[String],
+) -> Result<Vec<LocalSecretRow>> {
+    if filter_tags.is_empty() {
+        let mut stmt = conn.prepare(
+            "SELECT id, name, value_ct, value_nonce, current_version, created_at, updated_at
+               FROM secret
+              WHERE folder_id = ?1 AND type = 'shared'
+              ORDER BY name",
+        )?;
+        let rows = stmt
+            .query_map(params![folder_id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Vec<u8>>(2)?,
+                    r.get::<_, Vec<u8>>(3)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, i64>(6)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        return Ok(rows);
+    }
+
+    // Tag-filtered variant.
+    let mut sql = String::from(
+        "SELECT s.id, s.name, s.value_ct, s.value_nonce, s.current_version,
+                s.created_at, s.updated_at
+           FROM secret s
+           JOIN secret_tag st ON st.secret_id = s.id
+           JOIN tag t       ON t.id = st.tag_id
+          WHERE s.folder_id = :folder_id AND s.type = 'shared'
+            AND t.slug IN (",
+    );
+    for i in 0..filter_tags.len() {
+        if i > 0 {
+            sql.push_str(", ");
+        }
+        sql.push_str(&format!(":tag{i}"));
+    }
+    sql.push_str(") GROUP BY s.id HAVING COUNT(DISTINCT t.slug) = :tagcount ORDER BY s.name");
+
+    let mut stmt = conn.prepare(&sql)?;
+    let mut owned: Vec<(String, Box<dyn rusqlite::ToSql>)> = Vec::new();
+    owned.push((":folder_id".to_string(), Box::new(folder_id.to_string())));
+    for (i, tag) in filter_tags.iter().enumerate() {
+        owned.push((format!(":tag{i}"), Box::new(tag.clone())));
+    }
+    owned.push((":tagcount".to_string(), Box::new(filter_tags.len() as i64)));
+    let params_refs: Vec<(&str, &dyn rusqlite::ToSql)> =
+        owned.iter().map(|(k, v)| (k.as_str(), v.as_ref())).collect();
+
+    let rows = stmt
+        .query_map(&params_refs[..], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+                r.get::<_, Vec<u8>>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, i64>(6)?,
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Descendants of a given folder path (NOT including it).
+fn list_descendant_folders(
+    conn: &rusqlite::Connection,
+    env_id: &str,
+    parent_path: &str,
+) -> Result<Vec<(String, String)>> {
+    let prefix = format!("{parent_path}/");
+    let prefix_len = prefix.len() as i64;
+    let mut stmt = conn.prepare(
+        "SELECT id, path FROM folder
+           WHERE environment_id = ?1
+             AND substr(path, 1, ?2) = ?3
+          ORDER BY path",
+    )?;
+    let rows = stmt
+        .query_map(params![env_id, prefix_len, prefix], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Returns (folder_id, folder_path) pairs that match the list_secrets path predicate.
+fn candidate_folders(
+    conn: &rusqlite::Connection,
+    env_id: &str,
+    path: &FolderPath,
+    recursive: bool,
+) -> Result<Vec<(String, String)>> {
+    if recursive {
+        if path.is_root() {
+            let mut stmt = conn.prepare(
+                "SELECT id, path FROM folder WHERE environment_id = ?1 ORDER BY path",
+            )?;
+            let rows = stmt
+                .query_map(params![env_id], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        } else {
+            let path_str = path.as_str().to_string();
+            let prefix = format!("{path_str}/");
+            let prefix_len = prefix.len() as i64;
+            let mut stmt = conn.prepare(
+                "SELECT id, path FROM folder
+                   WHERE environment_id = ?1
+                     AND (path = ?2 OR substr(path, 1, ?3) = ?4)
+                   ORDER BY path",
+            )?;
+            let rows = stmt
+                .query_map(params![env_id, path_str, prefix_len, prefix], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        }
+    } else {
+        let path_str = path.as_str().to_string();
+        let mut stmt = conn.prepare(
+            "SELECT id, path FROM folder WHERE environment_id = ?1 AND path = ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![env_id, path_str], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
 }
