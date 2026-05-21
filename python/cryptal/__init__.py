@@ -101,8 +101,9 @@ class SecretsAPI:
         path: str,
         name: str,
         value: str,
+        comment: str | None = None,
     ) -> dict[str, Any]:
-        return self.native.put_secret(project, env, path, name, value)
+        return self.native.put_secret(project, env, path, name, value, comment)
 
     def get(self, project: str, env: str, *, path: str, name: str) -> dict[str, Any]:
         return self.native.get_secret(project, env, path, name)
@@ -119,6 +120,39 @@ class SecretsAPI:
 
     def delete(self, project: str, env: str, *, path: str, name: str) -> None:
         self.native.delete_secret(project, env, path, name)
+
+    def list_versions(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+    ) -> list[dict[str, Any]]:
+        return self.native.list_versions_for_secret(project, env, path, name)
+
+    def get_version(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        version: int,
+    ) -> dict[str, Any]:
+        return self.native.get_secret_version(project, env, path, name, version)
+
+    def restore(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        version: int,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.restore_secret_version(project, env, path, name, version, comment)
 
 
 class Client:
