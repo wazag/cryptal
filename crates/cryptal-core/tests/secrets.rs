@@ -264,3 +264,75 @@ fn get_version_missing_secret_404() {
         Err(CoreError::NotFound(_))
     ));
 }
+
+#[test]
+fn restore_version_creates_new_live_version() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None).unwrap();
+
+    let restored = s
+        .restore_version("myapp", "dev", &p("/db"), "host", 1, None)
+        .unwrap();
+    assert_eq!(restored.current_version, 4);
+
+    // The live row now has v1's value.
+    let live = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap();
+    assert_eq!(live.value, "v1");
+    assert_eq!(live.current_version, 4);
+
+    // The new version row exists and is readable.
+    let v4 = s.get_version("myapp", "dev", &p("/db"), "host", 4).unwrap();
+    assert_eq!(v4.value, "v1");
+}
+
+#[test]
+fn restore_version_default_comment() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None).unwrap();
+
+    let v3 = s.get_version("myapp", "dev", &p("/db"), "host", 3).unwrap();
+    assert_eq!(v3.comment.as_deref(), Some("restored from v1"));
+}
+
+#[test]
+fn restore_version_user_comment_overrides_default() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, Some("reverting bad push"))
+        .unwrap();
+
+    let v3 = s.get_version("myapp", "dev", &p("/db"), "host", 3).unwrap();
+    assert_eq!(v3.comment.as_deref(), Some("reverting bad push"));
+}
+
+#[test]
+fn restore_version_aad_binds_to_new_version_not_old() {
+    // Proves the restore re-seals under the new version's AAD: if the
+    // restore had naively copied the old ciphertext, get_secret on the
+    // live row would fail AEAD verification (AAD says v3, ciphertext was
+    // sealed for v1).
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None).unwrap();
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None).unwrap();
+
+    // If AAD were wrong, get_secret would return CoreError::Crypto.
+    let live = s.get_secret("myapp", "dev", &p("/db"), "host").unwrap();
+    assert_eq!(live.value, "v1");
+    assert_eq!(live.current_version, 3);
+}
+
+#[test]
+fn restore_version_missing_404() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    assert!(matches!(
+        s.restore_version("myapp", "dev", &p("/db"), "host", 99, None),
+        Err(CoreError::NotFound(_))
+    ));
+}
