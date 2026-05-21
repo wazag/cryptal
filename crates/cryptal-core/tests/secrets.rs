@@ -225,3 +225,42 @@ fn list_versions_missing_secret_404() {
         Err(CoreError::NotFound(_))
     ));
 }
+
+#[test]
+fn get_version_decrypts_old_value() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("rotation")).unwrap();
+
+    let v1 = s
+        .get_version("myapp", "dev", &p("/db"), "host", 1)
+        .unwrap();
+    assert_eq!(v1.value, "v1");
+    assert_eq!(v1.version, 1);
+    assert_eq!(v1.comment, None);
+
+    let v2 = s
+        .get_version("myapp", "dev", &p("/db"), "host", 2)
+        .unwrap();
+    assert_eq!(v2.value, "v2");
+    assert_eq!(v2.comment.as_deref(), Some("rotation"));
+}
+
+#[test]
+fn get_version_missing_version_404() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    assert!(matches!(
+        s.get_version("myapp", "dev", &p("/db"), "host", 99),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn get_version_missing_secret_404() {
+    let (_d, s) = store();
+    assert!(matches!(
+        s.get_version("myapp", "dev", &p("/db"), "missing", 1),
+        Err(CoreError::NotFound(_))
+    ));
+}

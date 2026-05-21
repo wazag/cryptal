@@ -2,7 +2,7 @@ use super::folders::resolve_folder_id;
 use super::{Storage, now_ms};
 use crate::Result;
 use crate::crypto::{Aead256, aad_secret_value};
-use crate::domain::{Secret, SecretVersionMeta, SecretWithValue};
+use crate::domain::{Secret, SecretVersionMeta, SecretVersionWithValue, SecretWithValue};
 use crate::error::CoreError;
 use crate::path::FolderPath;
 use rusqlite::{OptionalExtension, params};
@@ -372,6 +372,82 @@ impl Storage {
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
+        })
+    }
+
+    pub fn get_version(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        version: i64,
+    ) -> Result<SecretVersionWithValue> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+
+        self.with_conn(|c| {
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                    params![folder_id, name, SECRET_TYPE],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            let (sv_id, ct, nonce, comment, created_at): (
+                String,
+                Vec<u8>,
+                Vec<u8>,
+                Option<String>,
+                i64,
+            ) = c
+                .query_row(
+                    "SELECT id, value_ct, value_nonce, comment, created_at
+                       FROM secret_version
+                      WHERE secret_id = ?1 AND version = ?2",
+                    params![secret_id, version],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, Vec<u8>>(1)?,
+                            r.get::<_, Vec<u8>>(2)?,
+                            r.get::<_, Option<String>>(3)?,
+                            r.get::<_, i64>(4)?,
+                        ))
+                    },
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => CoreError::NotFound(format!(
+                        "secret_version:{}:v{}",
+                        name, version
+                    )),
+                    other => CoreError::Storage(other),
+                })?;
+            let aad = aad_secret_value(&secret_id, version as u32);
+            let pt = aead.open(&ct, &nonce, &aad)?;
+            let value = String::from_utf8(pt)
+                .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+            Ok(SecretVersionWithValue {
+                id: sv_id,
+                version,
+                value,
+                comment,
+                created_at,
+            })
         })
     }
 }
