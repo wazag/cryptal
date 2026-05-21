@@ -2,7 +2,7 @@ use super::folders::resolve_folder_id;
 use super::{Storage, now_ms};
 use crate::Result;
 use crate::crypto::{Aead256, aad_secret_value};
-use crate::domain::{Secret, SecretWithValue};
+use crate::domain::{Secret, SecretVersionMeta, SecretWithValue};
 use crate::error::CoreError;
 use crate::path::FolderPath;
 use rusqlite::{OptionalExtension, params};
@@ -328,6 +328,50 @@ impl Storage {
                 )));
             }
             Ok(())
+        })
+    }
+
+    pub fn list_versions(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+    ) -> Result<Vec<SecretVersionMeta>> {
+        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+        self.with_conn(|c| {
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                    params![folder_id, name, SECRET_TYPE],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            let mut stmt = c.prepare(
+                "SELECT id, version, created_at, comment
+                   FROM secret_version
+                  WHERE secret_id = ?1
+                  ORDER BY version DESC",
+            )?;
+            let rows = stmt
+                .query_map(params![secret_id], |r| {
+                    Ok(SecretVersionMeta {
+                        id: r.get(0)?,
+                        version: r.get(1)?,
+                        created_at: r.get(2)?,
+                        comment: r.get(3)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
         })
     }
 }

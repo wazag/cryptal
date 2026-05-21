@@ -184,3 +184,44 @@ fn comment_on_put_persists_to_version_row() {
         .unwrap();
     assert_eq!(comment.as_deref(), Some("initial setup"));
 }
+
+#[test]
+fn list_versions_returns_desc_order() {
+    let (_d, s) = store();
+    // store() already creates /db and /db/postgres
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("dns flip")).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None).unwrap();
+
+    let versions = s
+        .list_versions("myapp", "dev", &p("/db"), "host")
+        .unwrap();
+    assert_eq!(versions.len(), 3);
+    assert_eq!(versions[0].version, 3);
+    assert_eq!(versions[1].version, 2);
+    assert_eq!(versions[2].version, 1);
+    assert_eq!(versions[1].comment.as_deref(), Some("dns flip"));
+    assert_eq!(versions[0].comment, None);
+}
+
+#[test]
+fn list_versions_excludes_other_secrets() {
+    let (_d, s) = store();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "h1", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "h2", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "port", "5432", None).unwrap();
+
+    let host_versions = s.list_versions("myapp", "dev", &p("/db"), "host").unwrap();
+    let port_versions = s.list_versions("myapp", "dev", &p("/db"), "port").unwrap();
+    assert_eq!(host_versions.len(), 2);
+    assert_eq!(port_versions.len(), 1);
+}
+
+#[test]
+fn list_versions_missing_secret_404() {
+    let (_d, s) = store();
+    assert!(matches!(
+        s.list_versions("myapp", "dev", &p("/db"), "missing"),
+        Err(CoreError::NotFound(_))
+    ));
+}
