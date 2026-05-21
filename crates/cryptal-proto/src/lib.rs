@@ -124,6 +124,8 @@ pub struct SecretWithValueDto {
     pub updated_at: i64,
     #[serde(default)]
     pub tags: Vec<TagDto>,
+    #[serde(default)]
+    pub imported_from: Option<ImportSourceDto>,
 }
 
 impl fmt::Debug for SecretWithValueDto {
@@ -141,6 +143,7 @@ impl fmt::Debug for SecretWithValueDto {
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
             .field("tags", &self.tags)
+            .field("imported_from", &self.imported_from)
             .finish()
     }
 }
@@ -229,4 +232,47 @@ pub struct UpdateTagRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ListTagsResponse {
     pub tags: Vec<TagDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImportSourceDto {
+    pub env: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FolderImportDto {
+    pub id: String,
+    pub folder_id: String,
+    pub source_env_id: String,
+    pub source_env_slug: String,
+    pub source_path: String,
+    pub source_recursive: bool,
+    pub position: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateFolderImportRequest {
+    pub source_env: String,
+    pub source_path: String,
+    pub source_recursive: bool,
+    #[serde(default)]
+    pub position: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateFolderImportRequest {
+    #[serde(default)]
+    pub new_source_env: Option<String>,
+    #[serde(default)]
+    pub new_source_path: Option<String>,
+    #[serde(default)]
+    pub new_recursive: Option<bool>,
+    #[serde(default)]
+    pub new_position: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListFolderImportsResponse {
+    pub imports: Vec<FolderImportDto>,
 }

@@ -1,9 +1,11 @@
 use cryptal_proto::{
-    CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, CreateTagRequest,
-    EnvironmentDto, FolderDto, ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse,
+    CreateEnvironmentRequest, CreateFolderImportRequest, CreateFolderRequest, CreateProjectRequest,
+    CreateTagRequest, EnvironmentDto, FolderDto, FolderImportDto, ListEnvironmentsResponse,
+    ListFolderImportsResponse, ListFoldersResponse, ListProjectsResponse,
     ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, ProblemDetails, ProjectDto,
     PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
-    UpdateEnvironmentRequest, UpdateFolderRequest, UpdateProjectRequest, UpdateTagRequest,
+    UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest, UpdateProjectRequest,
+    UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -313,17 +315,19 @@ impl Client {
         path: &str,
         name: &str,
         include_tags: bool,
+        include_imports: bool,
     ) -> Result<SecretWithValueDto> {
         let escaped = urlencoding::encode(path);
         self.send_empty(
             Method::GET,
             &format!(
-                "/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}&include_tags={include_tags}"
+                "/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}&include_tags={include_tags}&include_imports={include_imports}"
             ),
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn list_secrets(
         &self,
         project: &str,
@@ -332,10 +336,11 @@ impl Client {
         recursive: bool,
         include_tags: bool,
         tags: &[String],
+        include_imports: bool,
     ) -> Result<ListSecretsResponse> {
         let escaped = urlencoding::encode(path);
         let mut url = format!(
-            "/v1/projects/{project}/environments/{env}/secrets?path={escaped}&recursive={recursive}&include_tags={include_tags}"
+            "/v1/projects/{project}/environments/{env}/secrets?path={escaped}&recursive={recursive}&include_tags={include_tags}&include_imports={include_imports}"
         );
         for tag in tags {
             url.push_str(&format!("&tag={}", urlencoding::encode(tag)));
@@ -509,6 +514,85 @@ impl Client {
                 &format!(
                     "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}?path={escaped}"
                 ),
+            )
+            .await?;
+        Ok(())
+    }
+
+    // ---- Folder Imports ----
+    #[allow(clippy::too_many_arguments)]
+    pub async fn create_folder_import(
+        &self,
+        project: &str,
+        env: &str,
+        parent_path: &str,
+        source_env: &str,
+        source_path: &str,
+        recursive: bool,
+        position: Option<i64>,
+    ) -> Result<FolderImportDto> {
+        let escaped = urlencoding::encode(parent_path);
+        self.send_json(
+            Method::POST,
+            &format!("/v1/projects/{project}/environments/{env}/folders/imports?path={escaped}"),
+            &CreateFolderImportRequest {
+                source_env: source_env.into(),
+                source_path: source_path.into(),
+                source_recursive: recursive,
+                position,
+            },
+        )
+        .await
+    }
+
+    pub async fn list_folder_imports(
+        &self,
+        project: &str,
+        env: &str,
+        parent_path: &str,
+    ) -> Result<ListFolderImportsResponse> {
+        let escaped = urlencoding::encode(parent_path);
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/projects/{project}/environments/{env}/folders/imports?path={escaped}"),
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_folder_import(
+        &self,
+        project: &str,
+        env: &str,
+        import_id: &str,
+        new_source_env: Option<&str>,
+        new_source_path: Option<&str>,
+        new_recursive: Option<bool>,
+        new_position: Option<i64>,
+    ) -> Result<FolderImportDto> {
+        self.send_json(
+            Method::PATCH,
+            &format!("/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"),
+            &UpdateFolderImportRequest {
+                new_source_env: new_source_env.map(|s| s.to_string()),
+                new_source_path: new_source_path.map(|s| s.to_string()),
+                new_recursive,
+                new_position,
+            },
+        )
+        .await
+    }
+
+    pub async fn delete_folder_import(
+        &self,
+        project: &str,
+        env: &str,
+        import_id: &str,
+    ) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!("/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"),
             )
             .await?;
         Ok(())

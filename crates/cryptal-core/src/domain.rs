@@ -55,6 +55,8 @@ pub struct SecretWithValue {
     pub updated_at: i64,
     #[serde(default)]
     pub tags: Vec<Tag>,
+    #[serde(default)]
+    pub imported_from: Option<ImportSource>,
 }
 
 impl fmt::Debug for SecretWithValue {
@@ -72,6 +74,7 @@ impl fmt::Debug for SecretWithValue {
             .field("created_at", &self.created_at)
             .field("updated_at", &self.updated_at)
             .field("tags", &self.tags)
+            .field("imported_from", &self.imported_from)
             .finish()
     }
 }
@@ -116,6 +119,23 @@ pub struct Tag {
     pub color: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ImportSource {
+    pub env: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FolderImport {
+    pub id: String,
+    pub folder_id: String,
+    pub source_env_id: String,
+    pub source_env_slug: String,
+    pub source_path: String,
+    pub source_recursive: bool,
+    pub position: i64,
+}
+
 #[cfg(test)]
 mod redaction_tests {
     use super::*;
@@ -132,6 +152,7 @@ mod redaction_tests {
             created_at: 0,
             updated_at: 0,
             tags: Vec::new(),
+            imported_from: None,
         };
         let dbg = format!("{s:?}");
         assert!(!dbg.contains("supersecret"), "Debug leaked value: {dbg}");

@@ -2,6 +2,7 @@ mod environments;
 mod error;
 mod folders;
 mod health;
+mod imports;
 mod listener;
 mod lock;
 mod projects;
@@ -84,6 +85,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(folders::router())
         .merge(secrets::router())
         .merge(tags::router())
+        .merge(imports::router())
         .with_state(state.clone());
 
     let unix = listener::bind_unix(&socket_path)?;

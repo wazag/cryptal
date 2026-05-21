@@ -113,8 +113,9 @@ class SecretsAPI:
         path: str,
         name: str,
         include_tags: bool = False,
+        include_imports: bool = False,
     ) -> dict[str, Any]:
-        return self.native.get_secret(project, env, path, name, include_tags)
+        return self.native.get_secret(project, env, path, name, include_tags, include_imports)
 
     def list(
         self,
@@ -124,9 +125,10 @@ class SecretsAPI:
         path: str = "/",
         recursive: bool = False,
         include_tags: bool = False,
+        include_imports: bool = False,
         tags: list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        return self.native.list_secrets(project, env, path, recursive, include_tags, tags)
+        return self.native.list_secrets(project, env, path, recursive, include_tags, tags, include_imports)
 
     def delete(self, project: str, env: str, *, path: str, name: str) -> None:
         self.native.delete_secret(project, env, path, name)
@@ -220,6 +222,54 @@ class TagsAPI:
         self.native.detach_tag(project, env, path, name, tag)
 
 
+class ImportsAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def create(
+        self,
+        project: str,
+        env: str,
+        *,
+        parent_path: str,
+        source_env: str,
+        source_path: str,
+        recursive: bool = False,
+        position: int | None = None,
+    ) -> dict[str, Any]:
+        return self.native.create_folder_import(
+            project, env, parent_path, source_env, source_path, recursive, position,
+        )
+
+    def list(
+        self,
+        project: str,
+        env: str,
+        *,
+        parent_path: str,
+    ) -> list[dict[str, Any]]:
+        return self.native.list_folder_imports(project, env, parent_path)
+
+    def update(
+        self,
+        project: str,
+        env: str,
+        import_id: str,
+        *,
+        new_source_env: str | None = None,
+        new_source_path: str | None = None,
+        new_recursive: bool | None = None,
+        new_position: int | None = None,
+    ) -> dict[str, Any]:
+        return self.native.update_folder_import(
+            project, env, import_id,
+            new_source_env, new_source_path, new_recursive, new_position,
+        )
+
+    def delete(self, project: str, env: str, import_id: str) -> None:
+        self.native.delete_folder_import(project, env, import_id)
+
+
 class Client:
     def __init__(self, *, socket: str | Path | None = None, auto_spawn: bool = True) -> None:
         if socket is None:
@@ -237,3 +287,4 @@ class Client:
         self.folders = FoldersAPI(self.native)
         self.secrets = SecretsAPI(self.native)
         self.tags = TagsAPI(self.native)
+        self.imports = ImportsAPI(self.native)

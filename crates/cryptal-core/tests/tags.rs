@@ -187,7 +187,7 @@ fn get_secret_with_tags_returns_them() {
         .unwrap();
 
     let got = s
-        .get_secret("myapp", "dev", &pp("/db"), "host", true)
+        .get_secret("myapp", "dev", &pp("/db"), "host", true, false)
         .unwrap();
     let slugs: Vec<&str> = got.tags.iter().map(|t| t.slug.as_str()).collect();
     assert!(slugs.contains(&"db"));
@@ -196,7 +196,7 @@ fn get_secret_with_tags_returns_them() {
     assert_eq!(db_tag.color.as_deref(), Some("#3aa"));
 
     let plain = s
-        .get_secret("myapp", "dev", &pp("/db"), "host", false)
+        .get_secret("myapp", "dev", &pp("/db"), "host", false, false)
         .unwrap();
     assert!(plain.tags.is_empty());
 }
@@ -221,19 +221,19 @@ fn list_secrets_filter_tags_and_match() {
 
     let filter = vec!["db".to_string(), "prod".to_string()];
     let filtered = s
-        .list_secrets("myapp", "dev", &pp("/db"), false, false, &filter)
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &filter, false)
         .unwrap();
     let names: Vec<&str> = filtered.iter().map(|x| x.name.as_str()).collect();
     assert_eq!(names, vec!["user"]);
 
     let single = vec!["db".to_string()];
     let both = s
-        .list_secrets("myapp", "dev", &pp("/db"), false, false, &single)
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &single, false)
         .unwrap();
     assert_eq!(both.len(), 2);
 
     let all = s
-        .list_secrets("myapp", "dev", &pp("/db"), false, false, &[])
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &[], false)
         .unwrap();
     assert_eq!(all.len(), 2);
 }
@@ -246,14 +246,14 @@ fn list_secrets_include_tags_populates_them() {
         .unwrap();
 
     let with_tags = s
-        .list_secrets("myapp", "dev", &pp("/db"), false, true, &[])
+        .list_secrets("myapp", "dev", &pp("/db"), false, true, &[], false)
         .unwrap();
     assert_eq!(with_tags.len(), 1);
     assert_eq!(with_tags[0].tags.len(), 1);
     assert_eq!(with_tags[0].tags[0].slug, "db");
 
     let without = s
-        .list_secrets("myapp", "dev", &pp("/db"), false, false, &[])
+        .list_secrets("myapp", "dev", &pp("/db"), false, false, &[], false)
         .unwrap();
     assert_eq!(without.len(), 1);
     assert!(without[0].tags.is_empty());

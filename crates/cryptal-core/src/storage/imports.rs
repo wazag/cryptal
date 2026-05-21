@@ -1,0 +1,333 @@
+use super::Storage;
+use crate::Result;
+use crate::domain::FolderImport;
+use crate::error::CoreError;
+use crate::path::FolderPath;
+use rusqlite::{Connection, params};
+use ulid::Ulid;
+
+impl Storage {
+    #[allow(clippy::too_many_arguments)]
+    pub fn create_folder_import(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        parent_path: &FolderPath,
+        source_env: &str,
+        source_path: &FolderPath,
+        recursive: bool,
+        position: Option<i64>,
+    ) -> Result<FolderImport> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, parent_path)?;
+
+        // Resolve source env in the SAME project (cross-project guard).
+        let (source_env_id, source_env_slug_owned) =
+            self.lookup_env_in_project(&project_id, source_env)?;
+
+        // Resolve source folder under the source env.
+        let source_folder_id = self.resolve_folder_id_for(&source_env_id, source_path)?;
+
+        // Self-loop precheck: same folder as parent? Reject.
+        if source_folder_id == folder_id {
+            return Err(CoreError::Invalid(
+                "import target equals parent folder".into(),
+            ));
+        }
+
+        let id = Ulid::new().to_string();
+        let recursive_int = if recursive { 1 } else { 0 };
+
+        let final_position = self.with_conn(|c| {
+            if let Some(p) = position {
+                Ok(p)
+            } else {
+                let max: Option<i64> = c
+                    .query_row(
+                        "SELECT MAX(position) FROM folder_import WHERE folder_id = ?1",
+                        params![folder_id],
+                        |r| r.get(0),
+                    )
+                    .ok();
+                Ok(max.map(|m| m + 1).unwrap_or(0))
+            }
+        })?;
+
+        let source_path_string = source_path.as_str().to_string();
+        self.with_conn(|c| {
+            c.execute(
+                "INSERT INTO folder_import
+                   (id, folder_id, source_env_id, source_path, source_recursive, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    folder_id,
+                    source_env_id,
+                    source_path_string,
+                    recursive_int,
+                    final_position,
+                ],
+            )?;
+            Ok(())
+        })?;
+
+        Ok(FolderImport {
+            id,
+            folder_id,
+            source_env_id,
+            source_env_slug: source_env_slug_owned,
+            source_path: source_path_string,
+            source_recursive: recursive,
+            position: final_position,
+        })
+    }
+
+    pub fn list_folder_imports(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        parent_path: &FolderPath,
+    ) -> Result<Vec<FolderImport>> {
+        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, parent_path)?;
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT fi.id, fi.folder_id, fi.source_env_id, e.slug, fi.source_path,
+                        fi.source_recursive, fi.position
+                   FROM folder_import fi
+                   JOIN environment e ON e.id = fi.source_env_id
+                  WHERE fi.folder_id = ?1
+                  ORDER BY fi.position ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![folder_id], |r| {
+                    Ok(FolderImport {
+                        id: r.get(0)?,
+                        folder_id: r.get(1)?,
+                        source_env_id: r.get(2)?,
+                        source_env_slug: r.get(3)?,
+                        source_path: r.get(4)?,
+                        source_recursive: r.get::<_, i64>(5)? != 0,
+                        position: r.get(6)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_folder_import(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        import_id: &str,
+        new_source_env: Option<&str>,
+        new_source_path: Option<&FolderPath>,
+        new_recursive: Option<bool>,
+        new_position: Option<i64>,
+    ) -> Result<FolderImport> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+
+        // Read existing row to know what to keep.
+        let existing = self.with_conn(|c| {
+            c.query_row(
+                "SELECT folder_id, source_env_id, source_path FROM folder_import WHERE id = ?1",
+                params![import_id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::NotFound(format!("folder_import:{import_id}"))
+                }
+                other => CoreError::Storage(other),
+            })
+        })?;
+        let (folder_id, current_source_env_id, current_source_path) = existing;
+
+        // Verify the import lives in the requested (project, env). If folder_id's env != env_id, 404.
+        self.with_conn(|c| {
+            let env_for_folder: String = c.query_row(
+                "SELECT environment_id FROM folder WHERE id = ?1",
+                params![folder_id],
+                |r| r.get(0),
+            )?;
+            if env_for_folder != env_id {
+                return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
+            }
+            Ok(())
+        })?;
+
+        // Resolve new source env / path if provided.
+        let (new_source_env_id, _new_source_env_slug) = if let Some(slug) = new_source_env {
+            let (eid, eslug) = self.lookup_env_in_project(&project_id, slug)?;
+            (eid, eslug)
+        } else {
+            let slug: String = self.with_conn(|c| {
+                Ok(c.query_row(
+                    "SELECT slug FROM environment WHERE id = ?1",
+                    params![current_source_env_id],
+                    |r| r.get(0),
+                )?)
+            })?;
+            (current_source_env_id.clone(), slug)
+        };
+
+        let new_source_path_string = match new_source_path {
+            Some(p) => {
+                // Verify the new source folder resolves.
+                self.resolve_folder_id_for(&new_source_env_id, p)?;
+                p.as_str().to_string()
+            }
+            None => current_source_path,
+        };
+
+        let new_recursive_int = new_recursive.map(|b| if b { 1 } else { 0 });
+
+        self.with_conn(|c| {
+            let changed = c.execute(
+                "UPDATE folder_import
+                    SET source_env_id    = ?1,
+                        source_path      = ?2,
+                        source_recursive = COALESCE(?3, source_recursive),
+                        position         = COALESCE(?4, position)
+                  WHERE id = ?5",
+                params![
+                    new_source_env_id,
+                    new_source_path_string,
+                    new_recursive_int,
+                    new_position,
+                    import_id,
+                ],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
+            }
+            Ok(())
+        })?;
+
+        // Re-read for canonical row + freshly joined env slug.
+        let result = self.with_conn(|c| {
+            c.query_row(
+                "SELECT fi.id, fi.folder_id, fi.source_env_id, e.slug, fi.source_path,
+                        fi.source_recursive, fi.position
+                   FROM folder_import fi
+                   JOIN environment e ON e.id = fi.source_env_id
+                  WHERE fi.id = ?1",
+                params![import_id],
+                |r| {
+                    Ok(FolderImport {
+                        id: r.get(0)?,
+                        folder_id: r.get(1)?,
+                        source_env_id: r.get(2)?,
+                        source_env_slug: r.get(3)?,
+                        source_path: r.get(4)?,
+                        source_recursive: r.get::<_, i64>(5)? != 0,
+                        position: r.get(6)?,
+                    })
+                },
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::NotFound(format!("folder_import:{import_id}"))
+                }
+                other => CoreError::Storage(other),
+            })
+        })?;
+        Ok(result)
+    }
+
+    pub fn delete_folder_import(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        import_id: &str,
+    ) -> Result<()> {
+        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        self.with_conn(|c| {
+            // Verify ownership: import's folder must belong to the requested env.
+            let folder_env: Option<String> = c
+                .query_row(
+                    "SELECT f.environment_id
+                       FROM folder_import fi
+                       JOIN folder f ON f.id = fi.folder_id
+                      WHERE fi.id = ?1",
+                    params![import_id],
+                    |r| r.get(0),
+                )
+                .ok();
+            match folder_env {
+                Some(fe) if fe == env_id => {}
+                _ => {
+                    return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
+                }
+            }
+            let changed = c.execute(
+                "DELETE FROM folder_import WHERE id = ?1",
+                params![import_id],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
+            }
+            Ok(())
+        })
+    }
+
+    /// Resolve an env slug within a specific project. Used for cross-project guard.
+    pub(crate) fn lookup_env_in_project(
+        &self,
+        project_id: &str,
+        env_slug: &str,
+    ) -> Result<(String, String)> {
+        self.with_conn(|c| {
+            c.query_row(
+                "SELECT id, slug FROM environment
+                   WHERE project_id = ?1 AND slug = ?2",
+                params![project_id, env_slug],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::NotFound(format!("environment:{env_slug}"))
+                }
+                other => CoreError::Storage(other),
+            })
+        })
+    }
+}
+
+/// Resolver helper for T5: returns imports for a folder in DESCENDING position order.
+#[allow(dead_code)]
+pub(crate) fn list_imports_for_folder(
+    conn: &Connection,
+    folder_id: &str,
+) -> Result<Vec<FolderImport>> {
+    let mut stmt = conn.prepare(
+        "SELECT fi.id, fi.folder_id, fi.source_env_id, e.slug, fi.source_path,
+                fi.source_recursive, fi.position
+           FROM folder_import fi
+           JOIN environment e ON e.id = fi.source_env_id
+          WHERE fi.folder_id = ?1
+          ORDER BY fi.position DESC",
+    )?;
+    let rows = stmt
+        .query_map(params![folder_id], |r| {
+            Ok(FolderImport {
+                id: r.get(0)?,
+                folder_id: r.get(1)?,
+                source_env_id: r.get(2)?,
+                source_env_slug: r.get(3)?,
+                source_path: r.get(4)?,
+                source_recursive: r.get::<_, i64>(5)? != 0,
+                position: r.get(6)?,
+            })
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(rows)
+}

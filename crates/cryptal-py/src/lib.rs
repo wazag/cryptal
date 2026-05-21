@@ -327,7 +327,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
-    #[pyo3(signature = (project, env, path, name, include_tags=false))]
+    #[pyo3(signature = (project, env, path, name, include_tags=false, include_imports=false))]
     fn get_secret(
         &self,
         py: Python<'_>,
@@ -336,6 +336,7 @@ impl Client {
         path: &str,
         name: &str,
         include_tags: bool,
+        include_imports: bool,
     ) -> PyResult<Py<PyDict>> {
         let c = self.inner.clone();
         let project = project.to_string();
@@ -345,7 +346,7 @@ impl Client {
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.get_secret(&project, &env, &path, &name, include_tags)
+                    c.get_secret(&project, &env, &path, &name, include_tags, include_imports)
                         .await
                 })
             })
@@ -353,7 +354,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
-    #[pyo3(signature = (project, env, path, recursive=false, include_tags=false, tags=None))]
+    #[pyo3(signature = (project, env, path, recursive=false, include_tags=false, tags=None, include_imports=false))]
     fn list_secrets(
         &self,
         py: Python<'_>,
@@ -363,6 +364,7 @@ impl Client {
         recursive: bool,
         include_tags: bool,
         tags: Option<Vec<String>>,
+        include_imports: bool,
     ) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let project = project.to_string();
@@ -372,8 +374,16 @@ impl Client {
         let resp = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.list_secrets(&project, &env, &path, recursive, include_tags, &tags_vec)
-                        .await
+                    c.list_secrets(
+                        &project,
+                        &env,
+                        &path,
+                        recursive,
+                        include_tags,
+                        &tags_vec,
+                        include_imports,
+                    )
+                    .await
                 })
             })
             .map_err(map_err)?;
@@ -616,6 +626,123 @@ impl Client {
         })
         .map_err(map_err)
     }
+
+    // ---- Imports ----
+    #[pyo3(signature = (project, env, parent_path, source_env, source_path, recursive=false, position=None))]
+    fn create_folder_import(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        parent_path: &str,
+        source_env: &str,
+        source_path: &str,
+        recursive: bool,
+        position: Option<i64>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let parent_path = parent_path.to_string();
+        let source_env = source_env.to_string();
+        let source_path = source_path.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.create_folder_import(
+                        &project,
+                        &env,
+                        &parent_path,
+                        &source_env,
+                        &source_path,
+                        recursive,
+                        position,
+                    )
+                    .await
+                })
+            })
+            .map_err(map_err)?;
+        folder_import_dto_to_dict(py, &dto)
+    }
+
+    fn list_folder_imports(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        parent_path: &str,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let parent_path = parent_path.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.list_folder_imports(&project, &env, &parent_path).await
+                })
+            })
+            .map_err(map_err)?;
+        resp.imports
+            .iter()
+            .map(|i| folder_import_dto_to_dict(py, i))
+            .collect()
+    }
+
+    #[pyo3(signature = (project, env, import_id, new_source_env=None, new_source_path=None, new_recursive=None, new_position=None))]
+    fn update_folder_import(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        import_id: &str,
+        new_source_env: Option<&str>,
+        new_source_path: Option<&str>,
+        new_recursive: Option<bool>,
+        new_position: Option<i64>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let import_id = import_id.to_string();
+        let new_source_env = new_source_env.map(|s| s.to_string());
+        let new_source_path = new_source_path.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.update_folder_import(
+                        &project,
+                        &env,
+                        &import_id,
+                        new_source_env.as_deref(),
+                        new_source_path.as_deref(),
+                        new_recursive,
+                        new_position,
+                    )
+                    .await
+                })
+            })
+            .map_err(map_err)?;
+        folder_import_dto_to_dict(py, &dto)
+    }
+
+    fn delete_folder_import(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        import_id: &str,
+    ) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let import_id = import_id.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_folder_import(&project, &env, &import_id).await })
+        })
+        .map_err(map_err)
+    }
 }
 
 fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyDict>> {
@@ -652,6 +779,31 @@ fn folder_dto_to_dict(py: Python<'_>, f: &cryptal_proto::FolderDto) -> PyResult<
     Ok(dict.into())
 }
 
+fn import_source_dto_to_dict(
+    py: Python<'_>,
+    s: &cryptal_proto::ImportSourceDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("env", &s.env)?;
+    dict.set_item("path", &s.path)?;
+    Ok(dict.into())
+}
+
+fn folder_import_dto_to_dict(
+    py: Python<'_>,
+    i: &cryptal_proto::FolderImportDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &i.id)?;
+    dict.set_item("folder_id", &i.folder_id)?;
+    dict.set_item("source_env_id", &i.source_env_id)?;
+    dict.set_item("source_env_slug", &i.source_env_slug)?;
+    dict.set_item("source_path", &i.source_path)?;
+    dict.set_item("source_recursive", i.source_recursive)?;
+    dict.set_item("position", i.position)?;
+    Ok(dict.into())
+}
+
 fn secret_value_dto_to_dict(
     py: Python<'_>,
     s: &cryptal_proto::SecretWithValueDto,
@@ -671,6 +823,14 @@ fn secret_value_dto_to_dict(
         .map(|t| tag_dto_to_dict(py, t))
         .collect::<PyResult<Vec<_>>>()?;
     dict.set_item("tags", tags)?;
+    let imported_from = match &s.imported_from {
+        Some(src) => {
+            let d = import_source_dto_to_dict(py, src)?;
+            d.into_any()
+        }
+        None => py.None(),
+    };
+    dict.set_item("imported_from", imported_from)?;
     Ok(dict.into())
 }
 
