@@ -80,7 +80,7 @@ async fn put_one(
         &req.value,
         req.comment.as_deref(),
     )?;
-    let full = s.storage.get_secret(&project, &env, &path, &req.name)?;
+    let full = s.storage.get_secret(&project, &env, &path, &req.name, false)?;
     Ok(Json(to_dto(full)))
 }
 
@@ -91,7 +91,7 @@ async fn get_one(
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
     Ok(Json(to_dto(
-        s.storage.get_secret(&project, &env, &path, &name)?,
+        s.storage.get_secret(&project, &env, &path, &name, false)?,
     )))
 }
 
@@ -104,7 +104,7 @@ async fn list(
     Ok(Json(ListSecretsResponse {
         secrets: s
             .storage
-            .list_secrets(&project, &env, &path, q.recursive)?
+            .list_secrets(&project, &env, &path, q.recursive, false, &[])?
             .into_iter()
             .map(to_dto)
             .collect(),
@@ -184,6 +184,6 @@ async fn restore_version(
         req.comment.as_deref(),
     )?;
     // Re-read for consistent SecretWithValueDto shape.
-    let full = s.storage.get_secret(&project, &env, &path, &name)?;
+    let full = s.storage.get_secret(&project, &env, &path, &name, false)?;
     Ok(Json(to_dto(full)))
 }

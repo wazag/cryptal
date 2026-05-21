@@ -115,9 +115,11 @@ impl Storage {
         env_slug: &str,
         path: &FolderPath,
         name: &str,
+        include_tags: bool,
     ) -> Result<SecretWithValue> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let _ = include_tags;
         let pdk = {
             let kms = self.kms_key().clone();
             let pid = project_id.clone();
@@ -175,10 +177,14 @@ impl Storage {
         env_slug: &str,
         path: &FolderPath,
         recursive: bool,
+        include_tags: bool,
+        filter_tags: &[String],
     ) -> Result<Vec<SecretWithValue>> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         // Validate path resolves (gives 404 cleanly even when recursive).
         self.resolve_folder_id_for(&env_id, path)?;
+        let _ = include_tags;
+        let _ = filter_tags;
         let pdk = {
             let kms = self.kms_key().clone();
             let pid = project_id.clone();
