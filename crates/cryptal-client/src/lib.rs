@@ -1,8 +1,9 @@
 use cryptal_proto::{
     CreateEnvironmentRequest, CreateFolderRequest, CreateProjectRequest, EnvironmentDto, FolderDto,
-    ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse, ListSecretsResponse,
-    ProblemDetails, ProjectDto, PutSecretRequest, SecretWithValueDto, UpdateEnvironmentRequest,
-    UpdateFolderRequest, UpdateProjectRequest,
+    ListEnvironmentsResponse, ListFoldersResponse, ListProjectsResponse, ListSecretVersionsResponse,
+    ListSecretsResponse, ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest,
+    SecretVersionWithValueDto, SecretWithValueDto, UpdateEnvironmentRequest, UpdateFolderRequest,
+    UpdateProjectRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -290,6 +291,7 @@ impl Client {
         path: &str,
         name: &str,
         value: &str,
+        comment: Option<&str>,
     ) -> Result<SecretWithValueDto> {
         self.send_json(
             Method::PUT,
@@ -298,6 +300,7 @@ impl Client {
                 path: path.into(),
                 name: name.into(),
                 value: value.into(),
+                comment: comment.map(|s| s.to_string()),
             },
         )
         .await
@@ -350,5 +353,63 @@ impl Client {
             )
             .await?;
         Ok(())
+    }
+
+    pub async fn list_versions_for_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<ListSecretVersionsResponse> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}/versions?path={escaped}"
+            ),
+        )
+        .await
+    }
+
+    pub async fn get_secret_version(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        version: i64,
+    ) -> Result<SecretVersionWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/{version}?path={escaped}"
+            ),
+        )
+        .await
+    }
+
+    pub async fn restore_secret_version(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        version: i64,
+        comment: Option<&str>,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_json(
+            Method::POST,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}/restore?path={escaped}"
+            ),
+            &RestoreVersionRequest {
+                version,
+                comment: comment.map(|s| s.to_string()),
+            },
+        )
+        .await
     }
 }
