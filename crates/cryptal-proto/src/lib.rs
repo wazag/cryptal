@@ -147,9 +147,55 @@ pub struct PutSecretRequest {
     pub path: String,
     pub name: String,
     pub value: String,
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ListSecretsResponse {
     pub secrets: Vec<SecretWithValueDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SecretVersionMetaDto {
+    pub id: String,
+    pub version: i64,
+    pub created_at: i64,
+    pub comment: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SecretVersionWithValueDto {
+    pub id: String,
+    pub version: i64,
+    pub value: String,
+    pub comment: Option<String>,
+    pub created_at: i64,
+}
+
+impl fmt::Debug for SecretVersionWithValueDto {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretVersionWithValueDto")
+            .field("id", &self.id)
+            .field("version", &self.version)
+            .field(
+                "value",
+                &format_args!("<{} bytes redacted>", self.value.len()),
+            )
+            .field("comment", &self.comment)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListSecretVersionsResponse {
+    pub versions: Vec<SecretVersionMetaDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RestoreVersionRequest {
+    pub version: i64,
+    #[serde(default)]
+    pub comment: Option<String>,
 }
