@@ -2,7 +2,7 @@ use super::folders::resolve_folder_id;
 use super::{Storage, now_ms};
 use crate::Result;
 use crate::crypto::{Aead256, aad_secret_value};
-use crate::domain::{Secret, SecretWithValue};
+use crate::domain::{Secret, SecretVersionMeta, SecretVersionWithValue, SecretWithValue};
 use crate::error::CoreError;
 use crate::path::FolderPath;
 use rusqlite::{OptionalExtension, params};
@@ -19,6 +19,7 @@ impl Storage {
         path: &FolderPath,
         name: &str,
         value: &str,
+        comment: Option<&str>,
     ) -> Result<Secret> {
         validate_secret_name(name)?;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
@@ -84,14 +85,15 @@ impl Storage {
             }
             c.execute(
                 "INSERT INTO secret_version
-                   (id, secret_id, version, value_ct, value_nonce, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                   (id, secret_id, version, value_ct, value_nonce, comment, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     Ulid::new().to_string(),
                     secret_id,
                     version,
                     ct,
                     nonce.to_vec(),
+                    comment,
                     now
                 ],
             )?;
@@ -326,6 +328,235 @@ impl Storage {
                 )));
             }
             Ok(())
+        })
+    }
+
+    pub fn list_versions(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+    ) -> Result<Vec<SecretVersionMeta>> {
+        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+        self.with_conn(|c| {
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                    params![folder_id, name, SECRET_TYPE],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            let mut stmt = c.prepare(
+                "SELECT id, version, created_at, comment
+                   FROM secret_version
+                  WHERE secret_id = ?1
+                  ORDER BY version DESC",
+            )?;
+            let rows = stmt
+                .query_map(params![secret_id], |r| {
+                    Ok(SecretVersionMeta {
+                        id: r.get(0)?,
+                        version: r.get(1)?,
+                        created_at: r.get(2)?,
+                        comment: r.get(3)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn get_version(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        version: i64,
+    ) -> Result<SecretVersionWithValue> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+
+        self.with_conn(|c| {
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                    params![folder_id, name, SECRET_TYPE],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            let (sv_id, ct, nonce, comment, created_at): (
+                String,
+                Vec<u8>,
+                Vec<u8>,
+                Option<String>,
+                i64,
+            ) = c
+                .query_row(
+                    "SELECT id, value_ct, value_nonce, comment, created_at
+                       FROM secret_version
+                      WHERE secret_id = ?1 AND version = ?2",
+                    params![secret_id, version],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, Vec<u8>>(1)?,
+                            r.get::<_, Vec<u8>>(2)?,
+                            r.get::<_, Option<String>>(3)?,
+                            r.get::<_, i64>(4)?,
+                        ))
+                    },
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret_version:{}:v{}", name, version))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            let aad = aad_secret_value(&secret_id, version as u32);
+            let pt = aead.open(&ct, &nonce, &aad)?;
+            let value = String::from_utf8(pt)
+                .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+            Ok(SecretVersionWithValue {
+                id: sv_id,
+                version,
+                value,
+                comment,
+                created_at,
+            })
+        })
+    }
+
+    pub fn restore_version(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        version: i64,
+        comment: Option<&str>,
+    ) -> Result<Secret> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+        let now = now_ms();
+
+        let default_comment = format!("restored from v{version}");
+        let effective_comment: &str = comment.unwrap_or(&default_comment);
+
+        self.with_tx(|c| {
+            // 1. Resolve secret_id; 404 if missing.
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                    params![folder_id, name, SECRET_TYPE],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+
+            // 2. Load old version row; 404 if missing.
+            let (old_ct, old_nonce): (Vec<u8>, Vec<u8>) = c
+                .query_row(
+                    "SELECT value_ct, value_nonce FROM secret_version
+                       WHERE secret_id = ?1 AND version = ?2",
+                    params![secret_id, version],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret_version:{}:v{}", name, version))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+
+            // 3. Decrypt old ciphertext with old AAD.
+            let old_aad = aad_secret_value(&secret_id, version as u32);
+            let plaintext = aead.open(&old_ct, &old_nonce, &old_aad)?;
+
+            // 4. Compute new monotone version.
+            let current_max: i64 = c.query_row(
+                "SELECT MAX(version) FROM secret_version WHERE secret_id = ?1",
+                params![secret_id],
+                |r| r.get(0),
+            )?;
+            let new_version = current_max + 1;
+
+            // 5. Re-seal under the new version's AAD so the live row is AEAD-consistent.
+            let new_aad = aad_secret_value(&secret_id, new_version as u32);
+            let (new_ct, new_nonce) = aead.seal(&plaintext, &new_aad)?;
+
+            // 6. Insert new secret_version row.
+            c.execute(
+                "INSERT INTO secret_version
+                   (id, secret_id, version, value_ct, value_nonce, comment, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    Ulid::new().to_string(),
+                    secret_id,
+                    new_version,
+                    new_ct,
+                    new_nonce.to_vec(),
+                    effective_comment,
+                    now
+                ],
+            )?;
+
+            // 7. Update live secret row.
+            c.execute(
+                "UPDATE secret
+                    SET value_ct        = ?1,
+                        value_nonce     = ?2,
+                        current_version = ?3,
+                        updated_at      = ?4
+                  WHERE id = ?5",
+                params![new_ct, new_nonce.to_vec(), new_version, now, secret_id],
+            )?;
+
+            Ok(Secret {
+                id: secret_id,
+                folder_id: folder_id.clone(),
+                path: path_string.clone(),
+                name: name.to_string(),
+                current_version: new_version,
+                created_at: 0, // not load-bearing; live row's true created_at unchanged
+                updated_at: now,
+            })
         })
     }
 }

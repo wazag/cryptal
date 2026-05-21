@@ -48,14 +48,14 @@ async fn full_secret_lifecycle() {
     assert_eq!(folder.path, "/db");
 
     let put = client
-        .put_secret("myapp", "dev", "/db", "host", "localhost")
+        .put_secret("myapp", "dev", "/db", "host", "localhost", None)
         .await
         .unwrap();
     assert_eq!(put.value, "localhost");
     assert_eq!(put.current_version, 1);
 
     let put2 = client
-        .put_secret("myapp", "dev", "/db", "host", "127.0.0.1")
+        .put_secret("myapp", "dev", "/db", "host", "127.0.0.1", None)
         .await
         .unwrap();
     assert_eq!(put2.value, "127.0.0.1");

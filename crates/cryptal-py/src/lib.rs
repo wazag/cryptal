@@ -298,6 +298,7 @@ impl Client {
     }
 
     // ---- Secrets ----
+    #[pyo3(signature = (project, env, path, name, value, comment=None))]
     fn put_secret(
         &self,
         py: Python<'_>,
@@ -306,6 +307,7 @@ impl Client {
         path: &str,
         name: &str,
         value: &str,
+        comment: Option<&str>,
     ) -> PyResult<Py<PyDict>> {
         let c = self.inner.clone();
         let project = project.to_string();
@@ -313,10 +315,12 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let value = value.to_string();
+        let comment = comment.map(|s| s.to_string());
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.put_secret(&project, &env, &path, &name, &value).await
+                    c.put_secret(&project, &env, &path, &name, &value, comment.as_deref())
+                        .await
                 })
             })
             .map_err(map_err)?;
@@ -389,6 +393,93 @@ impl Client {
         })
         .map_err(map_err)
     }
+
+    fn list_versions_for_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.list_versions_for_secret(&project, &env, &path, &name)
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        resp.versions
+            .iter()
+            .map(|m| version_meta_dto_to_dict(py, m))
+            .collect()
+    }
+
+    fn get_secret_version(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        version: i64,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.get_secret_version(&project, &env, &path, &name, version)
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        version_with_value_dto_to_dict(py, &dto)
+    }
+
+    #[pyo3(signature = (project, env, path, name, version, comment=None))]
+    fn restore_secret_version(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        version: i64,
+        comment: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let comment = comment.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.restore_secret_version(
+                        &project,
+                        &env,
+                        &path,
+                        &name,
+                        version,
+                        comment.as_deref(),
+                    )
+                    .await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
 }
 
 fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyDict>> {
@@ -438,6 +529,31 @@ fn secret_value_dto_to_dict(
     dict.set_item("current_version", s.current_version)?;
     dict.set_item("created_at", s.created_at)?;
     dict.set_item("updated_at", s.updated_at)?;
+    Ok(dict.into())
+}
+
+fn version_meta_dto_to_dict(
+    py: Python<'_>,
+    m: &cryptal_proto::SecretVersionMetaDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &m.id)?;
+    dict.set_item("version", m.version)?;
+    dict.set_item("created_at", m.created_at)?;
+    dict.set_item("comment", &m.comment)?;
+    Ok(dict.into())
+}
+
+fn version_with_value_dto_to_dict(
+    py: Python<'_>,
+    v: &cryptal_proto::SecretVersionWithValueDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &v.id)?;
+    dict.set_item("version", v.version)?;
+    dict.set_item("value", &v.value)?;
+    dict.set_item("comment", &v.comment)?;
+    dict.set_item("created_at", v.created_at)?;
     Ok(dict.into())
 }
 

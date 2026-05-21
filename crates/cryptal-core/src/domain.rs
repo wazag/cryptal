@@ -73,6 +73,38 @@ impl fmt::Debug for SecretWithValue {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SecretVersionMeta {
+    pub id: String,
+    pub version: i64,
+    pub created_at: i64,
+    pub comment: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SecretVersionWithValue {
+    pub id: String,
+    pub version: i64,
+    pub value: String,
+    pub comment: Option<String>,
+    pub created_at: i64,
+}
+
+impl fmt::Debug for SecretVersionWithValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SecretVersionWithValue")
+            .field("id", &self.id)
+            .field("version", &self.version)
+            .field(
+                "value",
+                &format_args!("<{} bytes redacted>", self.value.len()),
+            )
+            .field("comment", &self.comment)
+            .field("created_at", &self.created_at)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod redaction_tests {
     use super::*;
@@ -90,6 +122,24 @@ mod redaction_tests {
             updated_at: 0,
         };
         let dbg = format!("{s:?}");
+        assert!(!dbg.contains("supersecret"), "Debug leaked value: {dbg}");
+        assert!(
+            dbg.contains("redacted"),
+            "Debug missing redaction marker: {dbg}"
+        );
+        assert!(dbg.contains("11"), "Debug missing byte count: {dbg}");
+    }
+
+    #[test]
+    fn secret_version_with_value_debug_redacts_value() {
+        let v = SecretVersionWithValue {
+            id: "svid".into(),
+            version: 5,
+            value: "supersecret".into(),
+            comment: Some("rotation".into()),
+            created_at: 0,
+        };
+        let dbg = format!("{v:?}");
         assert!(!dbg.contains("supersecret"), "Debug leaked value: {dbg}");
         assert!(
             dbg.contains("redacted"),
