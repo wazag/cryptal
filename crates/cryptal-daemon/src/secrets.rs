@@ -140,7 +140,15 @@ async fn list(
     Ok(Json(ListSecretsResponse {
         secrets: s
             .storage
-            .list_secrets(&project, &env, &path, q.recursive, q.include_tags, &q.tags, q.include_imports)?
+            .list_secrets(
+                &project,
+                &env,
+                &path,
+                q.recursive,
+                q.include_tags,
+                &q.tags,
+                q.include_imports,
+            )?
             .into_iter()
             .map(to_dto)
             .collect(),
@@ -220,7 +228,9 @@ async fn restore_version(
         req.comment.as_deref(),
     )?;
     // Re-read for consistent SecretWithValueDto shape.
-    let full = s.storage.get_secret(&project, &env, &path, &name, false, false)?;
+    let full = s
+        .storage
+        .get_secret(&project, &env, &path, &name, false, false)?;
     Ok(Json(to_dto(full)))
 }
 

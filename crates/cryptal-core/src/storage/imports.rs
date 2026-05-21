@@ -7,6 +7,7 @@ use rusqlite::{Connection, params};
 use ulid::Ulid;
 
 impl Storage {
+    #[allow(clippy::too_many_arguments)]
     pub fn create_folder_import(
         &self,
         project_slug: &str,
@@ -115,6 +116,7 @@ impl Storage {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn update_folder_import(
         &self,
         project_slug: &str,
@@ -263,9 +265,7 @@ impl Storage {
             match folder_env {
                 Some(fe) if fe == env_id => {}
                 _ => {
-                    return Err(CoreError::NotFound(format!(
-                        "folder_import:{import_id}"
-                    )));
+                    return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
                 }
             }
             let changed = c.execute(

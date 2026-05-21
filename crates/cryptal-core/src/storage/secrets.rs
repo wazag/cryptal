@@ -200,6 +200,7 @@ impl Storage {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn list_secrets(
         &self,
         project_slug: &str,
@@ -225,11 +226,13 @@ impl Storage {
                 // 1.C2 fast path — unchanged.
                 let rows = list_candidate_secrets(c, &env_id, path, recursive, filter_tags)?;
                 let mut out = Vec::with_capacity(rows.len());
-                for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows {
+                for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows
+                {
                     let aad = aad_secret_value(&id, version as u32);
                     let pt = aead.open(&ct, &nonce, &aad)?;
-                    let value = String::from_utf8(pt)
-                        .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+                    let value = String::from_utf8(pt).map_err(|_| {
+                        CoreError::Crypto("secret plaintext is not valid UTF-8".into())
+                    })?;
                     let tags = if include_tags {
                         fetch_tags_for_secret(c, &id)?
                     } else {
@@ -684,6 +687,7 @@ fn validate_secret_name(name: &str) -> Result<()> {
 
 use std::collections::{HashMap, HashSet};
 
+#[allow(clippy::too_many_arguments)]
 fn resolve_secrets_at(
     conn: &rusqlite::Connection,
     aead: &Aead256,
@@ -838,8 +842,10 @@ fn list_local_secrets_in_folder(
         owned.push((format!(":tag{i}"), Box::new(tag.clone())));
     }
     owned.push((":tagcount".to_string(), Box::new(filter_tags.len() as i64)));
-    let params_refs: Vec<(&str, &dyn rusqlite::ToSql)> =
-        owned.iter().map(|(k, v)| (k.as_str(), v.as_ref())).collect();
+    let params_refs: Vec<(&str, &dyn rusqlite::ToSql)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_ref()))
+        .collect();
 
     let rows = stmt
         .query_map(&params_refs[..], |r| {
@@ -888,9 +894,8 @@ fn candidate_folders(
 ) -> Result<Vec<(String, String)>> {
     if recursive {
         if path.is_root() {
-            let mut stmt = conn.prepare(
-                "SELECT id, path FROM folder WHERE environment_id = ?1 ORDER BY path",
-            )?;
+            let mut stmt = conn
+                .prepare("SELECT id, path FROM folder WHERE environment_id = ?1 ORDER BY path")?;
             let rows = stmt
                 .query_map(params![env_id], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
@@ -916,9 +921,8 @@ fn candidate_folders(
         }
     } else {
         let path_str = path.as_str().to_string();
-        let mut stmt = conn.prepare(
-            "SELECT id, path FROM folder WHERE environment_id = ?1 AND path = ?2",
-        )?;
+        let mut stmt =
+            conn.prepare("SELECT id, path FROM folder WHERE environment_id = ?1 AND path = ?2")?;
         let rows = stmt
             .query_map(params![env_id, path_str], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))

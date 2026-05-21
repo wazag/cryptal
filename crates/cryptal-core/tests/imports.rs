@@ -6,7 +6,8 @@ fn store_two_envs() -> (tempfile::TempDir, Storage) {
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App").unwrap();
     // dev/staging/prod auto-created. Add folders /a in dev and /shared in staging.
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a").unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a")
+        .unwrap();
     s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
         .unwrap();
     s.put_secret(
@@ -29,7 +30,15 @@ fn pp(s: &str) -> FolderPath {
 fn import_crud_round_trip() {
     let (_d, s) = store_two_envs();
     let imp = s
-        .create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "staging",
+            &pp("/shared"),
+            false,
+            None,
+        )
         .unwrap();
     assert_eq!(imp.source_env_slug, "staging");
     assert_eq!(imp.source_path, "/shared");
@@ -56,10 +65,26 @@ fn import_position_defaults_to_max_plus_one() {
     s.create_folder("myapp", "staging", &FolderPath::root(), "shared2")
         .unwrap();
     let a = s
-        .create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "staging",
+            &pp("/shared"),
+            false,
+            None,
+        )
         .unwrap();
     let b = s
-        .create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared2"), false, None)
+        .create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "staging",
+            &pp("/shared2"),
+            false,
+            None,
+        )
         .unwrap();
     assert_eq!(a.position, 0);
     assert_eq!(b.position, 1);
@@ -108,7 +133,15 @@ fn self_loop_import_rejected() {
 fn update_to_invalid_source_404() {
     let (_d, s) = store_two_envs();
     let imp = s
-        .create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "staging",
+            &pp("/shared"),
+            false,
+            None,
+        )
         .unwrap();
     assert!(matches!(
         s.update_folder_import(
@@ -130,10 +163,20 @@ fn delete_folder_cascades_imports() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App").unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a").unwrap();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared").unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a")
+        .unwrap();
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
+        .unwrap();
     let imp = s
-        .create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "staging",
+            &pp("/shared"),
+            false,
+            None,
+        )
         .unwrap();
     s.delete_folder("myapp", "dev", &pp("/a")).unwrap();
 
@@ -154,10 +197,20 @@ fn delete_source_env_cascades_imports() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App").unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a").unwrap();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared").unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a")
+        .unwrap();
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
+        .unwrap();
     let imp = s
-        .create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+        .create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "staging",
+            &pp("/shared"),
+            false,
+            None,
+        )
         .unwrap();
     s.delete_environment("myapp", "staging").unwrap();
 
@@ -175,11 +228,22 @@ fn delete_source_env_cascades_imports() {
 #[test]
 fn local_secret_wins_over_imported() {
     let (_d, s) = store_two_envs();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        false,
+        None,
+    )
+    .unwrap();
+    s.put_secret("myapp", "dev", &pp("/a"), "db_url", "dev-local", None)
         .unwrap();
-    s.put_secret("myapp", "dev", &pp("/a"), "db_url", "dev-local", None).unwrap();
 
-    let got = s.get_secret("myapp", "dev", &pp("/a"), "db_url", false, true).unwrap();
+    let got = s
+        .get_secret("myapp", "dev", &pp("/a"), "db_url", false, true)
+        .unwrap();
     assert_eq!(got.value, "dev-local");
     assert!(got.imported_from.is_none());
 }
@@ -187,15 +251,35 @@ fn local_secret_wins_over_imported() {
 #[test]
 fn last_position_wins_among_imports() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "alt").unwrap();
-    s.put_secret("myapp", "staging", &pp("/alt"), "db_url", "alt-db", None).unwrap();
-
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, Some(0))
+    s.create_folder("myapp", "staging", &FolderPath::root(), "alt")
         .unwrap();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/alt"), false, Some(1))
+    s.put_secret("myapp", "staging", &pp("/alt"), "db_url", "alt-db", None)
         .unwrap();
 
-    let got = s.get_secret("myapp", "dev", &pp("/a"), "db_url", false, true).unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        false,
+        Some(0),
+    )
+    .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/alt"),
+        false,
+        Some(1),
+    )
+    .unwrap();
+
+    let got = s
+        .get_secret("myapp", "dev", &pp("/a"), "db_url", false, true)
+        .unwrap();
     assert_eq!(got.value, "alt-db");
     assert_eq!(got.imported_from.as_ref().unwrap().path, "/alt");
 }
@@ -203,11 +287,27 @@ fn last_position_wins_among_imports() {
 #[test]
 fn import_recursive_false_pulls_single_folder() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &pp("/shared"), "nested").unwrap();
-    s.put_secret("myapp", "staging", &pp("/shared/nested"), "nested_key", "nested-val", None)
+    s.create_folder("myapp", "staging", &pp("/shared"), "nested")
         .unwrap();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "staging",
+        &pp("/shared/nested"),
+        "nested_key",
+        "nested-val",
+        None,
+    )
+    .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        false,
+        None,
+    )
+    .unwrap();
 
     let listed = s
         .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
@@ -220,11 +320,27 @@ fn import_recursive_false_pulls_single_folder() {
 #[test]
 fn import_recursive_true_pulls_subtree() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &pp("/shared"), "nested").unwrap();
-    s.put_secret("myapp", "staging", &pp("/shared/nested"), "nested_key", "nested-val", None)
+    s.create_folder("myapp", "staging", &pp("/shared"), "nested")
         .unwrap();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), true, None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "staging",
+        &pp("/shared/nested"),
+        "nested_key",
+        "nested-val",
+        None,
+    )
+    .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        true,
+        None,
+    )
+    .unwrap();
 
     let listed = s
         .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
@@ -237,12 +353,30 @@ fn import_recursive_true_pulls_subtree() {
 #[test]
 fn transitive_chain_resolves() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "prod", &FolderPath::root(), "base").unwrap();
-    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None).unwrap();
-    s.create_folder_import("myapp", "staging", &pp("/shared"), "prod", &pp("/base"), false, None)
+    s.create_folder("myapp", "prod", &FolderPath::root(), "base")
         .unwrap();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None)
         .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "staging",
+        &pp("/shared"),
+        "prod",
+        &pp("/base"),
+        false,
+        None,
+    )
+    .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        false,
+        None,
+    )
+    .unwrap();
 
     let listed = s
         .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
@@ -255,10 +389,26 @@ fn transitive_chain_resolves() {
 #[test]
 fn cycle_returns_invalid() {
     let (_d, s) = store_two_envs();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
-        .unwrap();
-    s.create_folder_import("myapp", "staging", &pp("/shared"), "dev", &pp("/a"), false, None)
-        .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        false,
+        None,
+    )
+    .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "staging",
+        &pp("/shared"),
+        "dev",
+        &pp("/a"),
+        false,
+        None,
+    )
+    .unwrap();
 
     let err = s
         .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)
@@ -269,12 +419,30 @@ fn cycle_returns_invalid() {
 #[test]
 fn imported_from_populated_with_direct_source() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "prod", &FolderPath::root(), "base").unwrap();
-    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None).unwrap();
-    s.create_folder_import("myapp", "staging", &pp("/shared"), "prod", &pp("/base"), false, None)
+    s.create_folder("myapp", "prod", &FolderPath::root(), "base")
         .unwrap();
-    s.create_folder_import("myapp", "dev", &pp("/a"), "staging", &pp("/shared"), false, None)
+    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None)
         .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "staging",
+        &pp("/shared"),
+        "prod",
+        &pp("/base"),
+        false,
+        None,
+    )
+    .unwrap();
+    s.create_folder_import(
+        "myapp",
+        "dev",
+        &pp("/a"),
+        "staging",
+        &pp("/shared"),
+        false,
+        None,
+    )
+    .unwrap();
 
     let listed = s
         .list_secrets("myapp", "dev", &pp("/a"), false, false, &[], true)

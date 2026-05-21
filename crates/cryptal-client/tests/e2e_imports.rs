@@ -38,12 +38,18 @@ async fn full_import_lifecycle() {
 
     // Setup: shared secret in staging:/shared; empty dev:/api
     client.create_project("myapp", "My App").await.unwrap();
-    client.create_folder("myapp", "staging", "/", "shared").await.unwrap();
+    client
+        .create_folder("myapp", "staging", "/", "shared")
+        .await
+        .unwrap();
     client
         .put_secret("myapp", "staging", "/shared", "db_url", "staging-db", None)
         .await
         .unwrap();
-    client.create_folder("myapp", "dev", "/", "api").await.unwrap();
+    client
+        .create_folder("myapp", "dev", "/", "api")
+        .await
+        .unwrap();
 
     // Create import
     let imp = client
@@ -55,7 +61,10 @@ async fn full_import_lifecycle() {
     assert!(!imp.source_recursive);
 
     // List imports
-    let imports = client.list_folder_imports("myapp", "dev", "/api").await.unwrap();
+    let imports = client
+        .list_folder_imports("myapp", "dev", "/api")
+        .await
+        .unwrap();
     assert_eq!(imports.imports.len(), 1);
 
     // List secrets at /api WITHOUT include_imports: empty
@@ -79,7 +88,10 @@ async fn full_import_lifecycle() {
     assert_eq!(origin.path, "/shared");
 
     // Delete import + verify
-    client.delete_folder_import("myapp", "dev", &imp.id).await.unwrap();
+    client
+        .delete_folder_import("myapp", "dev", &imp.id)
+        .await
+        .unwrap();
     let after = client
         .list_secrets("myapp", "dev", "/api", false, false, &[], true)
         .await

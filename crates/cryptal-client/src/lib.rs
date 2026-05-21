@@ -327,6 +327,7 @@ impl Client {
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn list_secrets(
         &self,
         project: &str,
@@ -519,6 +520,7 @@ impl Client {
     }
 
     // ---- Folder Imports ----
+    #[allow(clippy::too_many_arguments)]
     pub async fn create_folder_import(
         &self,
         project: &str,
@@ -532,9 +534,7 @@ impl Client {
         let escaped = urlencoding::encode(parent_path);
         self.send_json(
             Method::POST,
-            &format!(
-                "/v1/projects/{project}/environments/{env}/folders/imports?path={escaped}"
-            ),
+            &format!("/v1/projects/{project}/environments/{env}/folders/imports?path={escaped}"),
             &CreateFolderImportRequest {
                 source_env: source_env.into(),
                 source_path: source_path.into(),
@@ -554,13 +554,12 @@ impl Client {
         let escaped = urlencoding::encode(parent_path);
         self.send_empty(
             Method::GET,
-            &format!(
-                "/v1/projects/{project}/environments/{env}/folders/imports?path={escaped}"
-            ),
+            &format!("/v1/projects/{project}/environments/{env}/folders/imports?path={escaped}"),
         )
         .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn update_folder_import(
         &self,
         project: &str,
@@ -573,9 +572,7 @@ impl Client {
     ) -> Result<FolderImportDto> {
         self.send_json(
             Method::PATCH,
-            &format!(
-                "/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"
-            ),
+            &format!("/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"),
             &UpdateFolderImportRequest {
                 new_source_env: new_source_env.map(|s| s.to_string()),
                 new_source_path: new_source_path.map(|s| s.to_string()),
@@ -595,9 +592,7 @@ impl Client {
         let _resp: serde_json::Value = self
             .send_empty_allow_empty(
                 Method::DELETE,
-                &format!(
-                    "/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"
-                ),
+                &format!("/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"),
             )
             .await?;
         Ok(())

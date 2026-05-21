@@ -374,8 +374,16 @@ impl Client {
         let resp = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.list_secrets(&project, &env, &path, recursive, include_tags, &tags_vec, include_imports)
-                        .await
+                    c.list_secrets(
+                        &project,
+                        &env,
+                        &path,
+                        recursive,
+                        include_tags,
+                        &tags_vec,
+                        include_imports,
+                    )
+                    .await
                 })
             })
             .map_err(map_err)?;
@@ -641,7 +649,16 @@ impl Client {
         let dto = py
             .allow_threads(|| {
                 self.runtime.block_on(async move {
-                    c.create_folder_import(&project, &env, &parent_path, &source_env, &source_path, recursive, position).await
+                    c.create_folder_import(
+                        &project,
+                        &env,
+                        &parent_path,
+                        &source_env,
+                        &source_path,
+                        recursive,
+                        position,
+                    )
+                    .await
                 })
             })
             .map_err(map_err)?;
@@ -666,7 +683,10 @@ impl Client {
                 })
             })
             .map_err(map_err)?;
-        resp.imports.iter().map(|i| folder_import_dto_to_dict(py, i)).collect()
+        resp.imports
+            .iter()
+            .map(|i| folder_import_dto_to_dict(py, i))
+            .collect()
     }
 
     #[pyo3(signature = (project, env, import_id, new_source_env=None, new_source_path=None, new_recursive=None, new_position=None))]
@@ -691,12 +711,15 @@ impl Client {
             .allow_threads(|| {
                 self.runtime.block_on(async move {
                     c.update_folder_import(
-                        &project, &env, &import_id,
+                        &project,
+                        &env,
+                        &import_id,
                         new_source_env.as_deref(),
                         new_source_path.as_deref(),
                         new_recursive,
                         new_position,
-                    ).await
+                    )
+                    .await
                 })
             })
             .map_err(map_err)?;
@@ -715,9 +738,8 @@ impl Client {
         let env = env.to_string();
         let import_id = import_id.to_string();
         py.allow_threads(|| {
-            self.runtime.block_on(async move {
-                c.delete_folder_import(&project, &env, &import_id).await
-            })
+            self.runtime
+                .block_on(async move { c.delete_folder_import(&project, &env, &import_id).await })
         })
         .map_err(map_err)
     }
