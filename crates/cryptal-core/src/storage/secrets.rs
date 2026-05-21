@@ -116,7 +116,9 @@ impl Storage {
         path: &FolderPath,
         name: &str,
         include_tags: bool,
+        include_imports: bool,
     ) -> Result<SecretWithValue> {
+        let _ = include_imports;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let pdk = {
@@ -185,7 +187,9 @@ impl Storage {
         recursive: bool,
         include_tags: bool,
         filter_tags: &[String],
+        include_imports: bool,
     ) -> Result<Vec<SecretWithValue>> {
+        let _ = include_imports;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         // Validate path resolves (gives 404 cleanly even when recursive).
         self.resolve_folder_id_for(&env_id, path)?;

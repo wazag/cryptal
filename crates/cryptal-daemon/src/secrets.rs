@@ -103,7 +103,7 @@ async fn put_one(
     )?;
     let full = s
         .storage
-        .get_secret(&project, &env, &path, &req.name, false)?;
+        .get_secret(&project, &env, &path, &req.name, false, false)?;
     Ok(Json(to_dto(full)))
 }
 
@@ -119,6 +119,7 @@ async fn get_one(
         &path,
         &name,
         q.include_tags,
+        false,
     )?)))
 }
 
@@ -131,7 +132,7 @@ async fn list(
     Ok(Json(ListSecretsResponse {
         secrets: s
             .storage
-            .list_secrets(&project, &env, &path, q.recursive, q.include_tags, &q.tags)?
+            .list_secrets(&project, &env, &path, q.recursive, q.include_tags, &q.tags, false)?
             .into_iter()
             .map(to_dto)
             .collect(),
@@ -211,7 +212,7 @@ async fn restore_version(
         req.comment.as_deref(),
     )?;
     // Re-read for consistent SecretWithValueDto shape.
-    let full = s.storage.get_secret(&project, &env, &path, &name, false)?;
+    let full = s.storage.get_secret(&project, &env, &path, &name, false, false)?;
     Ok(Json(to_dto(full)))
 }
 
