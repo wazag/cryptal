@@ -11,6 +11,7 @@ mod projects;
 mod secrets;
 mod state;
 mod tags;
+mod tokens;
 
 use axum::{Router, routing::get};
 use clap::Parser;
@@ -90,6 +91,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(identities::router())
         .merge(identity_kinds::router())
         .merge(imports::router())
+        .merge(tokens::router())
         .with_state(state.clone());
 
     let unix = listener::bind_unix(&socket_path)?;
