@@ -2,6 +2,7 @@ mod environments;
 mod error;
 mod folders;
 mod health;
+mod identities;
 mod identity_kinds;
 mod imports;
 mod listener;
@@ -86,6 +87,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(folders::router())
         .merge(secrets::router())
         .merge(tags::router())
+        .merge(identities::router())
         .merge(identity_kinds::router())
         .merge(imports::router())
         .with_state(state.clone());
