@@ -276,3 +276,137 @@ pub struct UpdateFolderImportRequest {
 pub struct ListFolderImportsResponse {
     pub imports: Vec<FolderImportDto>,
 }
+
+// ---- Identity kinds ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IdentityKindDto {
+    pub slug: String,
+    pub description: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateIdentityKindRequest {
+    pub slug: String,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListIdentityKindsResponse {
+    pub identity_kinds: Vec<IdentityKindDto>,
+}
+
+// ---- Identities ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IdentityDto {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CreateIdentityRequest {
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateIdentityRequest {
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListIdentitiesResponse {
+    pub identities: Vec<IdentityDto>,
+}
+
+// ---- Access tokens ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccessTokenMetaDto {
+    pub id: String,
+    pub identity_id: String,
+    pub scope: Vec<String>,
+    pub expires_at: Option<i64>,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MintTokenRequest {
+    pub scope: Vec<String>,
+    #[serde(default)]
+    pub expires_at: Option<i64>,
+}
+
+/// `token` is the plaintext, only ever returned at mint time. Manual `Debug`
+/// impl redacts it so traceable code paths (tracing, panic messages, dbg!)
+/// can't accidentally leak it.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct AccessTokenMintResponse {
+    pub token: String,
+    pub meta: AccessTokenMetaDto,
+}
+
+impl fmt::Debug for AccessTokenMintResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccessTokenMintResponse")
+            .field("token", &"<redacted>")
+            .field("meta", &self.meta)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListAccessTokensResponse {
+    pub tokens: Vec<AccessTokenMetaDto>,
+}
+
+#[cfg(test)]
+mod identity_dto_tests {
+    use super::*;
+
+    #[test]
+    fn access_token_mint_response_debug_redacts_token() {
+        let r = AccessTokenMintResponse {
+            token: "cryp_super_secret_plaintext".into(),
+            meta: AccessTokenMetaDto {
+                id: "01H".into(),
+                identity_id: "01I".into(),
+                scope: vec!["project:*:read".into()],
+                expires_at: None,
+                created_at: 0,
+                last_used_at: None,
+            },
+        };
+        let dbg = format!("{r:?}");
+        assert!(!dbg.contains("cryp_super_secret_plaintext"), "leaked: {dbg}");
+        assert!(dbg.contains("redacted"), "no marker: {dbg}");
+    }
+
+    #[test]
+    fn dtos_round_trip_via_serde() {
+        let r = AccessTokenMintResponse {
+            token: "cryp_x".into(),
+            meta: AccessTokenMetaDto {
+                id: "01H".into(),
+                identity_id: "01I".into(),
+                scope: vec!["project:*:read".into()],
+                expires_at: Some(1735689600000),
+                created_at: 1716336000000,
+                last_used_at: None,
+            },
+        };
+        let json = serde_json::to_string(&r).unwrap();
+        let parsed: AccessTokenMintResponse = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.token, "cryp_x");
+        assert_eq!(parsed.meta.scope, vec!["project:*:read"]);
+    }
+}
