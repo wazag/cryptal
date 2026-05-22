@@ -5,9 +5,7 @@ use axum::{
     http::StatusCode,
     routing::{delete, post},
 };
-use cryptal_proto::{
-    CreateIdentityKindRequest, IdentityKindDto, ListIdentityKindsResponse,
-};
+use cryptal_proto::{CreateIdentityKindRequest, IdentityKindDto, ListIdentityKindsResponse};
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -27,15 +25,13 @@ async fn create(
     State(s): State<AppState>,
     Json(req): Json<CreateIdentityKindRequest>,
 ) -> Result<Json<IdentityKindDto>, ApiError> {
-    Ok(Json(to_dto(
-        s.storage
-            .create_identity_kind(&req.slug, req.description.as_deref())?,
-    )))
+    Ok(Json(to_dto(s.storage.create_identity_kind(
+        &req.slug,
+        req.description.as_deref(),
+    )?)))
 }
 
-async fn list(
-    State(s): State<AppState>,
-) -> Result<Json<ListIdentityKindsResponse>, ApiError> {
+async fn list(State(s): State<AppState>) -> Result<Json<ListIdentityKindsResponse>, ApiError> {
     Ok(Json(ListIdentityKindsResponse {
         identity_kinds: s
             .storage

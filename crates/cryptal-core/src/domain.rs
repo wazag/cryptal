@@ -202,10 +202,9 @@ impl Capability {
                     "capability segment must be 1..=64 chars: {s}"
                 )));
             }
-            if !seg
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' || c == '*')
-            {
+            if !seg.chars().all(|c| {
+                c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' || c == '*'
+            }) {
                 return Err(crate::CoreError::Invalid(format!(
                     "capability segment must match [a-z0-9_*-]: {s}"
                 )));
@@ -241,7 +240,10 @@ mod identity_types_tests {
             },
         };
         let dbg = format!("{mint:?}");
-        assert!(!dbg.contains("cryp_super_secret_plaintext"), "Debug leaked: {dbg}");
+        assert!(
+            !dbg.contains("cryp_super_secret_plaintext"),
+            "Debug leaked: {dbg}"
+        );
         assert!(dbg.contains("redacted"), "Debug missing marker: {dbg}");
     }
 

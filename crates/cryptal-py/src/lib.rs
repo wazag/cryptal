@@ -790,12 +790,7 @@ impl Client {
     }
 
     // ---- Identities ----
-    fn create_identity(
-        &self,
-        py: Python<'_>,
-        name: &str,
-        kind: &str,
-    ) -> PyResult<Py<PyDict>> {
+    fn create_identity(&self, py: Python<'_>, name: &str, kind: &str) -> PyResult<Py<PyDict>> {
         let c = self.inner.clone();
         let name = name.to_string();
         let kind = kind.to_string();
@@ -880,9 +875,8 @@ impl Client {
         let identity_id = identity_id.to_string();
         let resp = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.mint_token(&identity_id, &scope, expires_at).await
-                })
+                self.runtime
+                    .block_on(async move { c.mint_token(&identity_id, &scope, expires_at).await })
             })
             .map_err(map_err)?;
         mint_response_to_dict(py, &resp)
@@ -1048,10 +1042,7 @@ fn identity_kind_dto_to_dict(
     Ok(dict.into())
 }
 
-fn identity_dto_to_dict(
-    py: Python<'_>,
-    i: &cryptal_proto::IdentityDto,
-) -> PyResult<Py<PyDict>> {
+fn identity_dto_to_dict(py: Python<'_>, i: &cryptal_proto::IdentityDto) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     dict.set_item("id", &i.id)?;
     dict.set_item("name", &i.name)?;

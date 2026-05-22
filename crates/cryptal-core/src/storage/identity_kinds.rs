@@ -37,9 +37,8 @@ impl Storage {
 
     pub fn list_identity_kinds(&self) -> Result<Vec<IdentityKind>> {
         self.with_conn(|c| {
-            let mut stmt = c.prepare(
-                "SELECT slug, description, created_at FROM identity_kind ORDER BY slug",
-            )?;
+            let mut stmt =
+                c.prepare("SELECT slug, description, created_at FROM identity_kind ORDER BY slug")?;
             let rows = stmt
                 .query_map([], |r| {
                     Ok(IdentityKind {
@@ -56,10 +55,7 @@ impl Storage {
     pub fn delete_identity_kind(&self, slug: &str) -> Result<()> {
         self.with_conn(|c| {
             let changed = c
-                .execute(
-                    "DELETE FROM identity_kind WHERE slug = ?1",
-                    params![slug],
-                )
+                .execute("DELETE FROM identity_kind WHERE slug = ?1", params![slug])
                 .map_err(|e| match e {
                     rusqlite::Error::SqliteFailure(err, _)
                         if err.code == rusqlite::ErrorCode::ConstraintViolation =>

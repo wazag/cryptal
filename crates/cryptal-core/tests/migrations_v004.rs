@@ -23,7 +23,10 @@ fn v004_creates_identity_kind_table_and_seeds() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(kinds, vec!["service-account".to_string(), "user".to_string()]);
+    assert_eq!(
+        kinds,
+        vec!["service-account".to_string(), "user".to_string()]
+    );
 }
 
 #[test]

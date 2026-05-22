@@ -19,9 +19,7 @@ fn create_get_list_update_delete() {
 
     assert_eq!(s.list_identities().unwrap().len(), 1);
 
-    let updated = s
-        .update_identity(&i.id, Some("ci-prod-v2"), None)
-        .unwrap();
+    let updated = s.update_identity(&i.id, Some("ci-prod-v2"), None).unwrap();
     assert_eq!(updated.name, "ci-prod-v2");
 
     let rekinded = s.update_identity(&i.id, None, Some("user")).unwrap();

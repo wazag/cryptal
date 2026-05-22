@@ -387,7 +387,10 @@ mod identity_dto_tests {
             },
         };
         let dbg = format!("{r:?}");
-        assert!(!dbg.contains("cryp_super_secret_plaintext"), "leaked: {dbg}");
+        assert!(
+            !dbg.contains("cryp_super_secret_plaintext"),
+            "leaked: {dbg}"
+        );
         assert!(dbg.contains("redacted"), "no marker: {dbg}");
     }
 

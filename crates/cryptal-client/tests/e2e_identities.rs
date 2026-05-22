@@ -58,7 +58,10 @@ async fn identity_kinds_identities_and_tokens_roundtrip() {
     assert_eq!(bot.slug, "bot");
 
     // Bad slug → 400.
-    let err = client.create_identity_kind("Bad Slug", None).await.unwrap_err();
+    let err = client
+        .create_identity_kind("Bad Slug", None)
+        .await
+        .unwrap_err();
     assert_status(err, 400);
 
     // Identities CRUD.
@@ -81,7 +84,10 @@ async fn identity_kinds_identities_and_tokens_roundtrip() {
     assert_eq!(renamed.name, "ci-prod-v2");
 
     // Unknown kind → 400.
-    let err = client.create_identity("x", "nonexistent-kind").await.unwrap_err();
+    let err = client
+        .create_identity("x", "nonexistent-kind")
+        .await
+        .unwrap_err();
     assert_status(err, 400);
 
     // Unknown id → 404.

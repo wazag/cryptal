@@ -2,7 +2,10 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{Aead, KeyInit, Payload},
 };
-use base64::{Engine, engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD}};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD},
+};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -195,8 +198,8 @@ pub fn random_token() -> String {
 /// The PHC string self-describes algorithm + params + salt, so future param
 /// changes won't require a schema migration.
 pub fn hash_token(plaintext: &str) -> crate::Result<String> {
-    use argon2::password_hash::{PasswordHasher, SaltString, rand_core::OsRng};
     use argon2::Argon2;
+    use argon2::password_hash::{PasswordHasher, SaltString, rand_core::OsRng};
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
         .hash_password(plaintext.as_bytes(), &salt)
@@ -207,9 +210,11 @@ pub fn hash_token(plaintext: &str) -> crate::Result<String> {
 /// Verify a plaintext token against its stored PHC hash.
 /// Returns false on any error (malformed PHC, mismatch, etc.) — never panics.
 pub fn verify_token_hash(plaintext: &str, phc_hash: &str) -> bool {
-    use argon2::password_hash::{PasswordHash, PasswordVerifier};
     use argon2::Argon2;
-    let Ok(parsed) = PasswordHash::new(phc_hash) else { return false; };
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    let Ok(parsed) = PasswordHash::new(phc_hash) else {
+        return false;
+    };
     Argon2::default()
         .verify_password(plaintext.as_bytes(), &parsed)
         .is_ok()

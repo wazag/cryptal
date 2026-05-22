@@ -5,10 +5,9 @@ use cryptal_proto::{
     ListAccessTokensResponse, ListEnvironmentsResponse, ListFolderImportsResponse,
     ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListProjectsResponse,
     ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, MintTokenRequest,
-    ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest,
-    SecretVersionWithValueDto, SecretWithValueDto, TagDto, UpdateEnvironmentRequest,
-    UpdateFolderImportRequest, UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest,
-    UpdateTagRequest,
+    ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto,
+    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
+    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -696,11 +695,8 @@ impl Client {
     }
 
     pub async fn list_tokens(&self, identity_id: &str) -> Result<ListAccessTokensResponse> {
-        self.send_empty(
-            Method::GET,
-            &format!("/v1/identities/{identity_id}/tokens"),
-        )
-        .await
+        self.send_empty(Method::GET, &format!("/v1/identities/{identity_id}/tokens"))
+            .await
     }
 
     pub async fn revoke_token(&self, token_id: &str) -> Result<()> {
