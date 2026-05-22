@@ -193,7 +193,7 @@ JSON in/out under UDS. Error shape unchanged: `{ "error": "...", "code": "..." }
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| `POST` | `/v1/identity-kinds` | `{ "slug": "bot", "description": "..." }` | `201 IdentityKindDto` |
+| `POST` | `/v1/identity-kinds` | `{ "slug": "bot", "description": "..." }` | `200 IdentityKindDto` |
 | `GET` | `/v1/identity-kinds` | — | `200 [IdentityKindDto]` |
 | `DELETE` | `/v1/identity-kinds/{slug}` | — | `204` |
 
@@ -203,7 +203,7 @@ Delete returns `400 Invalid` if the kind is referenced by any identity.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| `POST` | `/v1/identities` | `{ "name": "...", "kind": "user" }` | `201 IdentityDto` |
+| `POST` | `/v1/identities` | `{ "name": "...", "kind": "user" }` | `200 IdentityDto` |
 | `GET` | `/v1/identities` | — | `200 [IdentityDto]` |
 | `GET` | `/v1/identities/{id}` | — | `200 IdentityDto` |
 | `PATCH` | `/v1/identities/{id}` | `{ "name"?: "...", "kind"?: "..." }` | `200 IdentityDto` |
@@ -213,7 +213,7 @@ Delete returns `400 Invalid` if the kind is referenced by any identity.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| `POST` | `/v1/identities/{id}/tokens` | `{ "scope": ["project:*:read"], "expires_at"?: 1735689600000 }` | `201 AccessTokenMintResponse` |
+| `POST` | `/v1/identities/{id}/tokens` | `{ "scope": ["project:*:read"], "expires_at"?: 1735689600000 }` | `200 AccessTokenMintResponse` |
 | `GET` | `/v1/identities/{id}/tokens` | — | `200 [AccessTokenMetaDto]` |
 | `DELETE` | `/v1/tokens/{token_id}` | — | `204` |
 
