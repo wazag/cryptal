@@ -1,5 +1,6 @@
 mod environments;
 mod folders;
+mod identities;
 mod identity_kinds;
 mod imports;
 mod pdk_cache;
