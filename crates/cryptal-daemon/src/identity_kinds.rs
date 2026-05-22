@@ -1,10 +1,9 @@
 use crate::{error::ApiError, state::AppState};
-#[allow(unused_imports)]
 use axum::{
     Json, Router,
     extract::{Path, State},
     http::StatusCode,
-    routing::{get, post},
+    routing::{delete, post},
 };
 use cryptal_proto::{
     CreateIdentityKindRequest, IdentityKindDto, ListIdentityKindsResponse,
@@ -13,7 +12,7 @@ use cryptal_proto::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/identity-kinds", post(create).get(list))
-        .route("/v1/identity-kinds/{slug}", axum::routing::delete(destroy))
+        .route("/v1/identity-kinds/{slug}", delete(destroy))
 }
 
 fn to_dto(k: cryptal_core::IdentityKind) -> IdentityKindDto {
