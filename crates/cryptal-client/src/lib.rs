@@ -1,10 +1,13 @@
 use cryptal_proto::{
-    CreateEnvironmentRequest, CreateFolderImportRequest, CreateFolderRequest, CreateProjectRequest,
-    CreateTagRequest, EnvironmentDto, FolderDto, FolderImportDto, ListEnvironmentsResponse,
-    ListFolderImportsResponse, ListFoldersResponse, ListProjectsResponse,
-    ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, ProblemDetails, ProjectDto,
-    PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
-    UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest, UpdateProjectRequest,
+    AccessTokenMintResponse, CreateEnvironmentRequest, CreateFolderImportRequest,
+    CreateFolderRequest, CreateIdentityKindRequest, CreateIdentityRequest, CreateProjectRequest,
+    CreateTagRequest, EnvironmentDto, FolderDto, FolderImportDto, IdentityDto, IdentityKindDto,
+    ListAccessTokensResponse, ListEnvironmentsResponse, ListFolderImportsResponse,
+    ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListProjectsResponse,
+    ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, MintTokenRequest,
+    ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest,
+    SecretVersionWithValueDto, SecretWithValueDto, TagDto, UpdateEnvironmentRequest,
+    UpdateFolderImportRequest, UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest,
     UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
@@ -594,6 +597,115 @@ impl Client {
                 Method::DELETE,
                 &format!("/v1/projects/{project}/environments/{env}/folders/imports/{import_id}"),
             )
+            .await?;
+        Ok(())
+    }
+}
+
+impl Client {
+    // ---- Identity kinds ----
+    pub async fn create_identity_kind(
+        &self,
+        slug: &str,
+        description: Option<&str>,
+    ) -> Result<IdentityKindDto> {
+        self.send_json(
+            Method::POST,
+            "/v1/identity-kinds",
+            &CreateIdentityKindRequest {
+                slug: slug.into(),
+                description: description.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    pub async fn list_identity_kinds(&self) -> Result<ListIdentityKindsResponse> {
+        self.send_empty(Method::GET, "/v1/identity-kinds").await
+    }
+
+    pub async fn delete_identity_kind(&self, slug: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(Method::DELETE, &format!("/v1/identity-kinds/{slug}"))
+            .await?;
+        Ok(())
+    }
+
+    // ---- Identities ----
+    pub async fn create_identity(&self, name: &str, kind: &str) -> Result<IdentityDto> {
+        self.send_json(
+            Method::POST,
+            "/v1/identities",
+            &CreateIdentityRequest {
+                name: name.into(),
+                kind: kind.into(),
+            },
+        )
+        .await
+    }
+
+    pub async fn get_identity(&self, id: &str) -> Result<IdentityDto> {
+        self.send_empty(Method::GET, &format!("/v1/identities/{id}"))
+            .await
+    }
+
+    pub async fn list_identities(&self) -> Result<ListIdentitiesResponse> {
+        self.send_empty(Method::GET, "/v1/identities").await
+    }
+
+    pub async fn update_identity(
+        &self,
+        id: &str,
+        new_name: Option<&str>,
+        new_kind: Option<&str>,
+    ) -> Result<IdentityDto> {
+        self.send_json(
+            Method::PATCH,
+            &format!("/v1/identities/{id}"),
+            &UpdateIdentityRequest {
+                name: new_name.map(|s| s.to_string()),
+                kind: new_kind.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    pub async fn delete_identity(&self, id: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(Method::DELETE, &format!("/v1/identities/{id}"))
+            .await?;
+        Ok(())
+    }
+
+    // ---- Access tokens ----
+    pub async fn mint_token(
+        &self,
+        identity_id: &str,
+        scope: &[String],
+        expires_at: Option<i64>,
+    ) -> Result<AccessTokenMintResponse> {
+        self.send_json(
+            Method::POST,
+            &format!("/v1/identities/{identity_id}/tokens"),
+            &MintTokenRequest {
+                scope: scope.to_vec(),
+                expires_at,
+            },
+        )
+        .await
+    }
+
+    pub async fn list_tokens(&self, identity_id: &str) -> Result<ListAccessTokensResponse> {
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/identities/{identity_id}/tokens"),
+        )
+        .await
+    }
+
+    pub async fn revoke_token(&self, token_id: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(Method::DELETE, &format!("/v1/tokens/{token_id}"))
             .await?;
         Ok(())
     }
