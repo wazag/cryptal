@@ -136,6 +136,140 @@ pub struct FolderImport {
     pub position: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IdentityKind {
+    pub slug: String,
+    pub description: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Identity {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccessTokenMeta {
+    pub id: String,
+    pub identity_id: String,
+    pub scope: Vec<String>,
+    pub expires_at: Option<i64>,
+    pub created_at: i64,
+    pub last_used_at: Option<i64>,
+}
+
+/// `AccessTokenMint` carries the only-shown-once plaintext alongside the
+/// stored meta. Manual `Debug` impl redacts the plaintext so it cannot
+/// accidentally land in tracing or panic output.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccessTokenMint {
+    pub token: String,
+    pub meta: AccessTokenMeta,
+}
+
+impl fmt::Debug for AccessTokenMint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AccessTokenMint")
+            .field("token", &"<redacted>")
+            .field("meta", &self.meta)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Capability {
+    pub domain: String,
+    pub resource: String,
+    pub action: String,
+}
+
+impl Capability {
+    /// Parse `<domain>:<resource>:<action>`. Each segment is `[a-z0-9_*-]+`,
+    /// length 1..=64. Wildcards (`*`) are allowed in any segment.
+    pub fn parse(s: &str) -> crate::Result<Self> {
+        let parts: Vec<&str> = s.split(':').collect();
+        if parts.len() != 3 {
+            return Err(crate::CoreError::Invalid(format!(
+                "capability must have 3 segments separated by ':': {s}"
+            )));
+        }
+        for seg in &parts {
+            if seg.is_empty() || seg.len() > 64 {
+                return Err(crate::CoreError::Invalid(format!(
+                    "capability segment must be 1..=64 chars: {s}"
+                )));
+            }
+            if !seg
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_' || c == '*')
+            {
+                return Err(crate::CoreError::Invalid(format!(
+                    "capability segment must match [a-z0-9_*-]: {s}"
+                )));
+            }
+        }
+        Ok(Self {
+            domain: parts[0].into(),
+            resource: parts[1].into(),
+            action: parts[2].into(),
+        })
+    }
+
+    pub fn as_string(&self) -> String {
+        format!("{}:{}:{}", self.domain, self.resource, self.action)
+    }
+}
+
+#[cfg(test)]
+mod identity_types_tests {
+    use super::*;
+
+    #[test]
+    fn access_token_mint_debug_redacts_plaintext() {
+        let mint = AccessTokenMint {
+            token: "cryp_super_secret_plaintext".into(),
+            meta: AccessTokenMeta {
+                id: "01H".into(),
+                identity_id: "01I".into(),
+                scope: vec!["project:*:read".into()],
+                expires_at: None,
+                created_at: 0,
+                last_used_at: None,
+            },
+        };
+        let dbg = format!("{mint:?}");
+        assert!(!dbg.contains("cryp_super_secret_plaintext"), "Debug leaked: {dbg}");
+        assert!(dbg.contains("redacted"), "Debug missing marker: {dbg}");
+    }
+
+    #[test]
+    fn capability_parses_three_segments() {
+        let c = Capability::parse("project:myapp:read").unwrap();
+        assert_eq!(c.domain, "project");
+        assert_eq!(c.resource, "myapp");
+        assert_eq!(c.action, "read");
+    }
+
+    #[test]
+    fn capability_allows_wildcards() {
+        let c = Capability::parse("project:*:read").unwrap();
+        assert_eq!(c.resource, "*");
+    }
+
+    #[test]
+    fn capability_rejects_bad_shape() {
+        assert!(Capability::parse("nope").is_err());
+        assert!(Capability::parse("a:b:c:d").is_err());
+        assert!(Capability::parse("PROJECT:x:read").is_err());
+        assert!(Capability::parse(":x:read").is_err());
+        assert!(Capability::parse("project::read").is_err());
+        assert!(Capability::parse("project:x:").is_err());
+    }
+}
+
 #[cfg(test)]
 mod redaction_tests {
     use super::*;
