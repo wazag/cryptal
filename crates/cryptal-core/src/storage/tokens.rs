@@ -18,7 +18,7 @@ impl Storage {
         }
         // Verify identity exists up-front so we return NotFound rather than
         // surfacing a FK violation later.
-        let _ = self.get_identity(identity_id)?;
+        self.get_identity(identity_id)?;
 
         let id = Ulid::new().to_string();
         let plaintext = random_token();
@@ -62,8 +62,7 @@ impl Storage {
             let rows = stmt
                 .query_map(params![identity_id], |r| {
                     let scope_json: String = r.get(2)?;
-                    let scope: Vec<String> = serde_json::from_str(&scope_json)
-                        .unwrap_or_default();
+                    let scope: Vec<String> = serde_json::from_str(&scope_json).unwrap_or_default();
                     Ok(AccessTokenMeta {
                         id: r.get(0)?,
                         identity_id: r.get(1)?,
@@ -80,8 +79,7 @@ impl Storage {
 
     pub fn revoke_token(&self, token_id: &str) -> Result<()> {
         self.with_conn(|c| {
-            let changed =
-                c.execute("DELETE FROM access_token WHERE id = ?1", params![token_id])?;
+            let changed = c.execute("DELETE FROM access_token WHERE id = ?1", params![token_id])?;
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("access_token:{token_id}")));
             }
@@ -105,9 +103,7 @@ impl Storage {
                   LIMIT 1000",
             )?;
             let rows: Vec<(String, String, Vec<u8>, Option<i64>)> = stmt
-                .query_map([], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })?;
