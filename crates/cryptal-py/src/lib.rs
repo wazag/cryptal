@@ -298,6 +298,7 @@ impl Client {
     }
 
     // ---- Secrets ----
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, value, comment=None))]
     fn put_secret(
         &self,
@@ -327,6 +328,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, include_tags=false, include_imports=false))]
     fn get_secret(
         &self,
@@ -354,6 +356,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, recursive=false, include_tags=false, tags=None, include_imports=false))]
     fn list_secrets(
         &self,
@@ -465,6 +468,7 @@ impl Client {
         version_with_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, version, comment=None))]
     fn restore_secret_version(
         &self,
@@ -628,6 +632,7 @@ impl Client {
     }
 
     // ---- Imports ----
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, parent_path, source_env, source_path, recursive=false, position=None))]
     fn create_folder_import(
         &self,
@@ -689,6 +694,7 @@ impl Client {
             .collect()
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, import_id, new_source_env=None, new_source_path=None, new_recursive=None, new_position=None))]
     fn update_folder_import(
         &self,
