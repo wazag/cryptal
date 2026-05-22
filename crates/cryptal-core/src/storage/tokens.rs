@@ -62,7 +62,16 @@ impl Storage {
             let rows = stmt
                 .query_map(params![identity_id], |r| {
                     let scope_json: String = r.get(2)?;
-                    let scope: Vec<String> = serde_json::from_str(&scope_json).unwrap_or_default();
+                    let scope: Vec<String> = serde_json::from_str(&scope_json).map_err(|_| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "scope column is not valid JSON",
+                            )),
+                        )
+                    })?;
                     Ok(AccessTokenMeta {
                         id: r.get(0)?,
                         identity_id: r.get(1)?,
