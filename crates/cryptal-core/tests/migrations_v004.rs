@@ -33,12 +33,23 @@ fn v004_identity_table_has_fk_to_identity_kind() {
     conn.execute("PRAGMA foreign_keys = ON", []).unwrap();
 
     // FK should reject unknown kind.
-    let err = conn.execute(
-        "INSERT INTO identity (id, name, kind, created_at)
-         VALUES ('01H0', 'x', 'nonexistent-kind', 0)",
-        [],
-    );
-    assert!(err.is_err(), "expected FK rejection, got: {err:?}");
+    let err = conn
+        .execute(
+            "INSERT INTO identity (id, name, kind, created_at)
+             VALUES ('01H0', 'x', 'nonexistent-kind', 0)",
+            [],
+        )
+        .expect_err("expected FK rejection, got Ok");
+    match err {
+        rusqlite::Error::SqliteFailure(e, _) => {
+            assert_eq!(
+                e.code,
+                rusqlite::ErrorCode::ConstraintViolation,
+                "expected ConstraintViolation, got: {e:?}"
+            );
+        }
+        other => panic!("expected ConstraintViolation, got: {other:?}"),
+    }
 
     // FK should accept seeded kind.
     conn.execute(
