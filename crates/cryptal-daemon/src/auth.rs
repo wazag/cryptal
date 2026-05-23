@@ -15,13 +15,15 @@ const BEARER_PREFIX: &str = "Bearer ";
 
 pub async fn layer(
     State(state): State<AppState>,
-    connect_info: Option<ConnectInfo<SocketAddr>>,
     mut req: Request<Body>,
     next: Next,
 ) -> Result<Response, ApiError> {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
-    let remote = connect_info.map(|ci| ci.0.to_string());
+    let remote = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ci| ci.0.to_string());
 
     let header_val = req
         .headers()

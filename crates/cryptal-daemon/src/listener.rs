@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use tokio::net::UnixListener;
 
@@ -30,4 +31,13 @@ pub fn bind_unix(path: &Path) -> std::io::Result<UnixListener> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(listener)
+}
+
+pub fn parse_tcp_addr(s: &str) -> std::io::Result<SocketAddr> {
+    s.parse::<SocketAddr>()
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+}
+
+pub fn is_loopback(addr: &SocketAddr) -> bool {
+    addr.ip().is_loopback()
 }

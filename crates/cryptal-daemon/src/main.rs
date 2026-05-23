@@ -19,6 +19,7 @@ mod tokens;
 use axum::{Router, routing::get};
 use clap::Parser;
 use cryptal_core::crypto::Key32;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -30,6 +31,18 @@ struct Args {
     /// Socket path. Default: $XDG_RUNTIME_DIR/cryptal.sock or $TMPDIR fallback.
     #[arg(long)]
     socket: Option<PathBuf>,
+    /// Optional TCP listen address (e.g. 127.0.0.1:8443).
+    #[arg(long, env = "CRYPTAL_LISTEN_TCP")]
+    listen_tcp: Option<String>,
+    /// PEM-encoded TLS cert chain (override auto-gen).
+    #[arg(long, env = "CRYPTAL_TLS_CERT")]
+    tls_cert: Option<PathBuf>,
+    /// PEM-encoded TLS private key (override auto-gen).
+    #[arg(long, env = "CRYPTAL_TLS_KEY")]
+    tls_key: Option<PathBuf>,
+    /// Disable TLS on TCP listener (refused for non-loopback binds).
+    #[arg(long, env = "CRYPTAL_NO_TLS")]
+    no_tls: bool,
 }
 
 fn load_root_key(config_dir: &PathBuf) -> cryptal_core::Result<Key32> {
@@ -64,6 +77,11 @@ async fn main() -> anyhow::Result<()> {
 
     let args = Args::parse();
 
+    // Validate TLS flag combinations early.
+    if args.tls_cert.is_some() != args.tls_key.is_some() {
+        anyhow::bail!("--tls-cert and --tls-key must be provided together");
+    }
+
     let data_dir = args
         .data_dir
         .or_else(|| dirs::data_dir().map(|d| d.join("cryptal")))
@@ -73,9 +91,6 @@ async fn main() -> anyhow::Result<()> {
         .expect("could not resolve config dir");
     let socket_path = args.socket.unwrap_or_else(listener::default_socket_path);
 
-    // Single-instance lock: prevents two daemons from racing the socket
-    // bind or writing the DB concurrently. Held for the lifetime of the
-    // process; OS releases it on exit (clean or crash).
     let lock_path = socket_path.with_extension("lock");
     let _lock = lock::acquire(&lock_path).map_err(|e| {
         anyhow::anyhow!("cannot start cryptal-daemon: {e}. Another instance may be running.")
@@ -84,25 +99,109 @@ async fn main() -> anyhow::Result<()> {
     let root_key = load_root_key(&config_dir)?;
     let state = state::AppState::new(data_dir.join("cryptal.db"), root_key)?;
 
-    let app: Router = Router::new()
-        .route("/v1/health", get(health::get_health))
+    // Build sub-routers. `public` has no auth middleware; `protected` has it
+    // applied only on the TCP path. Each route module that needs explicit
+    // capability annotations takes &state.cap_table.
+    let public_router: Router<state::AppState> = Router::new()
+        .route("/v1/health", get(health::get_health));
+
+    let protected_router: Router<state::AppState> = Router::new()
         .merge(projects::router())
         .merge(environments::router())
         .merge(folders::router())
         .merge(secrets::router())
         .merge(tags::router())
-        .merge(identities::router(&state.cap_table))
-        .merge(identity_kinds::router(&state.cap_table))
         .merge(imports::router())
-        .merge(tokens::router(&state.cap_table))
+        .merge(identity_kinds::router(&state.cap_table))
+        .merge(identities::router(&state.cap_table))
+        .merge(tokens::router(&state.cap_table));
+
+    // ---- UDS ----
+    let uds_app: Router = public_router
+        .clone()
+        .merge(protected_router.clone())
         .with_state(state.clone());
 
-    let unix = listener::bind_unix(&socket_path)?;
-    tracing::info!(socket=?socket_path, "cryptal-daemon listening");
+    let unix_listener = listener::bind_unix(&socket_path)?;
+    tracing::info!(socket=?socket_path, "cryptal-daemon UDS listener");
 
-    axum::serve(unix, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let uds_handle = tokio::spawn(async move {
+        let _ = axum::serve(unix_listener, uds_app)
+            .with_graceful_shutdown(shutdown_signal())
+            .await;
+    });
+
+    // ---- TCP (optional) ----
+    let tcp_handle = if let Some(tcp_addr_str) = args.listen_tcp.clone() {
+        let addr = listener::parse_tcp_addr(&tcp_addr_str)?;
+        if args.no_tls && !listener::is_loopback(&addr) {
+            anyhow::bail!("--no-tls refused for non-loopback bind {tcp_addr_str}");
+        }
+
+        let protected_with_auth: Router<state::AppState> = protected_router
+            .route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                auth::layer,
+            ));
+
+        let tcp_app: Router = public_router
+            .merge(protected_with_auth)
+            .with_state(state.clone());
+
+        if args.no_tls {
+            tracing::warn!("TCP listener plaintext (--no-tls), loopback only");
+            let listener = tokio::net::TcpListener::bind(addr).await?;
+            tracing::info!(addr=%addr, "cryptal-daemon TCP listener (plaintext)");
+            Some(tokio::spawn(async move {
+                let _ = axum::serve(
+                    listener,
+                    tcp_app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .await;
+            }))
+        } else {
+            let tls_material = match (args.tls_cert.clone(), args.tls_key.clone()) {
+                (Some(c), Some(k)) => tls::load_user_supplied(&c, &k)?,
+                (None, None) => {
+                    let san = if listener::is_loopback(&addr) {
+                        None
+                    } else {
+                        Some(addr.ip().to_string())
+                    };
+                    tls::load_or_generate_self_signed(&config_dir, san.as_deref())?
+                }
+                _ => unreachable!("validated above"),
+            };
+            tracing::info!(
+                addr=%addr,
+                fingerprint=%tls_material.fingerprint_hex(),
+                "cryptal-daemon TCP listener (TLS)",
+            );
+            if let Some(cert_path) = &tls_material.cert_path {
+                tracing::info!(
+                    "trust this server with: --tls-server-cert {} (or pin fingerprint {})",
+                    cert_path.display(),
+                    tls_material.fingerprint_hex().replace(':', ""),
+                );
+            }
+            let rustls_cfg = tls_material.rustls_config()?;
+            let server_config = axum_server::tls_rustls::RustlsConfig::from_config(
+                std::sync::Arc::new(rustls_cfg),
+            );
+            Some(tokio::spawn(async move {
+                let _ = axum_server::bind_rustls(addr, server_config)
+                    .serve(tcp_app.into_make_service_with_connect_info::<SocketAddr>())
+                    .await;
+            }))
+        }
+    } else {
+        None
+    };
+
+    uds_handle.await.ok();
+    if let Some(h) = tcp_handle {
+        h.await.ok();
+    }
     Ok(())
 }
 
