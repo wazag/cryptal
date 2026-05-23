@@ -89,10 +89,10 @@ async fn main() -> anyhow::Result<()> {
         .merge(folders::router())
         .merge(secrets::router())
         .merge(tags::router())
-        .merge(identities::router())
-        .merge(identity_kinds::router())
+        .merge(identities::router(&state.cap_table))
+        .merge(identity_kinds::router(&state.cap_table))
         .merge(imports::router())
-        .merge(tokens::router())
+        .merge(tokens::router(&state.cap_table))
         .with_state(state.clone());
 
     let unix = listener::bind_unix(&socket_path)?;

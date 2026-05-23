@@ -1,5 +1,7 @@
-use axum::http::Method;
+use axum::{Router, http::Method};
 use cryptal_core::{Action, Capability};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Domain {
@@ -101,6 +103,74 @@ pub fn token_scope_allows(
         }
     }
     false
+}
+
+/// Side table keyed by (method, path-template) holding explicit
+/// `(Domain, Action)` annotations for routes that deviate from the
+/// HTTP-verb default.
+#[derive(Default, Debug, Clone)]
+pub struct RouteCapabilityTable {
+    inner: Arc<Mutex<HashMap<(Method, String), (Domain, Action)>>>,
+}
+
+impl RouteCapabilityTable {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn record(&self, method: Method, path: impl Into<String>, dom: Domain, act: Action) {
+        let mut g = self.inner.lock().expect("cap table mutex poisoned");
+        g.insert((method, path.into()), (dom, act));
+    }
+
+    pub fn lookup(&self, method: &Method, path: &str) -> Option<(Domain, Action)> {
+        let g = self.inner.lock().expect("cap table mutex poisoned");
+        g.get(&(method.clone(), path.to_string())).copied()
+    }
+}
+
+/// Resolve `(domain, action)` for a request: explicit annotation wins,
+/// otherwise fall back to `infer_domain(path)` + `default_action_for_method`.
+/// Returns `None` if the path has no domain (e.g. /v1/health public).
+pub fn required_cap_for(
+    table: &RouteCapabilityTable,
+    method: &Method,
+    path: &str,
+) -> Option<(Domain, Action)> {
+    if let Some(explicit) = table.lookup(method, path) {
+        return Some(explicit);
+    }
+    let domain = infer_domain(path)?;
+    let action = default_action_for_method(method)?;
+    Some((domain, action))
+}
+
+/// Extension trait that route modules use to register an annotation.
+/// Mutates a `RouteCapabilityTable` passed in by reference; returns
+/// the router unchanged (so it stays usable in builder chains).
+pub trait RouterCapExt {
+    fn require_cap(
+        self,
+        table: &RouteCapabilityTable,
+        method: Method,
+        path: &str,
+        dom: Domain,
+        act: Action,
+    ) -> Self;
+}
+
+impl<S: Clone + Send + Sync + 'static> RouterCapExt for Router<S> {
+    fn require_cap(
+        self,
+        table: &RouteCapabilityTable,
+        method: Method,
+        path: &str,
+        dom: Domain,
+        act: Action,
+    ) -> Self {
+        table.record(method, path, dom, act);
+        self
+    }
 }
 
 #[cfg(test)]
@@ -207,5 +277,26 @@ mod tests {
     fn matcher_empty_scope_refuses_all() {
         let s: Vec<Capability> = vec![];
         assert!(!token_scope_allows(&s, Domain::Projects, Action::Read));
+    }
+
+    #[test]
+    fn cap_table_explicit_overrides_inference() {
+        let t = RouteCapabilityTable::new();
+        t.record(Method::POST, "/v1/identities", Domain::Identities, Action::Admin);
+        let resolved = required_cap_for(&t, &Method::POST, "/v1/identities").unwrap();
+        assert_eq!(resolved, (Domain::Identities, Action::Admin));
+    }
+
+    #[test]
+    fn cap_table_falls_through_to_inference() {
+        let t = RouteCapabilityTable::new();
+        let resolved = required_cap_for(&t, &Method::GET, "/v1/projects").unwrap();
+        assert_eq!(resolved, (Domain::Projects, Action::Read));
+    }
+
+    #[test]
+    fn cap_table_returns_none_for_public_path() {
+        let t = RouteCapabilityTable::new();
+        assert_eq!(required_cap_for(&t, &Method::GET, "/v1/health"), None);
     }
 }
