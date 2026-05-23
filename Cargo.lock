@@ -478,6 +478,8 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "rcgen",
+ "rusqlite",
  "rustls",
  "rustls-native-certs",
  "rustls-pemfile",
