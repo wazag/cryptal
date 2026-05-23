@@ -298,6 +298,7 @@ impl Client {
     }
 
     // ---- Secrets ----
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, value, comment=None))]
     fn put_secret(
         &self,
@@ -327,6 +328,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, include_tags=false, include_imports=false))]
     fn get_secret(
         &self,
@@ -354,6 +356,7 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, recursive=false, include_tags=false, tags=None, include_imports=false))]
     fn list_secrets(
         &self,
@@ -465,6 +468,7 @@ impl Client {
         version_with_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, version, comment=None))]
     fn restore_secret_version(
         &self,
@@ -628,6 +632,7 @@ impl Client {
     }
 
     // ---- Imports ----
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, parent_path, source_env, source_path, recursive=false, position=None))]
     fn create_folder_import(
         &self,
@@ -689,6 +694,7 @@ impl Client {
             .collect()
     }
 
+    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, import_id, new_source_env=None, new_source_path=None, new_recursive=None, new_position=None))]
     fn update_folder_import(
         &self,
@@ -740,6 +746,169 @@ impl Client {
         py.allow_threads(|| {
             self.runtime
                 .block_on(async move { c.delete_folder_import(&project, &env, &import_id).await })
+        })
+        .map_err(map_err)
+    }
+
+    // ---- Identity kinds ----
+    #[pyo3(signature = (slug, description=None))]
+    fn create_identity_kind(
+        &self,
+        py: Python<'_>,
+        slug: &str,
+        description: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let slug = slug.to_string();
+        let description = description.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.create_identity_kind(&slug, description.as_deref()).await
+                })
+            })
+            .map_err(map_err)?;
+        identity_kind_dto_to_dict(py, &dto)
+    }
+
+    fn list_identity_kinds(&self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_identity_kinds().await })
+            })
+            .map_err(map_err)?;
+        resp.identity_kinds
+            .iter()
+            .map(|k| identity_kind_dto_to_dict(py, k))
+            .collect()
+    }
+
+    fn delete_identity_kind(&self, py: Python<'_>, slug: &str) -> PyResult<()> {
+        let c = self.inner.clone();
+        let slug = slug.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_identity_kind(&slug).await })
+        })
+        .map_err(map_err)
+    }
+
+    // ---- Identities ----
+    fn create_identity(&self, py: Python<'_>, name: &str, kind: &str) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let name = name.to_string();
+        let kind = kind.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.create_identity(&name, &kind).await })
+            })
+            .map_err(map_err)?;
+        identity_dto_to_dict(py, &dto)
+    }
+
+    fn get_identity(&self, py: Python<'_>, id: &str) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let id = id.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.get_identity(&id).await })
+            })
+            .map_err(map_err)?;
+        identity_dto_to_dict(py, &dto)
+    }
+
+    fn list_identities(&self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_identities().await })
+            })
+            .map_err(map_err)?;
+        resp.identities
+            .iter()
+            .map(|i| identity_dto_to_dict(py, i))
+            .collect()
+    }
+
+    #[pyo3(signature = (id, name=None, kind=None))]
+    fn update_identity(
+        &self,
+        py: Python<'_>,
+        id: &str,
+        name: Option<&str>,
+        kind: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let id = id.to_string();
+        let name = name.map(|s| s.to_string());
+        let kind = kind.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.update_identity(&id, name.as_deref(), kind.as_deref())
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        identity_dto_to_dict(py, &dto)
+    }
+
+    fn delete_identity(&self, py: Python<'_>, id: &str) -> PyResult<()> {
+        let c = self.inner.clone();
+        let id = id.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.delete_identity(&id).await })
+        })
+        .map_err(map_err)
+    }
+
+    // ---- Access tokens ----
+    #[pyo3(signature = (identity_id, scope, expires_at=None))]
+    fn mint_token(
+        &self,
+        py: Python<'_>,
+        identity_id: &str,
+        scope: Vec<String>,
+        expires_at: Option<i64>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let identity_id = identity_id.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.mint_token(&identity_id, &scope, expires_at).await })
+            })
+            .map_err(map_err)?;
+        mint_response_to_dict(py, &resp)
+    }
+
+    fn list_tokens(&self, py: Python<'_>, identity_id: &str) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let identity_id = identity_id.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime
+                    .block_on(async move { c.list_tokens(&identity_id).await })
+            })
+            .map_err(map_err)?;
+        resp.tokens
+            .iter()
+            .map(|m| token_meta_dto_to_dict(py, m))
+            .collect()
+    }
+
+    fn revoke_token(&self, py: Python<'_>, token_id: &str) -> PyResult<()> {
+        let c = self.inner.clone();
+        let token_id = token_id.to_string();
+        py.allow_threads(|| {
+            self.runtime
+                .block_on(async move { c.revoke_token(&token_id).await })
         })
         .map_err(map_err)
     }
@@ -865,6 +1034,51 @@ fn version_with_value_dto_to_dict(
     dict.set_item("value", &v.value)?;
     dict.set_item("comment", &v.comment)?;
     dict.set_item("created_at", v.created_at)?;
+    Ok(dict.into())
+}
+
+fn identity_kind_dto_to_dict(
+    py: Python<'_>,
+    k: &cryptal_proto::IdentityKindDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("slug", &k.slug)?;
+    dict.set_item("description", &k.description)?;
+    dict.set_item("created_at", k.created_at)?;
+    Ok(dict.into())
+}
+
+fn identity_dto_to_dict(py: Python<'_>, i: &cryptal_proto::IdentityDto) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &i.id)?;
+    dict.set_item("name", &i.name)?;
+    dict.set_item("kind", &i.kind)?;
+    dict.set_item("created_at", i.created_at)?;
+    Ok(dict.into())
+}
+
+fn token_meta_dto_to_dict(
+    py: Python<'_>,
+    m: &cryptal_proto::AccessTokenMetaDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &m.id)?;
+    dict.set_item("identity_id", &m.identity_id)?;
+    dict.set_item("scope", &m.scope)?;
+    dict.set_item("expires_at", m.expires_at)?;
+    dict.set_item("created_at", m.created_at)?;
+    dict.set_item("last_used_at", m.last_used_at)?;
+    Ok(dict.into())
+}
+
+fn mint_response_to_dict(
+    py: Python<'_>,
+    r: &cryptal_proto::AccessTokenMintResponse,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("token", &r.token)?;
+    let meta = token_meta_dto_to_dict(py, &r.meta)?;
+    dict.set_item("meta", meta)?;
     Ok(dict.into())
 }
 

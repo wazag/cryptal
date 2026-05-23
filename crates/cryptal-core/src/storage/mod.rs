@@ -1,10 +1,13 @@
 mod environments;
 mod folders;
+mod identities;
+mod identity_kinds;
 mod imports;
 mod pdk_cache;
 mod projects;
 mod secrets;
 mod tags;
+mod tokens;
 
 use crate::Result;
 use crate::crypto::{AAD_KMS_KEY, Key32, unwrap_key, wrap_key};

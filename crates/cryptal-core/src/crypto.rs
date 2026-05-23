@@ -2,7 +2,10 @@ use aes_gcm::{
     Aes256Gcm, Nonce,
     aead::{Aead, KeyInit, Payload},
 };
-use base64::{Engine, engine::general_purpose::STANDARD_NO_PAD};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD_NO_PAD, URL_SAFE_NO_PAD},
+};
 use std::fmt;
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -180,6 +183,43 @@ pub fn aad_secret_value(secret_id: &str, version: u32) -> Vec<u8> {
     format!("cryptal:v1:secret:{secret_id}:v{version}").into_bytes()
 }
 
+const TOKEN_PREFIX: &str = "cryp_";
+const TOKEN_BYTES: usize = 32;
+
+/// Generate plaintext token: `cryp_` + base64url-no-pad(32 random bytes).
+/// Total length is 48 chars; entropy is 256 bits.
+pub fn random_token() -> String {
+    let mut buf = [0u8; TOKEN_BYTES];
+    getrandom::getrandom(&mut buf).expect("getrandom failed");
+    format!("{}{}", TOKEN_PREFIX, URL_SAFE_NO_PAD.encode(buf))
+}
+
+/// Argon2id hash of plaintext token. Returns PHC string (e.g. `$argon2id$...`).
+/// The PHC string self-describes algorithm + params + salt, so future param
+/// changes won't require a schema migration.
+pub fn hash_token(plaintext: &str) -> crate::Result<String> {
+    use argon2::Argon2;
+    use argon2::password_hash::{PasswordHasher, SaltString, rand_core::OsRng};
+    let salt = SaltString::generate(&mut OsRng);
+    Argon2::default()
+        .hash_password(plaintext.as_bytes(), &salt)
+        .map(|h| h.to_string())
+        .map_err(|e| crate::CoreError::Crypto(format!("argon2 hash: {e}")))
+}
+
+/// Verify a plaintext token against its stored PHC hash.
+/// Returns false on any error (malformed PHC, mismatch, etc.) — never panics.
+pub fn verify_token_hash(plaintext: &str, phc_hash: &str) -> bool {
+    use argon2::Argon2;
+    use argon2::password_hash::{PasswordHash, PasswordVerifier};
+    let Ok(parsed) = PasswordHash::new(phc_hash) else {
+        return false;
+    };
+    Argon2::default()
+        .verify_password(plaintext.as_bytes(), &parsed)
+        .is_ok()
+}
+
 #[cfg(test)]
 mod hierarchy_tests {
     use super::*;
@@ -208,5 +248,44 @@ mod hierarchy_tests {
         let kk = Key32::random();
         let w = wrap_key(&rk, &kk, AAD_KMS_KEY).unwrap();
         assert!(unwrap_key(&other, &w, AAD_KMS_KEY).is_err());
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::*;
+
+    #[test]
+    fn random_token_starts_with_prefix_and_has_correct_length() {
+        let t = random_token();
+        assert!(t.starts_with("cryp_"), "token: {t}");
+        // "cryp_" (5) + base64url-no-pad of 32 bytes (43) = 48 chars.
+        assert_eq!(t.len(), 48, "token: {t}");
+    }
+
+    #[test]
+    fn random_token_is_unique() {
+        let a = random_token();
+        let b = random_token();
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn hash_token_produces_argon2id_phc() {
+        let h = hash_token("cryp_test").unwrap();
+        assert!(h.starts_with("$argon2id$"), "hash: {h}");
+    }
+
+    #[test]
+    fn verify_token_hash_round_trip() {
+        let plaintext = random_token();
+        let h = hash_token(&plaintext).unwrap();
+        assert!(verify_token_hash(&plaintext, &h));
+        assert!(!verify_token_hash("cryp_wrong", &h));
+    }
+
+    #[test]
+    fn verify_token_hash_rejects_malformed_phc() {
+        assert!(!verify_token_hash("cryp_x", "not-a-phc-string"));
     }
 }

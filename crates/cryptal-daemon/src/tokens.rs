@@ -1,0 +1,70 @@
+use crate::{error::ApiError, state::AppState};
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{delete, post},
+};
+use cryptal_core::Capability;
+use cryptal_proto::{
+    AccessTokenMetaDto, AccessTokenMintResponse, ListAccessTokensResponse, MintTokenRequest,
+};
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/v1/identities/{id}/tokens", post(mint).get(list))
+        .route("/v1/tokens/{id}", delete(revoke))
+}
+
+fn meta_to_dto(m: cryptal_core::AccessTokenMeta) -> AccessTokenMetaDto {
+    AccessTokenMetaDto {
+        id: m.id,
+        identity_id: m.identity_id,
+        scope: m.scope,
+        expires_at: m.expires_at,
+        created_at: m.created_at,
+        last_used_at: m.last_used_at,
+    }
+}
+
+async fn mint(
+    State(s): State<AppState>,
+    Path(identity_id): Path<String>,
+    Json(req): Json<MintTokenRequest>,
+) -> Result<Json<AccessTokenMintResponse>, ApiError> {
+    let caps: Vec<Capability> = req
+        .scope
+        .iter()
+        .map(|c| Capability::parse(c))
+        .collect::<Result<_, _>>()?;
+    let m = s.storage.mint_token(&identity_id, &caps, req.expires_at)?;
+    Ok(Json(AccessTokenMintResponse {
+        token: m.token,
+        meta: meta_to_dto(m.meta),
+    }))
+}
+
+async fn list(
+    State(s): State<AppState>,
+    Path(identity_id): Path<String>,
+) -> Result<Json<ListAccessTokensResponse>, ApiError> {
+    // Surface unknown-identity as 404. Storage::list returns empty for unknown,
+    // so probe via get_identity first.
+    s.storage.get_identity(&identity_id)?;
+    Ok(Json(ListAccessTokensResponse {
+        tokens: s
+            .storage
+            .list_tokens_for_identity(&identity_id)?
+            .into_iter()
+            .map(meta_to_dto)
+            .collect(),
+    }))
+}
+
+async fn revoke(
+    State(s): State<AppState>,
+    Path(token_id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    s.storage.revoke_token(&token_id)?;
+    Ok(StatusCode::NO_CONTENT)
+}

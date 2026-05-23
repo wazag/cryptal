@@ -1,0 +1,144 @@
+use super::{Storage, now_ms};
+use crate::Result;
+use crate::crypto::{hash_token, random_token, verify_token_hash};
+use crate::domain::{AccessTokenMeta, AccessTokenMint, Capability, Identity};
+use crate::error::CoreError;
+use rusqlite::params;
+use ulid::Ulid;
+
+impl Storage {
+    pub fn mint_token(
+        &self,
+        identity_id: &str,
+        scope: &[Capability],
+        expires_at: Option<i64>,
+    ) -> Result<AccessTokenMint> {
+        if scope.is_empty() {
+            return Err(CoreError::Invalid("token scope cannot be empty".into()));
+        }
+        // Verify identity exists up-front so we return NotFound rather than
+        // surfacing a FK violation later.
+        self.get_identity(identity_id)?;
+
+        let id = Ulid::new().to_string();
+        let plaintext = random_token();
+        let phc = hash_token(&plaintext)?;
+        let now = now_ms();
+        let scope_strings: Vec<String> = scope.iter().map(|c| c.as_string()).collect();
+        let scope_json = serde_json::to_string(&scope_strings)
+            .map_err(|e| CoreError::Invalid(format!("scope serialize: {e}")))?;
+
+        self.with_conn(|c| {
+            c.execute(
+                "INSERT INTO access_token
+                   (id, identity_id, token_hash, scope, expires_at, created_at, last_used_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+                params![id, identity_id, phc.as_bytes(), scope_json, expires_at, now],
+            )?;
+            Ok(())
+        })?;
+
+        Ok(AccessTokenMint {
+            token: plaintext,
+            meta: AccessTokenMeta {
+                id,
+                identity_id: identity_id.into(),
+                scope: scope_strings,
+                expires_at,
+                created_at: now,
+                last_used_at: None,
+            },
+        })
+    }
+
+    pub fn list_tokens_for_identity(&self, identity_id: &str) -> Result<Vec<AccessTokenMeta>> {
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, identity_id, scope, expires_at, created_at, last_used_at
+                   FROM access_token
+                  WHERE identity_id = ?1
+                  ORDER BY created_at ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![identity_id], |r| {
+                    let scope_json: String = r.get(2)?;
+                    let scope: Vec<String> = serde_json::from_str(&scope_json).map_err(|_| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            2,
+                            rusqlite::types::Type::Text,
+                            Box::new(std::io::Error::new(
+                                std::io::ErrorKind::InvalidData,
+                                "scope column is not valid JSON",
+                            )),
+                        )
+                    })?;
+                    Ok(AccessTokenMeta {
+                        id: r.get(0)?,
+                        identity_id: r.get(1)?,
+                        scope,
+                        expires_at: r.get(3)?,
+                        created_at: r.get(4)?,
+                        last_used_at: r.get(5)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn revoke_token(&self, token_id: &str) -> Result<()> {
+        self.with_conn(|c| {
+            let changed = c.execute("DELETE FROM access_token WHERE id = ?1", params![token_id])?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(format!("access_token:{token_id}")));
+            }
+            Ok(())
+        })
+    }
+
+    /// Resolve a plaintext token to its owning Identity. Returns NotFound for
+    /// any non-positive outcome (malformed prefix, hash miss, expired token,
+    /// revoked / deleted row). Updates `last_used_at` on the matched row on
+    /// success — best-effort, errors there are ignored. Not exposed via HTTP.
+    pub fn verify_token(&self, plaintext: &str) -> Result<Identity> {
+        if !plaintext.starts_with("cryp_") {
+            return Err(CoreError::NotFound("access_token:malformed".into()));
+        }
+        let now = now_ms();
+        let matched = self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, identity_id, token_hash, expires_at
+                   FROM access_token
+                  LIMIT 1000",
+            )?;
+            let rows: Vec<(String, String, Vec<u8>, Option<i64>)> = stmt
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })?;
+
+        for (token_id, identity_id, phc_bytes, expires_at) in matched {
+            let Ok(phc_str) = std::str::from_utf8(&phc_bytes) else {
+                continue;
+            };
+            if !verify_token_hash(plaintext, phc_str) {
+                continue;
+            }
+            if let Some(exp) = expires_at {
+                if exp < now {
+                    return Err(CoreError::NotFound("access_token:expired".into()));
+                }
+            }
+            // Best-effort update of last_used_at; ignore failure.
+            let _ = self.with_conn(|c| {
+                c.execute(
+                    "UPDATE access_token SET last_used_at = ?1 WHERE id = ?2",
+                    params![now, token_id],
+                )?;
+                Ok(())
+            });
+            return self.get_identity(&identity_id);
+        }
+        Err(CoreError::NotFound("access_token:not_found".into()))
+    }
+}

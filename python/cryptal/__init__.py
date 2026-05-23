@@ -1,13 +1,27 @@
 """cryptal — local secrets manager."""
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .auto_daemon import ensure_daemon
 from .cryptal_rust import Client as NativeClient
 
-__all__ = ["Client", "ensure_daemon"]
+__all__ = ["AccessTokenMint", "Client", "ensure_daemon"]
+
+
+@dataclass
+class AccessTokenMint:
+    """Mint result. `token` is plaintext, only visible at this moment.
+    `__repr__` redacts it so it cannot leak via tracebacks, REPL, or logs.
+    """
+
+    token: str = field(repr=False)
+    meta: dict[str, Any]
+
+    def __repr__(self) -> str:
+        return f"AccessTokenMint(token='<redacted>', meta={self.meta!r})"
 
 
 class ProjectsAPI:
@@ -270,6 +284,67 @@ class ImportsAPI:
         self.native.delete_folder_import(project, env, import_id)
 
 
+class IdentityKindsAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def create(self, slug: str, *, description: str | None = None) -> dict[str, Any]:
+        return self.native.create_identity_kind(slug, description)
+
+    def list(self) -> list[dict[str, Any]]:
+        return self.native.list_identity_kinds()
+
+    def delete(self, slug: str) -> None:
+        self.native.delete_identity_kind(slug)
+
+
+class IdentitiesAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def create(self, *, name: str, kind: str) -> dict[str, Any]:
+        return self.native.create_identity(name, kind)
+
+    def get(self, identity_id: str) -> dict[str, Any]:
+        return self.native.get_identity(identity_id)
+
+    def list(self) -> list[dict[str, Any]]:
+        return self.native.list_identities()
+
+    def update(
+        self,
+        identity_id: str,
+        *,
+        name: str | None = None,
+        kind: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.update_identity(identity_id, name, kind)
+
+    def delete(self, identity_id: str) -> None:
+        self.native.delete_identity(identity_id)
+
+
+class TokensAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def mint(
+        self,
+        *,
+        identity_id: str,
+        scope: list[str],
+        expires_at: int | None = None,
+    ) -> AccessTokenMint:
+        raw = self.native.mint_token(identity_id, scope, expires_at)
+        return AccessTokenMint(token=raw["token"], meta=raw["meta"])
+
+    def list(self, *, identity_id: str) -> list[dict[str, Any]]:
+        return self.native.list_tokens(identity_id)
+
+    def revoke(self, *, token_id: str) -> None:
+        self.native.revoke_token(token_id)
+
+
 class Client:
     def __init__(self, *, socket: str | Path | None = None, auto_spawn: bool = True) -> None:
         if socket is None:
@@ -288,3 +363,6 @@ class Client:
         self.secrets = SecretsAPI(self.native)
         self.tags = TagsAPI(self.native)
         self.imports = ImportsAPI(self.native)
+        self.identity_kinds = IdentityKindsAPI(self.native)
+        self.identities = IdentitiesAPI(self.native)
+        self.tokens = TokensAPI(self.native)
