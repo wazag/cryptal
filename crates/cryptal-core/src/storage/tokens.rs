@@ -6,6 +6,9 @@ use crate::error::CoreError;
 use rusqlite::params;
 use ulid::Ulid;
 
+/// Row type fetched when scanning tokens for verification.
+type TokenRow = (String, String, Vec<u8>, String, Option<i64>);
+
 impl Storage {
     pub fn mint_token(
         &self,
@@ -157,7 +160,7 @@ impl Storage {
                    FROM access_token
                   LIMIT 1000",
             )?;
-            let rows: Vec<(String, String, Vec<u8>, String, Option<i64>)> = stmt
+            let rows: Vec<TokenRow> = stmt
                 .query_map([], |r| {
                     Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
                 })?

@@ -3,6 +3,9 @@ use cryptal_core::{Action, Capability};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
+/// Inner map type for `RouteCapabilityTable`.
+type RouteMap = Arc<RwLock<HashMap<(Method, String), (Domain, Action)>>>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Domain {
     Projects,
@@ -110,7 +113,7 @@ pub fn token_scope_allows(
 /// HTTP-verb default.
 #[derive(Default, Debug, Clone)]
 pub struct RouteCapabilityTable {
-    inner: Arc<RwLock<HashMap<(Method, String), (Domain, Action)>>>,
+    inner: RouteMap,
 }
 
 impl RouteCapabilityTable {

@@ -122,12 +122,10 @@ impl Client {
                     } else {
                         builder = builder.trust_system_roots();
                     }
-                } else {
-                    if trust_count > 0 {
-                        return Err(PyValueError::new_err(
-                            "trust mode is not allowed for http:// URLs",
-                        ));
-                    }
+                } else if trust_count > 0 {
+                    return Err(PyValueError::new_err(
+                        "trust mode is not allowed for http:// URLs",
+                    ));
                 }
                 builder
                     .build()
