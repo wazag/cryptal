@@ -1,3 +1,4 @@
+mod audit;
 mod environments;
 mod folders;
 mod identities;
