@@ -346,17 +346,50 @@ class TokensAPI:
 
 
 class Client:
-    def __init__(self, *, socket: str | Path | None = None, auto_spawn: bool = True) -> None:
-        if socket is None:
-            path = ensure_daemon() if auto_spawn else None
-            if path is None:
-                raise RuntimeError("socket path not provided and auto_spawn disabled")
-            socket_path = str(path)
+    def __init__(
+        self,
+        *,
+        socket: str | Path | None = None,
+        auto_spawn: bool = True,
+        url: str | None = None,
+        token: str | None = None,
+        trust_cert_path: str | Path | None = None,
+        trust_fingerprint: str | None = None,
+        trust_system_roots: bool = False,
+    ) -> None:
+        import os
+
+        url = url or os.environ.get("CRYPTAL_URL")
+        token = token or os.environ.get("CRYPTAL_TOKEN")
+        trust_cert_path = trust_cert_path or os.environ.get("CRYPTAL_TRUST_CERT")
+        trust_fingerprint = trust_fingerprint or os.environ.get("CRYPTAL_TRUST_FINGERPRINT")
+        if not trust_system_roots and os.environ.get("CRYPTAL_TRUST_SYSTEM") == "1":
+            trust_system_roots = True
+
+        if url is not None:
+            if socket is not None:
+                raise ValueError("specify either socket or url, not both")
+            if token is None:
+                raise ValueError("token is required for TCP URL")
+            self.native = NativeClient(
+                url=url,
+                token=token,
+                trust_cert_path=str(trust_cert_path) if trust_cert_path else None,
+                trust_fingerprint=trust_fingerprint,
+                trust_system_roots=trust_system_roots,
+            )
         else:
-            socket_path = str(socket)
-            if auto_spawn:
-                ensure_daemon(Path(socket_path))
-        self.native = NativeClient(socket_path)
+            if socket is None:
+                path = ensure_daemon() if auto_spawn else None
+                if path is None:
+                    raise RuntimeError("socket path not provided and auto_spawn disabled")
+                socket_path = str(path)
+            else:
+                socket_path = str(socket)
+                if auto_spawn:
+                    ensure_daemon(Path(socket_path))
+            self.native = NativeClient(socket_path=socket_path)
+
         self.projects = ProjectsAPI(self.native)
         self.environments = EnvironmentsAPI(self.native)
         self.folders = FoldersAPI(self.native)

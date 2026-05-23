@@ -12,6 +12,13 @@ fn map_err(e: ClientError) -> PyErr {
             title,
             detail,
         } => match *status {
+            401 | 403 => pyo3::exceptions::PyPermissionError::new_err(format!(
+                "{title}{}",
+                detail
+                    .as_deref()
+                    .map(|d| format!(": {d}"))
+                    .unwrap_or_default()
+            )),
             404 => PyKeyError::new_err(format!(
                 "{title}{}",
                 detail
@@ -32,6 +39,19 @@ fn map_err(e: ClientError) -> PyErr {
     }
 }
 
+fn parse_fingerprint(s: &str) -> std::result::Result<[u8; 32], String> {
+    let trimmed = s.trim_start_matches("sha256:").replace(':', "");
+    if trimmed.len() != 64 {
+        return Err(format!("expected 64 hex chars, got {}", trimmed.len()));
+    }
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = u8::from_str_radix(&trimmed[i * 2..i * 2 + 2], 16)
+            .map_err(|e| format!("invalid hex at byte {i}: {e}"))?;
+    }
+    Ok(out)
+}
+
 #[pyclass]
 struct Client {
     inner: Arc<RustClient>,
@@ -41,14 +61,93 @@ struct Client {
 #[pymethods]
 impl Client {
     #[new]
-    fn new(socket_path: String) -> PyResult<Self> {
+    #[pyo3(signature = (
+        socket_path = None,
+        url = None,
+        token = None,
+        trust_cert_path = None,
+        trust_fingerprint = None,
+        trust_system_roots = false,
+    ))]
+    fn new(
+        socket_path: Option<String>,
+        url: Option<String>,
+        token: Option<String>,
+        trust_cert_path: Option<String>,
+        trust_fingerprint: Option<String>,
+        trust_system_roots: bool,
+    ) -> PyResult<Self> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .worker_threads(2)
             .build()
             .map_err(|e| PyRuntimeError::new_err(format!("tokio runtime: {e}")))?;
+
+        let inner = match (socket_path, url) {
+            (Some(s), None) => RustClient::unix(PathBuf::from(s)),
+            (None, Some(u)) => {
+                let token = token
+                    .ok_or_else(|| PyValueError::new_err("token is required for TCP URL"))?;
+                let mut trust_count = 0u8;
+                if trust_cert_path.is_some() {
+                    trust_count += 1;
+                }
+                if trust_fingerprint.is_some() {
+                    trust_count += 1;
+                }
+                if trust_system_roots {
+                    trust_count += 1;
+                }
+                let mut builder = RustClient::tcp(&u).token(&token);
+                if u.starts_with("https") {
+                    if trust_count == 0 {
+                        return Err(PyValueError::new_err(
+                            "a trust mode is required for https (trust_cert_path / trust_fingerprint / trust_system_roots)",
+                        ));
+                    }
+                    if trust_count > 1 {
+                        return Err(PyValueError::new_err(
+                            "specify exactly one of trust_cert_path, trust_fingerprint, trust_system_roots",
+                        ));
+                    }
+                    if let Some(p) = trust_cert_path {
+                        builder = builder
+                            .trust_cert_file(&p)
+                            .map_err(|e| {
+                                PyValueError::new_err(format!("trust_cert_file: {e}"))
+                            })?;
+                    } else if let Some(fp) = trust_fingerprint {
+                        let bytes = parse_fingerprint(&fp)
+                            .map_err(|e| PyValueError::new_err(format!("trust_fingerprint: {e}")))?;
+                        builder = builder.trust_fingerprint_sha256(bytes);
+                    } else {
+                        builder = builder.trust_system_roots();
+                    }
+                } else {
+                    if trust_count > 0 {
+                        return Err(PyValueError::new_err(
+                            "trust mode is not allowed for http:// URLs",
+                        ));
+                    }
+                }
+                builder
+                    .build()
+                    .map_err(|e| PyValueError::new_err(format!("TCP client build: {e}")))?
+            }
+            (Some(_), Some(_)) => {
+                return Err(PyValueError::new_err(
+                    "specify either socket_path or url, not both",
+                ));
+            }
+            (None, None) => {
+                return Err(PyValueError::new_err(
+                    "one of socket_path or url is required",
+                ));
+            }
+        };
+
         Ok(Self {
-            inner: Arc::new(RustClient::unix(PathBuf::from(socket_path))),
+            inner: Arc::new(inner),
             runtime: Arc::new(rt),
         })
     }
