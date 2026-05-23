@@ -20,6 +20,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
+use rustls_native_certs;
 use tokio::net::{TcpStream, UnixStream};
 use tokio_rustls::TlsConnector;
 use url::Url;
@@ -60,7 +61,7 @@ pub enum Client {
     Tcp {
         url: Url,
         token: String,
-        rustls_config: Arc<rustls::ClientConfig>,
+        rustls_config: Option<Arc<rustls::ClientConfig>>,
     },
 }
 
@@ -88,22 +89,21 @@ impl Client {
                 let port = url.port_or_known_default().unwrap_or(443);
                 let addr = format!("{host}:{port}");
                 let tcp = TcpStream::connect(&addr).await?;
-                let connector = TlsConnector::from(rustls_config.clone());
-                let server_name = ServerName::try_from(host.to_string())
-                    .map_err(|e| ClientError::Tls(format!("invalid SNI: {e}")))?;
-                let tls = connector
-                    .connect(server_name, tcp)
-                    .await
-                    .map_err(|e| ClientError::Tls(e.to_string()))?;
-                Self::send_over_io(
-                    TokioIo::new(tls),
-                    method,
-                    host,
-                    path,
-                    body,
-                    Some(token.as_str()),
-                )
-                .await
+                match rustls_config {
+                    Some(cfg) => {
+                        let connector = TlsConnector::from(cfg.clone());
+                        let server_name = ServerName::try_from(host.to_string())
+                            .map_err(|e| ClientError::Tls(format!("invalid SNI: {e}")))?;
+                        let tls = connector
+                            .connect(server_name, tcp)
+                            .await
+                            .map_err(|e| ClientError::Tls(e.to_string()))?;
+                        Self::send_over_io(TokioIo::new(tls), method, host, path, body, Some(token.as_str())).await
+                    }
+                    None => {
+                        Self::send_over_io(TokioIo::new(tcp), method, host, path, body, Some(token.as_str())).await
+                    }
+                }
             }
         }
     }
@@ -268,7 +268,8 @@ impl TcpClientBuilder {
     pub fn build(self) -> Result<Client> {
         let url = Url::parse(&self.url)
             .map_err(|e| ClientError::Config(format!("invalid URL: {e}")))?;
-        if url.scheme() != "https" && url.scheme() != "http" {
+        let scheme = url.scheme();
+        if scheme != "https" && scheme != "http" {
             return Err(ClientError::Config(format!(
                 "URL scheme must be http or https: {}",
                 self.url
@@ -277,14 +278,21 @@ impl TcpClientBuilder {
         let token = self
             .token
             .ok_or_else(|| ClientError::Config("token required for TCP client".into()))?;
-        let trust = self
-            .trust
-            .ok_or_else(|| ClientError::Config("a trust mode is required".into()))?;
-        let rustls_config = build_client_config(trust)?;
+        let rustls_config = match (scheme, self.trust) {
+            ("https", Some(trust)) => Some(Arc::new(build_client_config(trust)?)),
+            ("https", None) => {
+                return Err(ClientError::Config("a trust mode is required for https".into()));
+            }
+            ("http", None) => None,
+            ("http", Some(_)) => {
+                return Err(ClientError::Config("trust mode set on http:// URL".into()));
+            }
+            _ => unreachable!("scheme validated above"),
+        };
         Ok(Client::Tcp {
             url,
             token,
-            rustls_config: Arc::new(rustls_config),
+            rustls_config,
         })
     }
 }
