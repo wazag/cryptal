@@ -12,10 +12,17 @@ use cryptal_proto::{
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
 use hyper_util::rt::TokioIo;
+use rustls::pki_types::{CertificateDer, ServerName};
 use serde::{Serialize, de::DeserializeOwned};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use thiserror::Error;
-use tokio::net::UnixStream;
+use tokio::net::{TcpStream, UnixStream};
+use tokio_rustls::TlsConnector;
+use url::Url;
 
 #[derive(Debug, Error)]
 pub enum ClientError {
@@ -25,6 +32,10 @@ pub enum ClientError {
     Http(#[from] hyper::Error),
     #[error("serde: {0}")]
     Serde(#[from] serde_json::Error),
+    #[error("tls: {0}")]
+    Tls(String),
+    #[error("config: {0}")]
+    Config(String),
     #[error("api error {status}: {title}{}", .detail.as_ref().map(|d| format!(" — {d}")).unwrap_or_default())]
     Api {
         status: u16,
@@ -35,16 +46,144 @@ pub enum ClientError {
 
 pub type Result<T> = std::result::Result<T, ClientError>;
 
+pub enum TlsTrust {
+    PinnedCert(Vec<CertificateDer<'static>>),
+    PinnedFingerprint([u8; 32]),
+    SystemRoots,
+}
+
 #[derive(Clone)]
-pub struct Client {
-    socket_path: PathBuf,
+pub enum Client {
+    Uds {
+        socket_path: PathBuf,
+    },
+    Tcp {
+        url: Url,
+        token: String,
+        rustls_config: Arc<rustls::ClientConfig>,
+    },
 }
 
 impl Client {
     pub fn unix(socket_path: impl AsRef<Path>) -> Self {
-        Self {
+        Self::Uds {
             socket_path: socket_path.as_ref().to_path_buf(),
         }
+    }
+
+    pub fn tcp(url: &str) -> TcpClientBuilder {
+        TcpClientBuilder::new(url)
+    }
+
+    async fn raw(&self, method: Method, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>> {
+        match self {
+            Client::Uds { socket_path } => {
+                let stream = UnixStream::connect(socket_path).await?;
+                Self::send_over_io(TokioIo::new(stream), method, "cryptal.local", path, body, None).await
+            }
+            Client::Tcp { url, token, rustls_config } => {
+                let host = url
+                    .host_str()
+                    .ok_or_else(|| ClientError::Config("TCP url missing host".into()))?;
+                let port = url.port_or_known_default().unwrap_or(443);
+                let addr = format!("{host}:{port}");
+                let tcp = TcpStream::connect(&addr).await?;
+                let connector = TlsConnector::from(rustls_config.clone());
+                let server_name = ServerName::try_from(host.to_string())
+                    .map_err(|e| ClientError::Tls(format!("invalid SNI: {e}")))?;
+                let tls = connector
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|e| ClientError::Tls(e.to_string()))?;
+                Self::send_over_io(
+                    TokioIo::new(tls),
+                    method,
+                    host,
+                    path,
+                    body,
+                    Some(token.as_str()),
+                )
+                .await
+            }
+        }
+    }
+
+    async fn send_over_io<S>(
+        io: S,
+        method: Method,
+        host: &str,
+        path: &str,
+        body: Option<Vec<u8>>,
+        token: Option<&str>,
+    ) -> Result<Vec<u8>>
+    where
+        S: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+    {
+        let (mut sender, conn) =
+            hyper::client::conn::http1::handshake::<_, Full<Bytes>>(io).await?;
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        let body_bytes = body.unwrap_or_default();
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("host", host)
+            .header("content-type", "application/json");
+        if let Some(t) = token {
+            builder = builder.header("authorization", format!("Bearer {t}"));
+        }
+        let req = builder
+            .body(Full::new(Bytes::from(body_bytes)))
+            .expect("valid request");
+
+        let res = sender.send_request(req).await?;
+        let status = res.status();
+        let full = res.into_body().collect().await?.to_bytes();
+        if status.is_success() {
+            return Ok(full.to_vec());
+        }
+        let problem: ProblemDetails = serde_json::from_slice(&full).unwrap_or(ProblemDetails {
+            type_: "/errors/unknown".into(),
+            title: status.canonical_reason().unwrap_or("Unknown").into(),
+            status: status.as_u16(),
+            detail: None,
+            instance: None,
+        });
+        Err(ClientError::Api {
+            status: problem.status,
+            title: problem.title,
+            detail: problem.detail,
+        })
+    }
+
+    async fn send_json<B: Serialize, R: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: &B,
+    ) -> Result<R> {
+        let bytes = serde_json::to_vec(body)?;
+        let raw = self.raw(method, path, Some(bytes)).await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    async fn send_empty<R: DeserializeOwned>(&self, method: Method, path: &str) -> Result<R> {
+        let raw = self.raw(method, path, None).await?;
+        Ok(serde_json::from_slice(&raw)?)
+    }
+
+    async fn send_empty_allow_empty<R: DeserializeOwned + Default>(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<R> {
+        let raw = self.raw(method, path, None).await?;
+        if raw.is_empty() {
+            return Ok(R::default());
+        }
+        Ok(serde_json::from_slice(&raw)?)
     }
 
     pub async fn create_project(&self, slug: &str, name: &str) -> Result<ProjectDto> {
@@ -60,8 +199,7 @@ impl Client {
     }
 
     pub async fn get_project(&self, slug: &str) -> Result<ProjectDto> {
-        self.send_empty(Method::GET, &format!("/v1/projects/{slug}"))
-            .await
+        self.send_empty(Method::GET, &format!("/v1/projects/{slug}")).await
     }
 
     pub async fn list_projects(&self) -> Result<ListProjectsResponse> {
@@ -85,79 +223,154 @@ impl Client {
             .await?;
         Ok(())
     }
+}
 
-    async fn send_json<B: Serialize, R: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        body: &B,
-    ) -> Result<R> {
-        let bytes = serde_json::to_vec(body)?;
-        self.send_raw(method, path, Some(bytes)).await
-    }
+pub struct TcpClientBuilder {
+    url: String,
+    token: Option<String>,
+    trust: Option<TlsTrust>,
+}
 
-    async fn send_empty<R: DeserializeOwned>(&self, method: Method, path: &str) -> Result<R> {
-        self.send_raw(method, path, None).await
-    }
-
-    async fn send_empty_allow_empty<R: DeserializeOwned + Default>(
-        &self,
-        method: Method,
-        path: &str,
-    ) -> Result<R> {
-        let res = self.raw(method, path, None).await?;
-        if res.is_empty() {
-            return Ok(R::default());
+impl TcpClientBuilder {
+    pub fn new(url: &str) -> Self {
+        Self {
+            url: url.to_string(),
+            token: None,
+            trust: None,
         }
-        Ok(serde_json::from_slice(&res)?)
     }
 
-    async fn send_raw<R: DeserializeOwned>(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<Vec<u8>>,
-    ) -> Result<R> {
-        let bytes = self.raw(method, path, body).await?;
-        Ok(serde_json::from_slice(&bytes)?)
+    pub fn token(mut self, plaintext: &str) -> Self {
+        self.token = Some(plaintext.to_string());
+        self
     }
 
-    async fn raw(&self, method: Method, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>> {
-        let stream = UnixStream::connect(&self.socket_path).await?;
-        let io = TokioIo::new(stream);
-        let (mut sender, conn) =
-            hyper::client::conn::http1::handshake::<_, Full<Bytes>>(io).await?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
+    pub fn trust_cert_file(mut self, path: impl AsRef<Path>) -> Result<Self> {
+        let pem = fs::read_to_string(path.as_ref())?;
+        let certs: Vec<CertificateDer<'static>> =
+            rustls_pemfile::certs(&mut BufReader::new(pem.as_bytes()))
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|e| ClientError::Tls(format!("parse cert PEM: {e}")))?;
+        self.trust = Some(TlsTrust::PinnedCert(certs));
+        Ok(self)
+    }
 
-        let body_bytes = body.unwrap_or_default();
-        let req = Request::builder()
-            .method(method)
-            .uri(path)
-            .header("host", "cryptal.local")
-            .header("content-type", "application/json")
-            .body(Full::new(Bytes::from(body_bytes)))
-            .expect("valid request");
+    pub fn trust_fingerprint_sha256(mut self, fp: [u8; 32]) -> Self {
+        self.trust = Some(TlsTrust::PinnedFingerprint(fp));
+        self
+    }
 
-        let res = sender.send_request(req).await?;
-        let status = res.status();
-        let full = res.into_body().collect().await?.to_bytes();
-        if status.is_success() {
-            return Ok(full.to_vec());
+    pub fn trust_system_roots(mut self) -> Self {
+        self.trust = Some(TlsTrust::SystemRoots);
+        self
+    }
+
+    pub fn build(self) -> Result<Client> {
+        let url = Url::parse(&self.url)
+            .map_err(|e| ClientError::Config(format!("invalid URL: {e}")))?;
+        if url.scheme() != "https" && url.scheme() != "http" {
+            return Err(ClientError::Config(format!(
+                "URL scheme must be http or https: {}",
+                self.url
+            )));
         }
-        let problem: ProblemDetails = serde_json::from_slice(&full).unwrap_or(ProblemDetails {
-            type_: "/errors/unknown".into(),
-            title: status.canonical_reason().unwrap_or("Unknown").into(),
-            status: status.as_u16(),
-            detail: None,
-            instance: None,
-        });
-        Err(ClientError::Api {
-            status: problem.status,
-            title: problem.title,
-            detail: problem.detail,
+        let token = self
+            .token
+            .ok_or_else(|| ClientError::Config("token required for TCP client".into()))?;
+        let trust = self
+            .trust
+            .ok_or_else(|| ClientError::Config("a trust mode is required".into()))?;
+        let rustls_config = build_client_config(trust)?;
+        Ok(Client::Tcp {
+            url,
+            token,
+            rustls_config: Arc::new(rustls_config),
         })
+    }
+}
+
+fn build_client_config(trust: TlsTrust) -> Result<rustls::ClientConfig> {
+    // Idempotent provider install — first call wins.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
+    match trust {
+        TlsTrust::SystemRoots => {
+            let mut roots = rustls::RootCertStore::empty();
+            let native = rustls_native_certs::load_native_certs()
+                .map_err(|e| ClientError::Tls(format!("load OS certs: {e}")))?;
+            for c in native {
+                let _ = roots.add(c);
+            }
+            Ok(rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth())
+        }
+        TlsTrust::PinnedCert(certs) => {
+            let mut roots = rustls::RootCertStore::empty();
+            for c in certs {
+                roots
+                    .add(c)
+                    .map_err(|e| ClientError::Tls(format!("add pinned cert: {e}")))?;
+            }
+            Ok(rustls::ClientConfig::builder()
+                .with_root_certificates(roots)
+                .with_no_client_auth())
+        }
+        TlsTrust::PinnedFingerprint(fp) => {
+            Ok(rustls::ClientConfig::builder()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(FingerprintVerifier(fp)))
+                .with_no_client_auth())
+        }
+    }
+}
+
+#[derive(Debug)]
+struct FingerprintVerifier([u8; 32]);
+
+impl rustls::client::danger::ServerCertVerifier for FingerprintVerifier {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        _intermediates: &[CertificateDer<'_>],
+        _server_name: &ServerName<'_>,
+        _ocsp_response: &[u8],
+        _now: rustls::pki_types::UnixTime,
+    ) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let mut hasher = Sha256::new();
+        hasher.update(end_entity.as_ref());
+        let got: [u8; 32] = hasher.finalize().into();
+        if got == self.0 {
+            Ok(rustls::client::danger::ServerCertVerified::assertion())
+        } else {
+            Err(rustls::Error::General(
+                "server cert fingerprint mismatch".into(),
+            ))
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Ok(rustls::client::danger::HandshakeSignatureValid::assertion())
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        rustls::crypto::aws_lc_rs::default_provider()
+            .signature_verification_algorithms
+            .supported_schemes()
     }
 }
 
