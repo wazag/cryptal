@@ -1,3 +1,4 @@
+mod capability;
 mod environments;
 mod error;
 mod folders;
