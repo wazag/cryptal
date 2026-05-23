@@ -16,9 +16,17 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
 bytes = "1"
 urlencoding = "2"
+rustls = "0.23"
+tokio-rustls = "0.26"
+rustls-pemfile = "2"
+rustls-native-certs = "0.7"
+sha2 = "0.10"
+url = "2"
 
 [dev-dependencies]
 cryptal-core = { path = "../cryptal-core" }
 tempfile = "3"
 tokio = { version = "1", features = ["full"] }
 assert_cmd = "2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }

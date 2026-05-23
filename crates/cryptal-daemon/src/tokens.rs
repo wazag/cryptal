@@ -1,19 +1,34 @@
+use crate::capability::{Domain, RouteCapabilityTable, RouterCapExt};
 use crate::{error::ApiError, state::AppState};
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{Method, StatusCode},
     routing::{delete, post},
 };
-use cryptal_core::Capability;
+use cryptal_core::{Action, Capability};
 use cryptal_proto::{
     AccessTokenMetaDto, AccessTokenMintResponse, ListAccessTokensResponse, MintTokenRequest,
 };
 
-pub fn router() -> Router<AppState> {
+pub fn router(cap: &RouteCapabilityTable) -> Router<AppState> {
     Router::new()
         .route("/v1/identities/{id}/tokens", post(mint).get(list))
+        .require_cap(
+            cap,
+            Method::POST,
+            "/v1/identities/{id}/tokens",
+            Domain::Tokens,
+            Action::Admin,
+        )
         .route("/v1/tokens/{id}", delete(revoke))
+        .require_cap(
+            cap,
+            Method::DELETE,
+            "/v1/tokens/{id}",
+            Domain::Tokens,
+            Action::Admin,
+        )
 }
 
 fn meta_to_dto(m: cryptal_core::AccessTokenMeta) -> AccessTokenMetaDto {
@@ -48,8 +63,7 @@ async fn list(
     State(s): State<AppState>,
     Path(identity_id): Path<String>,
 ) -> Result<Json<ListAccessTokensResponse>, ApiError> {
-    // Surface unknown-identity as 404. Storage::list returns empty for unknown,
-    // so probe via get_identity first.
+    // 404 if identity unknown
     s.storage.get_identity(&identity_id)?;
     Ok(Json(ListAccessTokensResponse {
         tokens: s

@@ -137,3 +137,15 @@ fn mint_for_unknown_identity_returns_not_found() {
         .unwrap_err();
     assert!(matches!(err, CoreError::NotFound(_)), "got: {err:?}");
 }
+
+#[test]
+fn verify_token_with_scopes_returns_both() {
+    let (_d, s) = new_store();
+    let i = s.create_identity("ci", "service-account").unwrap();
+    let mint = s
+        .mint_token(&i.id, &caps(&["secrets:*:read"]), None)
+        .unwrap();
+    let (ident, scopes) = s.verify_token_with_scopes(&mint.token).unwrap();
+    assert_eq!(ident.id, i.id);
+    assert_eq!(scopes, vec!["secrets:*:read".to_string()]);
+}

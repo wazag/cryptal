@@ -1,20 +1,43 @@
+use crate::capability::{Domain, RouteCapabilityTable, RouterCapExt};
 use crate::{error::ApiError, state::AppState};
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{Method, StatusCode},
     routing::{get, post},
 };
+use cryptal_core::Action;
 use cryptal_proto::{
     CreateIdentityRequest, IdentityDto, ListIdentitiesResponse, UpdateIdentityRequest,
 };
 
-pub fn router() -> Router<AppState> {
+pub fn router(cap: &RouteCapabilityTable) -> Router<AppState> {
     Router::new()
         .route("/v1/identities", post(create).get(list))
+        .require_cap(
+            cap,
+            Method::POST,
+            "/v1/identities",
+            Domain::Identities,
+            Action::Admin,
+        )
         .route(
             "/v1/identities/{id}",
             get(get_one).patch(update).delete(destroy),
+        )
+        .require_cap(
+            cap,
+            Method::PATCH,
+            "/v1/identities/{id}",
+            Domain::Identities,
+            Action::Admin,
+        )
+        .require_cap(
+            cap,
+            Method::DELETE,
+            "/v1/identities/{id}",
+            Domain::Identities,
+            Action::Admin,
         )
 }
 

@@ -1,16 +1,32 @@
+use crate::capability::{Domain, RouteCapabilityTable, RouterCapExt};
 use crate::{error::ApiError, state::AppState};
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::StatusCode,
+    http::{Method, StatusCode},
     routing::{delete, post},
 };
+use cryptal_core::Action;
 use cryptal_proto::{CreateIdentityKindRequest, IdentityKindDto, ListIdentityKindsResponse};
 
-pub fn router() -> Router<AppState> {
+pub fn router(cap: &RouteCapabilityTable) -> Router<AppState> {
     Router::new()
         .route("/v1/identity-kinds", post(create).get(list))
+        .require_cap(
+            cap,
+            Method::POST,
+            "/v1/identity-kinds",
+            Domain::IdentityKinds,
+            Action::Admin,
+        )
         .route("/v1/identity-kinds/{slug}", delete(destroy))
+        .require_cap(
+            cap,
+            Method::DELETE,
+            "/v1/identity-kinds/{slug}",
+            Domain::IdentityKinds,
+            Action::Admin,
+        )
 }
 
 fn to_dto(k: cryptal_core::IdentityKind) -> IdentityKindDto {

@@ -222,6 +222,46 @@ impl Capability {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Action {
+    Read,
+    Write,
+    Delete,
+    Admin,
+}
+
+impl Action {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Action::Read => "read",
+            Action::Write => "write",
+            Action::Delete => "delete",
+            Action::Admin => "admin",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthOutcome {
+    Missing,
+    Malformed,
+    Invalid,
+    Forbidden,
+    Success,
+}
+
+impl AuthOutcome {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            AuthOutcome::Missing => "missing",
+            AuthOutcome::Malformed => "malformed",
+            AuthOutcome::Invalid => "invalid",
+            AuthOutcome::Forbidden => "forbidden",
+            AuthOutcome::Success => "success",
+        }
+    }
+}
+
 #[cfg(test)]
 mod identity_types_tests {
     use super::*;
@@ -315,5 +355,27 @@ mod redaction_tests {
             "Debug missing redaction marker: {dbg}"
         );
         assert!(dbg.contains("11"), "Debug missing byte count: {dbg}");
+    }
+}
+
+#[cfg(test)]
+mod action_tests {
+    use super::*;
+
+    #[test]
+    fn action_as_str_is_lowercase() {
+        assert_eq!(Action::Read.as_str(), "read");
+        assert_eq!(Action::Write.as_str(), "write");
+        assert_eq!(Action::Delete.as_str(), "delete");
+        assert_eq!(Action::Admin.as_str(), "admin");
+    }
+
+    #[test]
+    fn auth_outcome_as_str_is_lowercase() {
+        assert_eq!(AuthOutcome::Missing.as_str(), "missing");
+        assert_eq!(AuthOutcome::Malformed.as_str(), "malformed");
+        assert_eq!(AuthOutcome::Invalid.as_str(), "invalid");
+        assert_eq!(AuthOutcome::Forbidden.as_str(), "forbidden");
+        assert_eq!(AuthOutcome::Success.as_str(), "success");
     }
 }
