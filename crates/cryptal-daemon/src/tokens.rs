@@ -63,6 +63,7 @@ async fn list(
     State(s): State<AppState>,
     Path(identity_id): Path<String>,
 ) -> Result<Json<ListAccessTokensResponse>, ApiError> {
+    // 404 if identity unknown
     s.storage.get_identity(&identity_id)?;
     Ok(Json(ListAccessTokensResponse {
         tokens: s

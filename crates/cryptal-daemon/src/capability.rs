@@ -1,7 +1,7 @@
 use axum::{Router, http::Method};
 use cryptal_core::{Action, Capability};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Domain {
@@ -110,7 +110,7 @@ pub fn token_scope_allows(
 /// HTTP-verb default.
 #[derive(Default, Debug, Clone)]
 pub struct RouteCapabilityTable {
-    inner: Arc<Mutex<HashMap<(Method, String), (Domain, Action)>>>,
+    inner: Arc<RwLock<HashMap<(Method, String), (Domain, Action)>>>,
 }
 
 impl RouteCapabilityTable {
@@ -119,12 +119,12 @@ impl RouteCapabilityTable {
     }
 
     pub fn record(&self, method: Method, path: impl Into<String>, dom: Domain, act: Action) {
-        let mut g = self.inner.lock().expect("cap table mutex poisoned");
+        let mut g = self.inner.write().expect("cap table lock poisoned");
         g.insert((method, path.into()), (dom, act));
     }
 
     pub fn lookup(&self, method: &Method, path: &str) -> Option<(Domain, Action)> {
-        let g = self.inner.lock().expect("cap table mutex poisoned");
+        let g = self.inner.read().expect("cap table lock poisoned");
         g.get(&(method.clone(), path.to_string())).copied()
     }
 }
