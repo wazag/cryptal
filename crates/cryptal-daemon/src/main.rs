@@ -91,6 +91,9 @@ async fn main() -> anyhow::Result<()> {
         .expect("could not resolve config dir");
     let socket_path = args.socket.unwrap_or_else(listener::default_socket_path);
 
+    // Single-instance lock: prevents two daemons from racing the socket
+    // bind or writing the DB concurrently. Held for the lifetime of the
+    // process; OS releases it on exit (clean or crash).
     let lock_path = socket_path.with_extension("lock");
     let _lock = lock::acquire(&lock_path).map_err(|e| {
         anyhow::anyhow!("cannot start cryptal-daemon: {e}. Another instance may be running.")
@@ -132,7 +135,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     // ---- TCP (optional) ----
-    let tcp_handle = if let Some(tcp_addr_str) = args.listen_tcp.clone() {
+    let tcp_handle = if let Some(tcp_addr_str) = args.listen_tcp {
         let addr = listener::parse_tcp_addr(&tcp_addr_str)?;
         if args.no_tls && !listener::is_loopback(&addr) {
             anyhow::bail!("--no-tls refused for non-loopback bind {tcp_addr_str}");
@@ -157,10 +160,11 @@ async fn main() -> anyhow::Result<()> {
                     listener,
                     tcp_app.into_make_service_with_connect_info::<SocketAddr>(),
                 )
+                .with_graceful_shutdown(shutdown_signal())
                 .await;
             }))
         } else {
-            let tls_material = match (args.tls_cert.clone(), args.tls_key.clone()) {
+            let tls_material = match (args.tls_cert, args.tls_key) {
                 (Some(c), Some(k)) => tls::load_user_supplied(&c, &k)?,
                 (None, None) => {
                     let san = if listener::is_loopback(&addr) {
