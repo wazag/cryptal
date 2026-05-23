@@ -41,10 +41,10 @@ impl TlsMaterial {
 
 /// Load user-supplied PEM cert+key from explicit paths.
 pub fn load_user_supplied(cert_path: &Path, key_path: &Path) -> Result<TlsMaterial> {
-    let cert_pem = fs::read_to_string(cert_path)
-        .with_context(|| format!("read {}", cert_path.display()))?;
-    let key_pem = fs::read_to_string(key_path)
-        .with_context(|| format!("read {}", key_path.display()))?;
+    let cert_pem =
+        fs::read_to_string(cert_path).with_context(|| format!("read {}", cert_path.display()))?;
+    let key_pem =
+        fs::read_to_string(key_path).with_context(|| format!("read {}", key_path.display()))?;
     let fp = compute_fingerprint(&cert_pem)?;
     Ok(TlsMaterial {
         cert_pem,

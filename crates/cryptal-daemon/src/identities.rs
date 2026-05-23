@@ -54,12 +54,12 @@ async fn create(
     State(s): State<AppState>,
     Json(req): Json<CreateIdentityRequest>,
 ) -> Result<Json<IdentityDto>, ApiError> {
-    Ok(Json(to_dto(s.storage.create_identity(&req.name, &req.kind)?)))
+    Ok(Json(to_dto(
+        s.storage.create_identity(&req.name, &req.kind)?,
+    )))
 }
 
-async fn list(
-    State(s): State<AppState>,
-) -> Result<Json<ListIdentitiesResponse>, ApiError> {
+async fn list(State(s): State<AppState>) -> Result<Json<ListIdentitiesResponse>, ApiError> {
     Ok(Json(ListIdentitiesResponse {
         identities: s
             .storage

@@ -184,10 +184,9 @@ impl Storage {
                 )?;
                 Ok(())
             });
-            let scopes: Vec<String> =
-                serde_json::from_str(&scope_json).map_err(|_| {
-                    CoreError::Invalid(format!("corrupt scope JSON for token {token_id}"))
-                })?;
+            let scopes: Vec<String> = serde_json::from_str(&scope_json).map_err(|_| {
+                CoreError::Invalid(format!("corrupt scope JSON for token {token_id}"))
+            })?;
             let identity = self.get_identity(&identity_id)?;
             return Ok((identity, scopes));
         }

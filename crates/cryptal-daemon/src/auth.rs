@@ -33,11 +33,25 @@ pub async fn layer(
 
     let plaintext = match header_val {
         None => {
-            record(&state, None, AuthOutcome::Missing, &path, remote.as_deref(), &method);
+            record(
+                &state,
+                None,
+                AuthOutcome::Missing,
+                &path,
+                remote.as_deref(),
+                &method,
+            );
             return Err(ApiError::Unauthorized);
         }
         Some(s) if !s.starts_with(BEARER_PREFIX) => {
-            record(&state, None, AuthOutcome::Malformed, &path, remote.as_deref(), &method);
+            record(
+                &state,
+                None,
+                AuthOutcome::Malformed,
+                &path,
+                remote.as_deref(),
+                &method,
+            );
             return Err(ApiError::Unauthorized);
         }
         Some(s) => s[BEARER_PREFIX.len()..].to_string(),
@@ -46,7 +60,14 @@ pub async fn layer(
     let (identity, scope_strings) = match state.storage.verify_token_with_scopes(&plaintext) {
         Ok(pair) => pair,
         Err(_) => {
-            record(&state, None, AuthOutcome::Invalid, &path, remote.as_deref(), &method);
+            record(
+                &state,
+                None,
+                AuthOutcome::Invalid,
+                &path,
+                remote.as_deref(),
+                &method,
+            );
             return Err(ApiError::Unauthorized);
         }
     };
@@ -91,11 +112,7 @@ fn record(
     remote: Option<&str>,
     method: &Method,
 ) {
-    let _ = state.storage.record_auth_event(
-        actor_id,
-        outcome,
-        path,
-        remote,
-        Some(method.as_str()),
-    );
+    let _ = state
+        .storage
+        .record_auth_event(actor_id, outcome, path, remote, Some(method.as_str()));
 }

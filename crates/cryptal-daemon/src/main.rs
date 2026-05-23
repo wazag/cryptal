@@ -105,8 +105,8 @@ async fn main() -> anyhow::Result<()> {
     // Build sub-routers. `public` has no auth middleware; `protected` has it
     // applied only on the TCP path. Each route module that needs explicit
     // capability annotations takes &state.cap_table.
-    let public_router: Router<state::AppState> = Router::new()
-        .route("/v1/health", get(health::get_health));
+    let public_router: Router<state::AppState> =
+        Router::new().route("/v1/health", get(health::get_health));
 
     let protected_router: Router<state::AppState> = Router::new()
         .merge(projects::router())
@@ -141,11 +141,9 @@ async fn main() -> anyhow::Result<()> {
             anyhow::bail!("--no-tls refused for non-loopback bind {tcp_addr_str}");
         }
 
-        let protected_with_auth: Router<state::AppState> = protected_router
-            .route_layer(axum::middleware::from_fn_with_state(
-                state.clone(),
-                auth::layer,
-            ));
+        let protected_with_auth: Router<state::AppState> = protected_router.route_layer(
+            axum::middleware::from_fn_with_state(state.clone(), auth::layer),
+        );
 
         let tcp_app: Router = public_router
             .merge(protected_with_auth)
@@ -189,9 +187,8 @@ async fn main() -> anyhow::Result<()> {
                 );
             }
             let rustls_cfg = tls_material.rustls_config()?;
-            let server_config = axum_server::tls_rustls::RustlsConfig::from_config(
-                std::sync::Arc::new(rustls_cfg),
-            );
+            let server_config =
+                axum_server::tls_rustls::RustlsConfig::from_config(std::sync::Arc::new(rustls_cfg));
             Some(tokio::spawn(async move {
                 let _ = axum_server::bind_rustls(addr, server_config)
                     .serve(tcp_app.into_make_service_with_connect_info::<SocketAddr>())

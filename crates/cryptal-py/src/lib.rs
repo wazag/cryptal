@@ -86,8 +86,8 @@ impl Client {
         let inner = match (socket_path, url) {
             (Some(s), None) => RustClient::unix(PathBuf::from(s)),
             (None, Some(u)) => {
-                let token = token
-                    .ok_or_else(|| PyValueError::new_err("token is required for TCP URL"))?;
+                let token =
+                    token.ok_or_else(|| PyValueError::new_err("token is required for TCP URL"))?;
                 let mut trust_count = 0u8;
                 if trust_cert_path.is_some() {
                     trust_count += 1;
@@ -113,12 +113,11 @@ impl Client {
                     if let Some(p) = trust_cert_path {
                         builder = builder
                             .trust_cert_file(&p)
-                            .map_err(|e| {
-                                PyValueError::new_err(format!("trust_cert_file: {e}"))
-                            })?;
+                            .map_err(|e| PyValueError::new_err(format!("trust_cert_file: {e}")))?;
                     } else if let Some(fp) = trust_fingerprint {
-                        let bytes = parse_fingerprint(&fp)
-                            .map_err(|e| PyValueError::new_err(format!("trust_fingerprint: {e}")))?;
+                        let bytes = parse_fingerprint(&fp).map_err(|e| {
+                            PyValueError::new_err(format!("trust_fingerprint: {e}"))
+                        })?;
                         builder = builder.trust_fingerprint_sha256(bytes);
                     } else {
                         builder = builder.trust_system_roots();

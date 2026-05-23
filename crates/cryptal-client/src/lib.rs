@@ -13,6 +13,7 @@ use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::{CertificateDer, ServerName};
+use rustls_native_certs;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -20,7 +21,6 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
-use rustls_native_certs;
 use tokio::net::{TcpStream, UnixStream};
 use tokio_rustls::TlsConnector;
 use url::Url;
@@ -80,9 +80,21 @@ impl Client {
         match self {
             Client::Uds { socket_path } => {
                 let stream = UnixStream::connect(socket_path).await?;
-                Self::send_over_io(TokioIo::new(stream), method, "cryptal.local", path, body, None).await
+                Self::send_over_io(
+                    TokioIo::new(stream),
+                    method,
+                    "cryptal.local",
+                    path,
+                    body,
+                    None,
+                )
+                .await
             }
-            Client::Tcp { url, token, rustls_config } => {
+            Client::Tcp {
+                url,
+                token,
+                rustls_config,
+            } => {
                 let host = url
                     .host_str()
                     .ok_or_else(|| ClientError::Config("TCP url missing host".into()))?;
@@ -98,10 +110,26 @@ impl Client {
                             .connect(server_name, tcp)
                             .await
                             .map_err(|e| ClientError::Tls(e.to_string()))?;
-                        Self::send_over_io(TokioIo::new(tls), method, host, path, body, Some(token.as_str())).await
+                        Self::send_over_io(
+                            TokioIo::new(tls),
+                            method,
+                            host,
+                            path,
+                            body,
+                            Some(token.as_str()),
+                        )
+                        .await
                     }
                     None => {
-                        Self::send_over_io(TokioIo::new(tcp), method, host, path, body, Some(token.as_str())).await
+                        Self::send_over_io(
+                            TokioIo::new(tcp),
+                            method,
+                            host,
+                            path,
+                            body,
+                            Some(token.as_str()),
+                        )
+                        .await
                     }
                 }
             }
@@ -199,7 +227,8 @@ impl Client {
     }
 
     pub async fn get_project(&self, slug: &str) -> Result<ProjectDto> {
-        self.send_empty(Method::GET, &format!("/v1/projects/{slug}")).await
+        self.send_empty(Method::GET, &format!("/v1/projects/{slug}"))
+            .await
     }
 
     pub async fn list_projects(&self) -> Result<ListProjectsResponse> {
@@ -266,8 +295,8 @@ impl TcpClientBuilder {
     }
 
     pub fn build(self) -> Result<Client> {
-        let url = Url::parse(&self.url)
-            .map_err(|e| ClientError::Config(format!("invalid URL: {e}")))?;
+        let url =
+            Url::parse(&self.url).map_err(|e| ClientError::Config(format!("invalid URL: {e}")))?;
         let scheme = url.scheme();
         if scheme != "https" && scheme != "http" {
             return Err(ClientError::Config(format!(
@@ -281,7 +310,9 @@ impl TcpClientBuilder {
         let rustls_config = match (scheme, self.trust) {
             ("https", Some(trust)) => Some(Arc::new(build_client_config(trust)?)),
             ("https", None) => {
-                return Err(ClientError::Config("a trust mode is required for https".into()));
+                return Err(ClientError::Config(
+                    "a trust mode is required for https".into(),
+                ));
             }
             ("http", None) => None,
             ("http", Some(_)) => {
@@ -324,12 +355,10 @@ fn build_client_config(trust: TlsTrust) -> Result<rustls::ClientConfig> {
                 .with_root_certificates(roots)
                 .with_no_client_auth())
         }
-        TlsTrust::PinnedFingerprint(fp) => {
-            Ok(rustls::ClientConfig::builder()
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(FingerprintVerifier(fp)))
-                .with_no_client_auth())
-        }
+        TlsTrust::PinnedFingerprint(fp) => Ok(rustls::ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(FingerprintVerifier(fp)))
+            .with_no_client_auth()),
     }
 }
 

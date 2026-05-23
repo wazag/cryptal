@@ -15,7 +15,10 @@ fn free_port() -> u16 {
 
 async fn wait_tcp_listening(port: u16) {
     for _ in 0..50 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+        {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -58,11 +61,7 @@ impl Drop for DaemonHandle {
     }
 }
 
-fn spawn_daemon(
-    tls_dir: &Path,
-    data_dir: &Path,
-    uds_socket: &Path,
-) -> DaemonHandle {
+fn spawn_daemon(tls_dir: &Path, data_dir: &Path, uds_socket: &Path) -> DaemonHandle {
     let (cert_path, key_path) = gen_cert(tls_dir);
     let port = free_port();
     let rk_b64 = cryptal_core::crypto::Key32::random().to_base64();

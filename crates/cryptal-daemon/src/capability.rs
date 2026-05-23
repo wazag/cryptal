@@ -185,10 +185,19 @@ mod tests {
     fn default_action_mapping() {
         assert_eq!(default_action_for_method(&Method::GET), Some(Action::Read));
         assert_eq!(default_action_for_method(&Method::HEAD), Some(Action::Read));
-        assert_eq!(default_action_for_method(&Method::POST), Some(Action::Write));
+        assert_eq!(
+            default_action_for_method(&Method::POST),
+            Some(Action::Write)
+        );
         assert_eq!(default_action_for_method(&Method::PUT), Some(Action::Write));
-        assert_eq!(default_action_for_method(&Method::PATCH), Some(Action::Write));
-        assert_eq!(default_action_for_method(&Method::DELETE), Some(Action::Delete));
+        assert_eq!(
+            default_action_for_method(&Method::PATCH),
+            Some(Action::Write)
+        );
+        assert_eq!(
+            default_action_for_method(&Method::DELETE),
+            Some(Action::Delete)
+        );
         assert_eq!(default_action_for_method(&Method::OPTIONS), None);
     }
 
@@ -220,13 +229,16 @@ mod tests {
             infer_domain("/v1/projects/p/environments/e/folders/foo"),
             Some(Domain::Folders),
         );
+        assert_eq!(infer_domain("/v1/projects/p/tags"), Some(Domain::Tags),);
         assert_eq!(
-            infer_domain("/v1/projects/p/tags"),
-            Some(Domain::Tags),
+            infer_domain("/v1/identity-kinds"),
+            Some(Domain::IdentityKinds)
         );
-        assert_eq!(infer_domain("/v1/identity-kinds"), Some(Domain::IdentityKinds));
         assert_eq!(infer_domain("/v1/identities"), Some(Domain::Identities));
-        assert_eq!(infer_domain("/v1/identities/01H/tokens"), Some(Domain::Tokens));
+        assert_eq!(
+            infer_domain("/v1/identities/01H/tokens"),
+            Some(Domain::Tokens)
+        );
         assert_eq!(infer_domain("/v1/tokens/01H"), Some(Domain::Tokens));
         assert_eq!(infer_domain("/v1/audit/foo"), Some(Domain::Audit));
         assert_eq!(infer_domain("/v1/health"), None);
@@ -282,7 +294,12 @@ mod tests {
     #[test]
     fn cap_table_explicit_overrides_inference() {
         let t = RouteCapabilityTable::new();
-        t.record(Method::POST, "/v1/identities", Domain::Identities, Action::Admin);
+        t.record(
+            Method::POST,
+            "/v1/identities",
+            Domain::Identities,
+            Action::Admin,
+        );
         let resolved = required_cap_for(&t, &Method::POST, "/v1/identities").unwrap();
         assert_eq!(resolved, (Domain::Identities, Action::Admin));
     }

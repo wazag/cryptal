@@ -33,8 +33,13 @@ fn record_auth_event_writes_row_with_expected_shape() {
     assert_eq!(count_audit_rows(&db), 1);
 
     let c = Connection::open(&db).unwrap();
-    let (action, actor_id, resource_path, meta): (String, Option<String>, Option<String>, Option<String>) =
-        c.query_row(
+    let (action, actor_id, resource_path, meta): (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = c
+        .query_row(
             "SELECT action, actor_id, resource_path, metadata_json FROM audit_log LIMIT 1",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
@@ -44,8 +49,7 @@ fn record_auth_event_writes_row_with_expected_shape() {
     assert_eq!(action, "auth:missing");
     assert_eq!(actor_id, None);
     assert_eq!(resource_path.as_deref(), Some("/v1/secrets"));
-    let meta_json: serde_json::Value =
-        serde_json::from_str(&meta.unwrap()).unwrap();
+    let meta_json: serde_json::Value = serde_json::from_str(&meta.unwrap()).unwrap();
     assert_eq!(meta_json["remote_addr"], "127.0.0.1:54321");
     assert_eq!(meta_json["method"], "GET");
 }
@@ -64,11 +68,9 @@ fn record_auth_event_with_identity_sets_actor_id() {
 
     let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
     let (action, actor_id): (String, Option<String>) = c
-        .query_row(
-            "SELECT action, actor_id FROM audit_log LIMIT 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        .query_row("SELECT action, actor_id FROM audit_log LIMIT 1", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
         .unwrap();
     assert_eq!(action, "auth:forbidden");
     assert_eq!(actor_id.as_deref(), Some("ident_abc"));
