@@ -141,4 +141,56 @@ impl Storage {
         }
         Err(CoreError::NotFound("access_token:not_found".into()))
     }
+
+    /// Like `verify_token` but also returns the matched token's scope strings.
+    pub fn verify_token_with_scopes(
+        &self,
+        plaintext: &str,
+    ) -> Result<(crate::domain::Identity, Vec<String>)> {
+        if !plaintext.starts_with("cryp_") {
+            return Err(CoreError::NotFound("access_token:malformed".into()));
+        }
+        let now = now_ms();
+        let matched = self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, identity_id, token_hash, scope, expires_at
+                   FROM access_token
+                  LIMIT 1000",
+            )?;
+            let rows: Vec<(String, String, Vec<u8>, String, Option<i64>)> = stmt
+                .query_map([], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })?;
+
+        for (token_id, identity_id, phc_bytes, scope_json, expires_at) in matched {
+            let Ok(phc_str) = std::str::from_utf8(&phc_bytes) else {
+                continue;
+            };
+            if !crate::crypto::verify_token_hash(plaintext, phc_str) {
+                continue;
+            }
+            if let Some(exp) = expires_at {
+                if exp < now {
+                    return Err(CoreError::NotFound("access_token:expired".into()));
+                }
+            }
+            let _ = self.with_conn(|c| {
+                c.execute(
+                    "UPDATE access_token SET last_used_at = ?1 WHERE id = ?2",
+                    params![now, token_id],
+                )?;
+                Ok(())
+            });
+            let scopes: Vec<String> =
+                serde_json::from_str(&scope_json).map_err(|_| {
+                    CoreError::Invalid(format!("corrupt scope JSON for token {token_id}"))
+                })?;
+            let identity = self.get_identity(&identity_id)?;
+            return Ok((identity, scopes));
+        }
+        Err(CoreError::NotFound("access_token:not_found".into()))
+    }
 }
