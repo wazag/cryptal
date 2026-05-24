@@ -1,11 +1,11 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::post,
 };
-use cryptal_core::FolderPath;
+use cryptal_core::{FolderPath, Identity};
 use cryptal_proto::{
     CreateFolderImportRequest, FolderImportDto, ListFolderImportsResponse,
     UpdateFolderImportRequest,
@@ -45,10 +45,12 @@ async fn create(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
     Query(q): Query<PathQuery>,
+    identity: Option<Extension<Identity>>,
     Json(req): Json<CreateFolderImportRequest>,
 ) -> Result<Json<FolderImportDto>, ApiError> {
     let parent = FolderPath::parse(&q.path)?;
     let source = FolderPath::parse(&req.source_path)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(s.storage.create_folder_import(
         &project,
         &env,
@@ -57,6 +59,7 @@ async fn create(
         &source,
         req.source_recursive,
         req.position,
+        actor_id,
     )?)))
 }
 
@@ -79,12 +82,14 @@ async fn list(
 async fn update(
     State(s): State<AppState>,
     Path((project, env, id)): Path<(String, String, String)>,
+    identity: Option<Extension<Identity>>,
     Json(req): Json<UpdateFolderImportRequest>,
 ) -> Result<Json<FolderImportDto>, ApiError> {
     let new_source_path = match req.new_source_path.as_deref() {
         Some(p) => Some(FolderPath::parse(p)?),
         None => None,
     };
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(s.storage.update_folder_import(
         &project,
         &env,
@@ -93,13 +98,16 @@ async fn update(
         new_source_path.as_ref(),
         req.new_recursive,
         req.new_position,
+        actor_id,
     )?)))
 }
 
 async fn destroy(
     State(s): State<AppState>,
     Path((project, env, id)): Path<(String, String, String)>,
+    identity: Option<Extension<Identity>>,
 ) -> Result<StatusCode, ApiError> {
-    s.storage.delete_folder_import(&project, &env, &id)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    s.storage.delete_folder_import(&project, &env, &id, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
