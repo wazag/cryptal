@@ -242,7 +242,7 @@ async fn attach_tag(
     Query(q): Query<GetQuery>,
 ) -> Result<StatusCode, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    s.storage.attach_tag(&project, &env, &path, &name, &tag)?;
+    s.storage.attach_tag(&project, &env, &path, &name, &tag, None)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

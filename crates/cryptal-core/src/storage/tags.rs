@@ -159,11 +159,13 @@ impl Storage {
         path: &FolderPath,
         secret_name: &str,
         tag_slug: &str,
+        actor_id: Option<&str>,
     ) -> Result<()> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let path_string = path.as_str().to_string();
         let tag_id = self.lookup_tag_id(&project_id, tag_slug)?;
+        let now = now_ms();
 
         self.with_tx(|c| {
             let secret_id: String = c
@@ -179,10 +181,11 @@ impl Storage {
                     }
                     other => CoreError::Storage(other),
                 })?;
-            // Idempotent — second attach silently succeeds.
+            // Idempotent — second attach retains the first writer's actor + timestamp.
             c.execute(
-                "INSERT OR IGNORE INTO secret_tag (secret_id, tag_id) VALUES (?1, ?2)",
-                params![secret_id, tag_id],
+                "INSERT OR IGNORE INTO secret_tag (secret_id, tag_id, actor_id, attached_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![secret_id, tag_id, actor_id, now],
             )?;
             Ok(())
         })
