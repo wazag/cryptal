@@ -36,6 +36,7 @@ impl Storage {
     /// Caller MUST hold an open Connection (typically via `with_tx`).
     /// Errors propagate — if this fails, the caller's transaction rolls
     /// back (unauditable mutation = refused mutation).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_event(
         &self,
         c: &rusqlite::Connection,
