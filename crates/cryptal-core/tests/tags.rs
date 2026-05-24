@@ -91,7 +91,7 @@ use cryptal_core::FolderPath;
 
 fn store_with_secret() -> (tempfile::TempDir, Storage) {
     let (dir, s) = store();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", None)
         .unwrap();
     s.put_secret(
         "myapp",
@@ -155,7 +155,7 @@ fn delete_tag_cascades_secret_tag() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", None)
         .unwrap();
     s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None, None)
         .unwrap();

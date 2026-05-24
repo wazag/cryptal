@@ -13,9 +13,10 @@ impl Storage {
         env_slug: &str,
         parent_path: &FolderPath,
         name: &str,
+        actor_id: Option<&str>,
     ) -> Result<Folder> {
         let new_path = parent_path.join(name)?;
-        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let now = now_ms();
         let folder_id = Ulid::new().to_string();
         let parent_id = self.with_tx(|c| {
@@ -33,6 +34,15 @@ impl Storage {
                 }
                 other => CoreError::Storage(other),
             })?;
+            self.record_event(
+                c,
+                actor_id,
+                "folder:create",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}/folders{}", new_path.as_str()),
+                serde_json::json!({}),
+            )?;
             Ok(parent_id)
         })?;
         Ok(Folder {
@@ -85,6 +95,7 @@ impl Storage {
         path: &FolderPath,
         new_name: Option<&str>,
         new_parent_path: Option<&FolderPath>,
+        actor_id: Option<&str>,
     ) -> Result<Folder> {
         if path.is_root() {
             return Err(CoreError::Invalid(
@@ -105,7 +116,7 @@ impl Storage {
                 )));
             }
         }
-        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let now = now_ms();
         let new_full_path = compute_target_path(path, new_name, new_parent_path)?;
 
@@ -160,6 +171,18 @@ impl Storage {
                     descendant_prefix,
                 ],
             )?;
+            let mut changed: Vec<&str> = Vec::new();
+            if new_name.is_some()        { changed.push("name"); }
+            if new_parent_path.is_some() { changed.push("parent_path"); }
+            self.record_event(
+                c,
+                actor_id,
+                "folder:update",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}/folders{}", path.as_str()),
+                serde_json::json!({"changed": changed}),
+            )?;
             Ok(())
         })?;
         self.get_folder_by_path(project_slug, env_slug, &new_full_path)
@@ -170,14 +193,24 @@ impl Storage {
         project_slug: &str,
         env_slug: &str,
         path: &FolderPath,
+        actor_id: Option<&str>,
     ) -> Result<()> {
         if path.is_root() {
             return Err(CoreError::Invalid("cannot delete root folder".into()));
         }
-        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         self.with_tx(|c| {
             let folder_id = resolve_folder_id(c, &env_id, path)?;
             c.execute("DELETE FROM folder WHERE id = ?1", params![folder_id])?;
+            self.record_event(
+                c,
+                actor_id,
+                "folder:delete",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}/folders{}", path.as_str()),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }

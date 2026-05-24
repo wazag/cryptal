@@ -5,13 +5,14 @@ fn store() -> (tempfile::TempDir, Storage) {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", None)
         .unwrap();
     s.create_folder(
         "myapp",
         "dev",
         &FolderPath::parse("/db").unwrap(),
         "postgres",
+        None,
     )
     .unwrap();
     (dir, s)
@@ -147,7 +148,7 @@ fn tampered_ciphertext_fails() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "db")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", None)
         .unwrap();
     s.put_secret("myapp", "dev", &p("/db"), "host", "localhost", None, None)
         .unwrap();
@@ -171,8 +172,8 @@ fn list_recursive_does_not_match_underscore_wildcard_siblings() {
     // Regression: SQL LIKE treats `_` as a single-char wildcard.
     // Listing recursively from /db_test must NOT pick up /dbatest's secrets.
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db_test").unwrap();
-    s.create_folder("myapp", "dev", &p("/"), "dbatest").unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db_test", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "dbatest", None).unwrap();
     s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value", None, None)
         .unwrap();
     s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value", None, None)

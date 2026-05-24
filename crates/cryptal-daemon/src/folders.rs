@@ -1,11 +1,11 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::post,
 };
-use cryptal_core::FolderPath;
+use cryptal_core::{FolderPath, Identity};
 use cryptal_proto::{CreateFolderRequest, FolderDto, ListFoldersResponse, UpdateFolderRequest};
 use serde::Deserialize;
 
@@ -40,13 +40,15 @@ fn to_dto(f: cryptal_core::Folder) -> FolderDto {
 
 async fn create(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env)): Path<(String, String)>,
     Json(req): Json<CreateFolderRequest>,
 ) -> Result<Json<FolderDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let parent = FolderPath::parse(&req.parent_path)?;
     Ok(Json(to_dto(
         s.storage
-            .create_folder(&project, &env, &parent, &req.name)?,
+            .create_folder(&project, &env, &parent, &req.name, actor_id)?,
     )))
 }
 
@@ -68,9 +70,11 @@ async fn list(
 
 async fn update(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env)): Path<(String, String)>,
     Json(req): Json<UpdateFolderRequest>,
 ) -> Result<Json<FolderDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&req.path)?;
     let new_parent = match req.new_parent_path.as_deref() {
         Some(p) => Some(FolderPath::parse(p)?),
@@ -82,15 +86,18 @@ async fn update(
         &path,
         req.new_name.as_deref(),
         new_parent.as_ref(),
+        actor_id,
     )?)))
 }
 
 async fn destroy(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env)): Path<(String, String)>,
     Query(q): Query<PathQuery>,
 ) -> Result<StatusCode, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
-    s.storage.delete_folder(&project, &env, &path)?;
+    s.storage.delete_folder(&project, &env, &path, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }

@@ -6,9 +6,9 @@ fn store_two_envs() -> (tempfile::TempDir, Storage) {
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
     // dev/staging/prod auto-created. Add folders /a in dev and /shared in staging.
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a", None)
         .unwrap();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared", None)
         .unwrap();
     s.put_secret(
         "myapp",
@@ -63,7 +63,7 @@ fn import_crud_round_trip() {
 #[test]
 fn import_position_defaults_to_max_plus_one() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared2")
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared2", None)
         .unwrap();
     let a = s
         .create_folder_import(
@@ -95,7 +95,7 @@ fn import_position_defaults_to_max_plus_one() {
 fn cross_project_import_rejected() {
     let (_d, s) = store_two_envs();
     s.create_project("other", "Other", None).unwrap();
-    s.create_folder("other", "dev", &FolderPath::root(), "other_folder")
+    s.create_folder("other", "dev", &FolderPath::root(), "other_folder", None)
         .unwrap();
     // The storage layer's cross-project guard uses lookup_env_in_project(myapp's project_id, "dev").
     // "dev" exists in BOTH "myapp" and "other", but lookup_env_in_project scopes to project_id —
@@ -164,9 +164,9 @@ fn delete_folder_cascades_imports() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a", None)
         .unwrap();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared", None)
         .unwrap();
     let imp = s
         .create_folder_import(
@@ -179,7 +179,7 @@ fn delete_folder_cascades_imports() {
             None,
         )
         .unwrap();
-    s.delete_folder("myapp", "dev", &pp("/a")).unwrap();
+    s.delete_folder("myapp", "dev", &pp("/a"), None).unwrap();
 
     let conn = Connection::open(dir.path().join("cryptal.db")).unwrap();
     let count: i64 = conn
@@ -198,9 +198,9 @@ fn delete_source_env_cascades_imports() {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a")
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a", None)
         .unwrap();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared", None)
         .unwrap();
     let imp = s
         .create_folder_import(
@@ -252,7 +252,7 @@ fn local_secret_wins_over_imported() {
 #[test]
 fn last_position_wins_among_imports() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "alt")
+    s.create_folder("myapp", "staging", &FolderPath::root(), "alt", None)
         .unwrap();
     s.put_secret(
         "myapp",
@@ -296,7 +296,7 @@ fn last_position_wins_among_imports() {
 #[test]
 fn import_recursive_false_pulls_single_folder() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &pp("/shared"), "nested")
+    s.create_folder("myapp", "staging", &pp("/shared"), "nested", None)
         .unwrap();
     s.put_secret(
         "myapp",
@@ -330,7 +330,7 @@ fn import_recursive_false_pulls_single_folder() {
 #[test]
 fn import_recursive_true_pulls_subtree() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "staging", &pp("/shared"), "nested")
+    s.create_folder("myapp", "staging", &pp("/shared"), "nested", None)
         .unwrap();
     s.put_secret(
         "myapp",
@@ -364,7 +364,7 @@ fn import_recursive_true_pulls_subtree() {
 #[test]
 fn transitive_chain_resolves() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "prod", &FolderPath::root(), "base")
+    s.create_folder("myapp", "prod", &FolderPath::root(), "base", None)
         .unwrap();
     s.put_secret(
         "myapp",
@@ -438,7 +438,7 @@ fn cycle_returns_invalid() {
 #[test]
 fn imported_from_populated_with_direct_source() {
     let (_d, s) = store_two_envs();
-    s.create_folder("myapp", "prod", &FolderPath::root(), "base")
+    s.create_folder("myapp", "prod", &FolderPath::root(), "base", None)
         .unwrap();
     s.put_secret(
         "myapp",
