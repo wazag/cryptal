@@ -49,9 +49,9 @@ fn update_with_unknown_kind_rejected() {
 #[test]
 fn delete_kind_in_use_rejected() {
     let (_d, s) = new_store();
-    s.create_identity_kind("bot", None).unwrap();
+    s.create_identity_kind("bot", None, None).unwrap();
     s.create_identity("the-bot", "bot").unwrap();
-    let err = s.delete_identity_kind("bot").unwrap_err();
+    let err = s.delete_identity_kind("bot", None).unwrap_err();
     assert!(matches!(err, CoreError::Invalid(_)), "got: {err:?}");
 }
 
