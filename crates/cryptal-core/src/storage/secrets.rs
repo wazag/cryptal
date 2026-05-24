@@ -12,6 +12,7 @@ const SECRET_TYPE: &str = "shared";
 
 impl Storage {
     /// Upsert: create if absent, otherwise bump version + update value.
+    #[allow(clippy::too_many_arguments)]
     pub fn put_secret(
         &self,
         project_slug: &str,
@@ -421,6 +422,7 @@ impl Storage {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn restore_version(
         &self,
         project_slug: &str,
