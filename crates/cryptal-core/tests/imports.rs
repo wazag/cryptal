@@ -4,7 +4,7 @@ use tempfile::tempdir;
 fn store_two_envs() -> (tempfile::TempDir, Storage) {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     // dev/staging/prod auto-created. Add folders /a in dev and /shared in staging.
     s.create_folder("myapp", "dev", &FolderPath::root(), "a")
         .unwrap();
@@ -94,7 +94,7 @@ fn import_position_defaults_to_max_plus_one() {
 #[test]
 fn cross_project_import_rejected() {
     let (_d, s) = store_two_envs();
-    s.create_project("other", "Other").unwrap();
+    s.create_project("other", "Other", None).unwrap();
     s.create_folder("other", "dev", &FolderPath::root(), "other_folder")
         .unwrap();
     // The storage layer's cross-project guard uses lookup_env_in_project(myapp's project_id, "dev").
@@ -163,7 +163,7 @@ fn delete_folder_cascades_imports() {
     use rusqlite::Connection;
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "a")
         .unwrap();
     s.create_folder("myapp", "staging", &FolderPath::root(), "shared")
@@ -197,7 +197,7 @@ fn delete_source_env_cascades_imports() {
     use rusqlite::Connection;
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "a")
         .unwrap();
     s.create_folder("myapp", "staging", &FolderPath::root(), "shared")

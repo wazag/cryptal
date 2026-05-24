@@ -10,7 +10,7 @@ fn store() -> (tempfile::TempDir, Storage) {
 #[test]
 fn project_create_seeds_three_envs_with_root_folders() {
     let (_d, s) = store();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     let envs = s.list_environments("myapp").unwrap();
     let slugs: Vec<&str> = envs.iter().map(|e| e.slug.as_str()).collect();
     assert_eq!(slugs, vec!["dev", "staging", "prod"]);
@@ -23,7 +23,7 @@ fn project_create_seeds_three_envs_with_root_folders() {
 #[test]
 fn create_custom_env() {
     let (_d, s) = store();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     let qa = s.create_environment("myapp", "qa", "QA", None).unwrap();
     assert_eq!(qa.position, 3);
     let envs = s.list_environments("myapp").unwrap();
@@ -33,7 +33,7 @@ fn create_custom_env() {
 #[test]
 fn duplicate_env_slug_rejected() {
     let (_d, s) = store();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     assert!(matches!(
         s.create_environment("myapp", "dev", "Dev2", None),
         Err(CoreError::AlreadyExists(_))
@@ -43,7 +43,7 @@ fn duplicate_env_slug_rejected() {
 #[test]
 fn invalid_env_slug_rejected() {
     let (_d, s) = store();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     assert!(matches!(
         s.create_environment("myapp", "Bad Slug", "x", None),
         Err(CoreError::Invalid(_))
@@ -53,7 +53,7 @@ fn invalid_env_slug_rejected() {
 #[test]
 fn update_and_delete_env() {
     let (_d, s) = store();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     let renamed = s
         .update_environment("myapp", "staging", Some("Stage 2"), None)
         .unwrap();

@@ -4,7 +4,7 @@ use tempfile::tempdir;
 fn store() -> (tempfile::TempDir, Storage) {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     (dir, s)
 }
 
@@ -154,7 +154,7 @@ fn delete_tag_cascades_secret_tag() {
     use rusqlite::Connection;
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
     s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None, None)

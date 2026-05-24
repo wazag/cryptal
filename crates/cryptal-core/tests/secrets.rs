@@ -4,7 +4,7 @@ use tempfile::tempdir;
 fn store() -> (tempfile::TempDir, Storage) {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
     s.create_folder(
@@ -146,7 +146,7 @@ fn tampered_ciphertext_fails() {
     use rusqlite::params;
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
-    s.create_project("myapp", "My App").unwrap();
+    s.create_project("myapp", "My App", None).unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
     s.put_secret("myapp", "dev", &p("/db"), "host", "localhost", None, None)

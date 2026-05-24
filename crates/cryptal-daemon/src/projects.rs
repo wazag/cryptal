@@ -1,10 +1,11 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::StatusCode,
     routing::{get, post},
 };
+use cryptal_core::Identity;
 use cryptal_proto::{CreateProjectRequest, ListProjectsResponse, ProjectDto, UpdateProjectRequest};
 
 pub fn router() -> Router<AppState> {
@@ -28,9 +29,11 @@ fn to_dto(p: cryptal_core::Project) -> ProjectDto {
 
 async fn create(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Json(req): Json<CreateProjectRequest>,
 ) -> Result<Json<ProjectDto>, ApiError> {
-    let p = s.storage.create_project(&req.slug, &req.name)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    let p = s.storage.create_project(&req.slug, &req.name, actor_id)?;
     Ok(Json(to_dto(p)))
 }
 
@@ -48,11 +51,13 @@ async fn get_one(
 
 async fn update(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(slug): Path<String>,
     Json(req): Json<UpdateProjectRequest>,
 ) -> Result<Json<ProjectDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let p = match req.name {
-        Some(name) => s.storage.update_project_name(&slug, &name)?,
+        Some(name) => s.storage.update_project_name(&slug, &name, actor_id)?,
         None => s.storage.get_project(&slug)?,
     };
     Ok(Json(to_dto(p)))
@@ -60,8 +65,10 @@ async fn update(
 
 async fn destroy(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(slug): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    s.storage.delete_project(&slug)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    s.storage.delete_project(&slug, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
