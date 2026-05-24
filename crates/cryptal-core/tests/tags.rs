@@ -11,7 +11,7 @@ fn store() -> (tempfile::TempDir, Storage) {
 #[test]
 fn tag_crud_round_trip() {
     let (_d, s) = store();
-    let t = s.create_tag("myapp", "db", Some("#3aa")).unwrap();
+    let t = s.create_tag("myapp", "db", Some("#3aa"), None).unwrap();
     assert_eq!(t.slug, "db");
     assert_eq!(t.color.as_deref(), Some("#3aa"));
 
@@ -22,12 +22,12 @@ fn tag_crud_round_trip() {
     assert_eq!(list.len(), 1);
 
     let renamed = s
-        .update_tag("myapp", "db", Some("database"), Some("#ffffff"))
+        .update_tag("myapp", "db", Some("database"), Some("#ffffff"), None)
         .unwrap();
     assert_eq!(renamed.slug, "database");
     assert_eq!(renamed.color.as_deref(), Some("#ffffff"));
 
-    s.delete_tag("myapp", "database").unwrap();
+    s.delete_tag("myapp", "database", None).unwrap();
     assert!(matches!(
         s.get_tag("myapp", "database"),
         Err(CoreError::NotFound(_))
@@ -37,9 +37,9 @@ fn tag_crud_round_trip() {
 #[test]
 fn duplicate_slug_rejected_with_already_exists() {
     let (_d, s) = store();
-    s.create_tag("myapp", "db", None).unwrap();
+    s.create_tag("myapp", "db", None, None).unwrap();
     assert!(matches!(
-        s.create_tag("myapp", "db", None),
+        s.create_tag("myapp", "db", None, None),
         Err(CoreError::AlreadyExists(_))
     ));
 }
@@ -48,11 +48,11 @@ fn duplicate_slug_rejected_with_already_exists() {
 fn invalid_slug_rejected_with_invalid() {
     let (_d, s) = store();
     assert!(matches!(
-        s.create_tag("myapp", "Bad Slug!", None),
+        s.create_tag("myapp", "Bad Slug!", None, None),
         Err(CoreError::Invalid(_))
     ));
     assert!(matches!(
-        s.create_tag("myapp", "", None),
+        s.create_tag("myapp", "", None, None),
         Err(CoreError::Invalid(_))
     ));
 }
@@ -60,11 +60,11 @@ fn invalid_slug_rejected_with_invalid() {
 #[test]
 fn valid_colors_accepted() {
     let (_d, s) = store();
-    s.create_tag("myapp", "t1", Some("#fff")).unwrap();
-    s.create_tag("myapp", "t2", Some("#fff0")).unwrap();
-    s.create_tag("myapp", "t3", Some("#ffffff")).unwrap();
-    s.create_tag("myapp", "t4", Some("#ffffff00")).unwrap();
-    s.create_tag("myapp", "t5", None).unwrap();
+    s.create_tag("myapp", "t1", Some("#fff"), None).unwrap();
+    s.create_tag("myapp", "t2", Some("#fff0"), None).unwrap();
+    s.create_tag("myapp", "t3", Some("#ffffff"), None).unwrap();
+    s.create_tag("myapp", "t4", Some("#ffffff00"), None).unwrap();
+    s.create_tag("myapp", "t5", None, None).unwrap();
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn invalid_colors_rejected() {
     for bad in ["red", "#xyz", "#ff", "rgb(1,2,3)", "fff", "#ffff00ff00"] {
         assert!(
             matches!(
-                s.create_tag("myapp", "t", Some(bad)),
+                s.create_tag("myapp", "t", Some(bad), None),
                 Err(CoreError::Invalid(_))
             ),
             "expected Invalid for color {bad:?}"
@@ -113,7 +113,7 @@ fn pp(s: &str) -> FolderPath {
 #[test]
 fn attach_idempotent() {
     let (_d, s) = store_with_secret();
-    s.create_tag("myapp", "db", None).unwrap();
+    s.create_tag("myapp", "db", None, None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
     // Second attach is still Ok (idempotent), no AlreadyExists.
@@ -124,9 +124,9 @@ fn attach_idempotent() {
 #[test]
 fn detach_idempotent_when_absent() {
     let (_d, s) = store_with_secret();
-    s.create_tag("myapp", "db", None).unwrap();
+    s.create_tag("myapp", "db", None, None).unwrap();
     // Detach before attach — still Ok.
-    s.detach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.detach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 }
 
@@ -142,7 +142,7 @@ fn attach_missing_tag_404() {
 #[test]
 fn attach_missing_secret_404() {
     let (_d, s) = store_with_secret();
-    s.create_tag("myapp", "db", None).unwrap();
+    s.create_tag("myapp", "db", None, None).unwrap();
     assert!(matches!(
         s.attach_tag("myapp", "dev", &pp("/db"), "missing", "db", None),
         Err(CoreError::NotFound(_))
@@ -159,11 +159,11 @@ fn delete_tag_cascades_secret_tag() {
         .unwrap();
     s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None, None)
         .unwrap();
-    let t = s.create_tag("myapp", "db", None).unwrap();
+    let t = s.create_tag("myapp", "db", None, None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 
-    s.delete_tag("myapp", "db").unwrap();
+    s.delete_tag("myapp", "db", None).unwrap();
 
     // Verify the secret_tag join row also vanished via FK cascade.
     let conn = Connection::open(dir.path().join("cryptal.db")).unwrap();
@@ -180,8 +180,8 @@ fn delete_tag_cascades_secret_tag() {
 #[test]
 fn get_secret_with_tags_returns_them() {
     let (_d, s) = store_with_secret();
-    s.create_tag("myapp", "db", Some("#3aa")).unwrap();
-    s.create_tag("myapp", "prod", None).unwrap();
+    s.create_tag("myapp", "db", Some("#3aa"), None).unwrap();
+    s.create_tag("myapp", "prod", None, None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", None)
@@ -205,8 +205,8 @@ fn get_secret_with_tags_returns_them() {
 #[test]
 fn list_secrets_filter_tags_and_match() {
     let (_d, s) = store_with_secret();
-    s.create_tag("myapp", "db", None).unwrap();
-    s.create_tag("myapp", "prod", None).unwrap();
+    s.create_tag("myapp", "db", None, None).unwrap();
+    s.create_tag("myapp", "prod", None, None).unwrap();
 
     // /db/host has only "db"; excluded when filter is ["db","prod"].
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
@@ -242,7 +242,7 @@ fn list_secrets_filter_tags_and_match() {
 #[test]
 fn list_secrets_include_tags_populates_them() {
     let (_d, s) = store_with_secret();
-    s.create_tag("myapp", "db", None).unwrap();
+    s.create_tag("myapp", "db", None, None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 
@@ -264,7 +264,7 @@ fn list_secrets_include_tags_populates_them() {
 fn attach_tag_persists_actor_id_and_timestamp() {
     use rusqlite::Connection;
     let (dir, s) = store_with_secret();
-    s.create_tag("myapp", "prod", None).unwrap();
+    s.create_tag("myapp", "prod", None, None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", Some("ident_abc"))
         .unwrap();
     let row: (Option<String>, Option<i64>) = Connection::open(dir.path().join("cryptal.db"))
@@ -283,7 +283,7 @@ fn attach_tag_persists_actor_id_and_timestamp() {
 fn attach_tag_with_none_actor_still_sets_timestamp() {
     use rusqlite::Connection;
     let (dir, s) = store_with_secret();
-    s.create_tag("myapp", "prod", None).unwrap();
+    s.create_tag("myapp", "prod", None, None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", None)
         .unwrap();
     let row: (Option<String>, Option<i64>) = Connection::open(dir.path().join("cryptal.db"))
@@ -296,4 +296,86 @@ fn attach_tag_with_none_actor_still_sets_timestamp() {
         .unwrap();
     assert!(row.0.is_none());
     assert!(row.1.unwrap() > 0);
+}
+
+fn latest_audit_row(
+    db: &std::path::Path,
+) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+    use rusqlite::Connection;
+    Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT action, actor_id, project_id, environment_id, resource_path, metadata_json
+               FROM audit_log
+              ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .unwrap()
+}
+
+#[test]
+fn create_tag_records_audit_event() {
+    let (dir, s) = store();
+    s.create_tag("myapp", "critical", Some("#ff0000"), Some("ident_abc")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "tag:create");
+    assert_eq!(row.1.as_deref(), Some("ident_abc"));
+    assert!(row.2.is_some());
+    assert_eq!(row.3, None, "env_id should be NULL for tag CRUD");
+    assert_eq!(row.4.as_deref(), Some("projects/myapp/tags/critical"));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["slug"], "critical");
+    assert_eq!(m["color"], "#ff0000");
+}
+
+#[test]
+fn update_tag_records_audit_event() {
+    let (dir, s) = store();
+    s.create_tag("myapp", "critical", None, None).unwrap();
+    s.update_tag("myapp", "critical", None, Some("#00ff00"), Some("ident_xyz")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "tag:update");
+    assert_eq!(row.1.as_deref(), Some("ident_xyz"));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["changed"], serde_json::json!(["color"]));
+}
+
+#[test]
+fn delete_tag_records_audit_event() {
+    let (dir, s) = store();
+    s.create_tag("myapp", "critical", None, None).unwrap();
+    s.delete_tag("myapp", "critical", Some("ident_del")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "tag:delete");
+    assert_eq!(row.1.as_deref(), Some("ident_del"));
+    assert_eq!(row.4.as_deref(), Some("projects/myapp/tags/critical"));
+}
+
+#[test]
+fn attach_tag_records_audit_event() {
+    let (dir, s) = store_with_secret();
+    s.create_tag("myapp", "critical", None, None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "critical", Some("ident_at")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "tag:attach");
+    assert_eq!(row.1.as_deref(), Some("ident_at"));
+    assert!(row.2.is_some());
+    assert!(row.3.is_some());
+    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/secrets/db/host"));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["tag"], "critical");
+}
+
+#[test]
+fn detach_tag_records_audit_event() {
+    let (dir, s) = store_with_secret();
+    s.create_tag("myapp", "critical", None, None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "critical", None).unwrap();
+    s.detach_tag("myapp", "dev", &pp("/db"), "host", "critical", Some("ident_det")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "tag:detach");
+    assert_eq!(row.1.as_deref(), Some("ident_det"));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["tag"], "critical");
 }

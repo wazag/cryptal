@@ -256,10 +256,12 @@ async fn attach_tag(
 
 async fn detach_tag(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env, name, tag)): Path<(String, String, String, String)>,
     Query(q): Query<GetQuery>,
 ) -> Result<StatusCode, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
-    s.storage.detach_tag(&project, &env, &path, &name, &tag)?;
+    s.storage.detach_tag(&project, &env, &path, &name, &tag, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
