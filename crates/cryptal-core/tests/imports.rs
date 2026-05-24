@@ -213,7 +213,7 @@ fn delete_source_env_cascades_imports() {
             None,
         )
         .unwrap();
-    s.delete_environment("myapp", "staging").unwrap();
+    s.delete_environment("myapp", "staging", None).unwrap();
 
     let conn = Connection::open(dir.path().join("cryptal.db")).unwrap();
     let count: i64 = conn

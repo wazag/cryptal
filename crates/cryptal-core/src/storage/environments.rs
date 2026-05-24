@@ -15,6 +15,7 @@ impl Storage {
         slug: &str,
         name: &str,
         position: Option<i64>,
+        actor_id: Option<&str>,
     ) -> Result<Environment> {
         validate_env_slug(slug)?;
         let project_id = self.lookup_project_id(project_slug)?;
@@ -49,6 +50,15 @@ impl Storage {
                 other => CoreError::Storage(other),
             })?;
             insert_root_folder(c, &env_id, now)?;
+            self.record_event(
+                c,
+                actor_id,
+                "environment:create",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{slug}"),
+                serde_json::json!({"slug": slug, "name": name}),
+            )?;
             Ok(())
         })?;
         Ok(Environment {
@@ -121,14 +131,15 @@ impl Storage {
         env_slug: &str,
         new_name: Option<&str>,
         new_position: Option<i64>,
+        actor_id: Option<&str>,
     ) -> Result<Environment> {
         if new_name.is_none() && new_position.is_none() {
             return self.get_environment(project_slug, env_slug);
         }
-        let project_id = self.lookup_project_id(project_slug)?;
         let now = now_ms();
-        self.with_conn(|c| {
-            let changed = c.execute(
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        self.with_tx(|c| {
+            let changed_rows = c.execute(
                 "UPDATE environment
                     SET name       = COALESCE(?1, name),
                         position   = COALESCE(?2, position),
@@ -136,24 +147,58 @@ impl Storage {
                   WHERE project_id = ?4 AND slug = ?5",
                 params![new_name, new_position, now, project_id, env_slug],
             )?;
-            if changed == 0 {
-                return Err(CoreError::NotFound(format!("environment:{env_slug}")));
+            if changed_rows == 0 {
+                return Err(CoreError::NotFound(format!(
+                    "environment:{project_slug}/{env_slug}"
+                )));
             }
+            let mut changed: Vec<&str> = Vec::new();
+            if new_name.is_some() {
+                changed.push("name");
+            }
+            if new_position.is_some() {
+                changed.push("position");
+            }
+            self.record_event(
+                c,
+                actor_id,
+                "environment:update",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}"),
+                serde_json::json!({"changed": changed}),
+            )?;
             Ok(())
         })?;
         self.get_environment(project_slug, env_slug)
     }
 
-    pub fn delete_environment(&self, project_slug: &str, env_slug: &str) -> Result<()> {
-        let project_id = self.lookup_project_id(project_slug)?;
-        self.with_conn(|c| {
+    pub fn delete_environment(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        actor_id: Option<&str>,
+    ) -> Result<()> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        self.with_tx(|c| {
             let changed = c.execute(
                 "DELETE FROM environment WHERE project_id = ?1 AND slug = ?2",
                 params![project_id, env_slug],
             )?;
             if changed == 0 {
-                return Err(CoreError::NotFound(format!("environment:{env_slug}")));
+                return Err(CoreError::NotFound(format!(
+                    "environment:{project_slug}/{env_slug}"
+                )));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "environment:delete",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}"),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }
