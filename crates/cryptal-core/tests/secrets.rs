@@ -117,7 +117,7 @@ fn delete_then_get_404() {
     let (_d, s) = store();
     s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.delete_secret("myapp", "dev", &p("/db"), "host").unwrap();
+    s.delete_secret("myapp", "dev", &p("/db"), "host", None).unwrap();
     assert!(matches!(
         s.get_secret("myapp", "dev", &p("/db"), "host", false, false),
         Err(CoreError::NotFound(_))
@@ -488,4 +488,92 @@ fn restore_version_persists_actor_id() {
         )
         .unwrap();
     assert_eq!(actor.as_deref(), Some("ident_xyz"));
+}
+
+fn latest_audit_row(
+    db: &std::path::Path,
+) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+    Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT action, actor_id, project_id, environment_id, resource_path, metadata_json
+               FROM audit_log
+              ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .unwrap()
+}
+
+#[test]
+fn put_secret_records_audit_event() {
+    let (dir, s) = store();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "localhost",
+        None,
+        Some("ident_abc"),
+    )
+    .unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "secret:put");
+    assert_eq!(row.1.as_deref(), Some("ident_abc"));
+    assert!(row.2.is_some());
+    assert!(row.3.is_some());
+    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/secrets/db/postgres/host"));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["version"], 1);
+}
+
+#[test]
+fn delete_secret_records_audit_event() {
+    let (dir, s) = store();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "v1",
+        None,
+        None,
+    )
+    .unwrap();
+    s.delete_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        Some("ident_xyz"),
+    )
+    .unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "secret:delete");
+    assert_eq!(row.1.as_deref(), Some("ident_xyz"));
+    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/secrets/db/postgres/host"));
+}
+
+#[test]
+fn restore_version_records_audit_event() {
+    let (dir, s) = store();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, None).unwrap();
+    s.restore_version(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        1,
+        None,
+        Some("ident_restorer"),
+    )
+    .unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "secret:restore");
+    assert_eq!(row.1.as_deref(), Some("ident_restorer"));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["restored_from"], 1);
+    assert_eq!(m["new_version"], 3);
 }

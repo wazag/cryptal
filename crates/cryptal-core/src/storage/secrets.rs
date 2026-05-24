@@ -100,6 +100,15 @@ impl Storage {
                     now
                 ],
             )?;
+            self.record_event(
+                c,
+                actor_id,
+                "secret:put",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{name}", path.as_str()),
+                serde_json::json!({"version": version}),
+            )?;
             Ok(Secret {
                 id: secret_id,
                 folder_id,
@@ -284,11 +293,12 @@ impl Storage {
         env_slug: &str,
         path: &FolderPath,
         name: &str,
+        actor_id: Option<&str>,
     ) -> Result<()> {
-        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let path_string = path.as_str().to_string();
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             let changed = c.execute(
                 "DELETE FROM secret WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
                 params![folder_id, name, SECRET_TYPE],
@@ -299,6 +309,15 @@ impl Storage {
                     path_string, name
                 )));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "secret:delete",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{name}", path.as_str()),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }
@@ -521,6 +540,16 @@ impl Storage {
                         updated_at      = ?4
                   WHERE id = ?5",
                 params![new_ct, new_nonce.to_vec(), new_version, now, secret_id],
+            )?;
+
+            self.record_event(
+                c,
+                actor_id,
+                "secret:restore",
+                Some(&project_id),
+                Some(&env_id),
+                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{name}", path.as_str()),
+                serde_json::json!({"restored_from": version, "new_version": new_version}),
             )?;
 
             Ok(Secret {
