@@ -64,8 +64,16 @@ fn list_folder_only() {
     let (_d, s) = store();
     s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None, None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "inner",
+        None,
+        None,
+    )
+    .unwrap();
     let outer = s
         .list_secrets("myapp", "dev", &p("/db"), false, false, &[], false)
         .unwrap();
@@ -78,8 +86,16 @@ fn list_recursive_walks_subtree() {
     let (_d, s) = store();
     s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None, None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "inner",
+        None,
+        None,
+    )
+    .unwrap();
     let all = s
         .list_secrets("myapp", "dev", &p("/db"), true, false, &[], false)
         .unwrap();
@@ -206,8 +222,16 @@ fn list_versions_returns_desc_order() {
     // store() already creates /db and /db/postgres
     s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("dns flip"), None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db"),
+        "host",
+        "v2",
+        Some("dns flip"),
+        None,
+    )
+    .unwrap();
     s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None, None)
         .unwrap();
 
@@ -250,8 +274,16 @@ fn get_version_decrypts_old_value() {
     let (_d, s) = store();
     s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("rotation"), None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db"),
+        "host",
+        "v2",
+        Some("rotation"),
+        None,
+    )
+    .unwrap();
 
     let v1 = s.get_version("myapp", "dev", &p("/db"), "host", 1).unwrap();
     assert_eq!(v1.value, "v1");
