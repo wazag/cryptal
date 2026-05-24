@@ -1,12 +1,12 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     routing::{get, post, put},
 };
 use axum_extra::extract::Query as ExtraQuery;
-use cryptal_core::FolderPath;
+use cryptal_core::{FolderPath, Identity};
 use cryptal_proto::{
     ListSecretVersionsResponse, ListSecretsResponse, PutSecretRequest, RestoreVersionRequest,
     SecretVersionMetaDto, SecretVersionWithValueDto, SecretWithValueDto,
@@ -97,9 +97,11 @@ fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
 
 async fn put_one(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env)): Path<(String, String)>,
     Json(req): Json<PutSecretRequest>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&req.path)?;
     s.storage.put_secret(
         &project,
@@ -108,7 +110,7 @@ async fn put_one(
         &req.name,
         &req.value,
         req.comment.as_deref(),
-        None,
+        actor_id,
     )?;
     let full = s
         .storage
@@ -215,10 +217,12 @@ async fn get_version(
 
 async fn restore_version(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env, name)): Path<(String, String, String)>,
     Query(q): Query<GetQuery>,
     Json(req): Json<RestoreVersionRequest>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
     s.storage.restore_version(
         &project,
@@ -227,7 +231,7 @@ async fn restore_version(
         &name,
         req.version,
         req.comment.as_deref(),
-        None,
+        actor_id,
     )?;
     // Re-read for consistent SecretWithValueDto shape.
     let full = s
@@ -238,11 +242,13 @@ async fn restore_version(
 
 async fn attach_tag(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env, name, tag)): Path<(String, String, String, String)>,
     Query(q): Query<GetQuery>,
 ) -> Result<StatusCode, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
-    s.storage.attach_tag(&project, &env, &path, &name, &tag, None)?;
+    s.storage.attach_tag(&project, &env, &path, &name, &tag, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
