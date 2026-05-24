@@ -16,7 +16,7 @@ fn mint_returns_plaintext_with_expected_shape() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
-        .mint_token(&i.id, &caps(&["project:*:read"]), None)
+        .mint_token(&i.id, &caps(&["project:*:read"]), None, None)
         .unwrap();
     assert!(mint.token.starts_with("cryp_"), "{}", mint.token);
     assert_eq!(mint.token.len(), 48);
@@ -31,7 +31,7 @@ fn verify_token_finds_owner_and_updates_last_used_at() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
-        .mint_token(&i.id, &caps(&["project:*:read"]), None)
+        .mint_token(&i.id, &caps(&["project:*:read"]), None, None)
         .unwrap();
 
     let owner = s.verify_token(&mint.token).unwrap();
@@ -61,7 +61,7 @@ fn verify_expired_token_returns_not_found() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
-        .mint_token(&i.id, &caps(&["project:*:read"]), Some(0))
+        .mint_token(&i.id, &caps(&["project:*:read"]), Some(0), None)
         .unwrap();
     let err = s.verify_token(&mint.token).unwrap_err();
     assert!(matches!(err, CoreError::NotFound(_)), "got: {err:?}");
@@ -72,9 +72,9 @@ fn revoke_then_verify_returns_not_found() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
-        .mint_token(&i.id, &caps(&["project:*:read"]), None)
+        .mint_token(&i.id, &caps(&["project:*:read"]), None, None)
         .unwrap();
-    s.revoke_token(&mint.meta.id).unwrap();
+    s.revoke_token(&mint.meta.id, None).unwrap();
     let err = s.verify_token(&mint.token).unwrap_err();
     assert!(matches!(err, CoreError::NotFound(_)), "got: {err:?}");
 }
@@ -84,11 +84,11 @@ fn revoke_twice_second_is_not_found() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
-        .mint_token(&i.id, &caps(&["project:*:read"]), None)
+        .mint_token(&i.id, &caps(&["project:*:read"]), None, None)
         .unwrap();
-    s.revoke_token(&mint.meta.id).unwrap();
+    s.revoke_token(&mint.meta.id, None).unwrap();
     assert!(matches!(
-        s.revoke_token(&mint.meta.id),
+        s.revoke_token(&mint.meta.id, None),
         Err(CoreError::NotFound(_))
     ));
 }
@@ -97,9 +97,9 @@ fn revoke_twice_second_is_not_found() {
 fn list_tokens_returns_meta_only() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
-    s.mint_token(&i.id, &caps(&["project:*:read"]), None)
+    s.mint_token(&i.id, &caps(&["project:*:read"]), None, None)
         .unwrap();
-    s.mint_token(&i.id, &caps(&["project:*:write"]), None)
+    s.mint_token(&i.id, &caps(&["project:*:write"]), None, None)
         .unwrap();
     let tokens = s.list_tokens_for_identity(&i.id).unwrap();
     assert_eq!(tokens.len(), 2);
@@ -112,7 +112,7 @@ fn list_tokens_returns_meta_only() {
 fn delete_identity_cascades_tokens() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
-    s.mint_token(&i.id, &caps(&["project:*:read"]), None)
+    s.mint_token(&i.id, &caps(&["project:*:read"]), None, None)
         .unwrap();
     s.delete_identity(&i.id, None).unwrap();
     let tokens = s.list_tokens_for_identity(&i.id).unwrap();
@@ -124,7 +124,7 @@ fn mint_with_empty_scope_rejected() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     assert!(matches!(
-        s.mint_token(&i.id, &[], None),
+        s.mint_token(&i.id, &[], None, None),
         Err(CoreError::Invalid(_))
     ));
 }
@@ -133,7 +133,7 @@ fn mint_with_empty_scope_rejected() {
 fn mint_for_unknown_identity_returns_not_found() {
     let (_d, s) = new_store();
     let err = s
-        .mint_token("01HNOPE", &caps(&["project:*:read"]), None)
+        .mint_token("01HNOPE", &caps(&["project:*:read"]), None, None)
         .unwrap_err();
     assert!(matches!(err, CoreError::NotFound(_)), "got: {err:?}");
 }
@@ -143,9 +143,71 @@ fn verify_token_with_scopes_returns_both() {
     let (_d, s) = new_store();
     let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
-        .mint_token(&i.id, &caps(&["secrets:*:read"]), None)
+        .mint_token(&i.id, &caps(&["secrets:*:read"]), None, None)
         .unwrap();
     let (ident, scopes) = s.verify_token_with_scopes(&mint.token).unwrap();
     assert_eq!(ident.id, i.id);
     assert_eq!(scopes, vec!["secrets:*:read".to_string()]);
+}
+
+fn latest_audit_row(
+    db: &std::path::Path,
+) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+    use rusqlite::Connection;
+    Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT action, actor_id, project_id, environment_id, resource_path, metadata_json
+               FROM audit_log
+              ORDER BY rowid DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+        )
+        .unwrap()
+}
+
+#[test]
+fn mint_token_records_audit_event() {
+    let (dir, s) = new_store();
+    let ident = s.create_identity("ci", "service-account", None).unwrap();
+    let scope = vec![Capability::parse("secrets:*:read").unwrap()];
+    let mint = s.mint_token(&ident.id, &scope, None, Some("ident_abc")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "token:mint");
+    assert_eq!(row.1.as_deref(), Some("ident_abc"));
+    assert_eq!(row.2, None);
+    assert_eq!(row.3, None);
+    assert_eq!(row.4.as_deref(), Some(format!("tokens/{}", mint.meta.id).as_str()));
+    let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
+    assert_eq!(m["scope"], serde_json::json!(["secrets:*:read"]));
+    assert!(m["expires_at"].is_null());
+}
+
+#[test]
+fn mint_token_audit_does_not_leak_plaintext() {
+    let (dir, s) = new_store();
+    let ident = s.create_identity("ci", "service-account", None).unwrap();
+    let scope = vec![Capability::parse("secrets:*:read").unwrap()];
+    let mint = s.mint_token(&ident.id, &scope, None, None).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    // metadata_json must not contain the plaintext OR the "cryp_" prefix
+    assert!(!row.5.contains(&mint.token), "audit metadata leaked plaintext");
+    assert!(!row.5.contains("cryp_"), "audit metadata contains cryp_ marker");
+}
+
+#[test]
+fn revoke_token_records_audit_event() {
+    let (dir, s) = new_store();
+    let ident = s.create_identity("ci", "service-account", None).unwrap();
+    let mint = s.mint_token(
+        &ident.id,
+        &[Capability::parse("secrets:*:read").unwrap()],
+        None,
+        None,
+    ).unwrap();
+    s.revoke_token(&mint.meta.id, Some("ident_xyz")).unwrap();
+    let row = latest_audit_row(&dir.path().join("cryptal.db"));
+    assert_eq!(row.0, "token:revoke");
+    assert_eq!(row.1.as_deref(), Some("ident_xyz"));
+    assert_eq!(row.4.as_deref(), Some(format!("tokens/{}", mint.meta.id).as_str()));
 }

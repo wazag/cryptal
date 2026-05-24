@@ -1,12 +1,12 @@
 use crate::capability::{Domain, RouteCapabilityTable, RouterCapExt};
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::{Method, StatusCode},
     routing::{delete, post},
 };
-use cryptal_core::{Action, Capability};
+use cryptal_core::{Action, Capability, Identity};
 use cryptal_proto::{
     AccessTokenMetaDto, AccessTokenMintResponse, ListAccessTokensResponse, MintTokenRequest,
 };
@@ -44,15 +44,17 @@ fn meta_to_dto(m: cryptal_core::AccessTokenMeta) -> AccessTokenMetaDto {
 
 async fn mint(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(identity_id): Path<String>,
     Json(req): Json<MintTokenRequest>,
 ) -> Result<Json<AccessTokenMintResponse>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let caps: Vec<Capability> = req
         .scope
         .iter()
         .map(|c| Capability::parse(c))
         .collect::<Result<_, _>>()?;
-    let m = s.storage.mint_token(&identity_id, &caps, req.expires_at)?;
+    let m = s.storage.mint_token(&identity_id, &caps, req.expires_at, actor_id)?;
     Ok(Json(AccessTokenMintResponse {
         token: m.token,
         meta: meta_to_dto(m.meta),
@@ -77,8 +79,10 @@ async fn list(
 
 async fn revoke(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(token_id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    s.storage.revoke_token(&token_id)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    s.storage.revoke_token(&token_id, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
