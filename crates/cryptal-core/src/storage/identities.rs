@@ -6,7 +6,12 @@ use rusqlite::params;
 use ulid::Ulid;
 
 impl Storage {
-    pub fn create_identity(&self, name: &str, kind: &str, actor_id: Option<&str>) -> Result<Identity> {
+    pub fn create_identity(
+        &self,
+        name: &str,
+        kind: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Identity> {
         validate_identity_name(name)?;
         let id = Ulid::new().to_string();
         let now = now_ms();

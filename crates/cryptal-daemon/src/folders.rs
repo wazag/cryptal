@@ -46,10 +46,9 @@ async fn create(
 ) -> Result<Json<FolderDto>, ApiError> {
     let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let parent = FolderPath::parse(&req.parent_path)?;
-    Ok(Json(to_dto(
-        s.storage
-            .create_folder(&project, &env, &parent, &req.name, actor_id)?,
-    )))
+    Ok(Json(to_dto(s.storage.create_folder(
+        &project, &env, &parent, &req.name, actor_id,
+    )?)))
 }
 
 async fn list(

@@ -15,7 +15,9 @@ fn p(s: &str) -> FolderPath {
 #[test]
 fn create_under_root_then_list() {
     let (_d, s) = store();
-    let f = s.create_folder("myapp", "dev", &p("/"), "db", None).unwrap();
+    let f = s
+        .create_folder("myapp", "dev", &p("/"), "db", None)
+        .unwrap();
     assert_eq!(f.path, "/db");
     let kids = s.list_folders("myapp", "dev", &p("/")).unwrap();
     assert_eq!(kids.len(), 1);
@@ -25,7 +27,8 @@ fn create_under_root_then_list() {
 #[test]
 fn nested_create_and_list_immediate_only() {
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db", None)
+        .unwrap();
     s.create_folder("myapp", "dev", &p("/db"), "postgres", None)
         .unwrap();
     s.create_folder("myapp", "dev", &p("/db/postgres"), "prod", None)
@@ -41,7 +44,8 @@ fn nested_create_and_list_immediate_only() {
 #[test]
 fn rename_folder_updates_descendant_paths() {
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db", None)
+        .unwrap();
     s.create_folder("myapp", "dev", &p("/db"), "postgres", None)
         .unwrap();
     s.create_folder("myapp", "dev", &p("/db/postgres"), "prod", None)
@@ -57,14 +61,23 @@ fn rename_folder_updates_descendant_paths() {
 #[test]
 fn move_folder_subtree() {
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "src", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "src", None)
+        .unwrap();
     s.create_folder("myapp", "dev", &p("/src"), "team-a", None)
         .unwrap();
     s.create_folder("myapp", "dev", &p("/src/team-a"), "secrets", None)
         .unwrap();
-    s.create_folder("myapp", "dev", &p("/"), "dest", None).unwrap();
-    s.update_folder("myapp", "dev", &p("/src/team-a"), None, Some(&p("/dest")), None)
+    s.create_folder("myapp", "dev", &p("/"), "dest", None)
         .unwrap();
+    s.update_folder(
+        "myapp",
+        "dev",
+        &p("/src/team-a"),
+        None,
+        Some(&p("/dest")),
+        None,
+    )
+    .unwrap();
     assert!(
         s.get_folder_by_path("myapp", "dev", &p("/dest/team-a/secrets"))
             .is_ok()
@@ -78,7 +91,8 @@ fn move_folder_subtree() {
 #[test]
 fn delete_folder_cascades() {
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db", None)
+        .unwrap();
     s.create_folder("myapp", "dev", &p("/db"), "postgres", None)
         .unwrap();
     s.delete_folder("myapp", "dev", &p("/db"), None).unwrap();
@@ -106,7 +120,8 @@ fn root_cannot_be_deleted_or_renamed() {
 #[test]
 fn duplicate_sibling_rejected() {
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db", None)
+        .unwrap();
     assert!(matches!(
         s.create_folder("myapp", "dev", &p("/"), "db", None),
         Err(CoreError::AlreadyExists(_))
@@ -128,10 +143,12 @@ fn rename_does_not_affect_underscore_wildcard_siblings() {
     // /db_test and /dbatest are independent siblings; renaming /db_test
     // must NOT touch /dbatest or its descendants.
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db_test", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db_test", None)
+        .unwrap();
     s.create_folder("myapp", "dev", &p("/db_test"), "leaf", None)
         .unwrap();
-    s.create_folder("myapp", "dev", &p("/"), "dbatest", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "dbatest", None)
+        .unwrap();
     s.create_folder("myapp", "dev", &p("/dbatest"), "leaf", None)
         .unwrap();
 
@@ -158,7 +175,8 @@ fn rename_does_not_affect_underscore_wildcard_siblings() {
 fn cannot_move_folder_into_own_subtree() {
     let (_d, s) = store();
     s.create_folder("myapp", "dev", &p("/"), "a", None).unwrap();
-    s.create_folder("myapp", "dev", &p("/a"), "b", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/a"), "b", None)
+        .unwrap();
     // Move /a into /a — same path
     assert!(matches!(
         s.update_folder("myapp", "dev", &p("/a"), None, Some(&p("/a")), None),
@@ -179,7 +197,9 @@ fn cannot_move_folder_into_own_subtree() {
 #[test]
 fn create_folder_returns_real_parent_id() {
     let (_d, s) = store();
-    let db = s.create_folder("myapp", "dev", &p("/"), "db", None).unwrap();
+    let db = s
+        .create_folder("myapp", "dev", &p("/"), "db", None)
+        .unwrap();
     // Root parent_id is some ULID, not None.
     assert!(db.parent_id.is_some(), "create_folder dropped parent_id");
     let pg = s
@@ -192,7 +212,14 @@ use rusqlite::Connection;
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     Connection::open(db)
         .unwrap()
         .query_row(
@@ -200,7 +227,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -208,33 +244,24 @@ fn latest_audit_row(
 #[test]
 fn create_folder_records_audit_event() {
     let (dir, s) = store();
-    s.create_folder(
-        "myapp",
-        "dev",
-        &FolderPath::root(),
-        "db",
-        Some("ident_abc"),
-    )
-    .unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", Some("ident_abc"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "folder:create");
     assert_eq!(row.1.as_deref(), Some("ident_abc"));
     assert!(row.2.is_some(), "project_id populated");
     assert!(row.3.is_some(), "env_id populated");
-    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/folders/db"));
+    assert_eq!(
+        row.4.as_deref(),
+        Some("projects/myapp/environments/dev/folders/db")
+    );
 }
 
 #[test]
 fn update_folder_records_audit_event() {
     let (dir, s) = store();
-    s.create_folder(
-        "myapp",
-        "dev",
-        &FolderPath::root(),
-        "db",
-        None,
-    )
-    .unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", None)
+        .unwrap();
     s.update_folder(
         "myapp",
         "dev",
@@ -254,14 +281,8 @@ fn update_folder_records_audit_event() {
 #[test]
 fn delete_folder_records_audit_event() {
     let (dir, s) = store();
-    s.create_folder(
-        "myapp",
-        "dev",
-        &FolderPath::root(),
-        "db",
-        None,
-    )
-    .unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "db", None)
+        .unwrap();
     s.delete_folder(
         "myapp",
         "dev",
@@ -272,5 +293,8 @@ fn delete_folder_records_audit_event() {
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "folder:delete");
     assert_eq!(row.1.as_deref(), Some("ident_zzz"));
-    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/folders/db"));
+    assert_eq!(
+        row.4.as_deref(),
+        Some("projects/myapp/environments/dev/folders/db")
+    );
 }

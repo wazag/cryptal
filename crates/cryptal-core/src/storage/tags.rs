@@ -135,8 +135,12 @@ impl Storage {
                 return Err(CoreError::NotFound(format!("tag:{slug}")));
             }
             let mut changed: Vec<&str> = Vec::new();
-            if new_slug.is_some() { changed.push("slug"); }
-            if new_color.is_some() { changed.push("color"); }
+            if new_slug.is_some() {
+                changed.push("slug");
+            }
+            if new_color.is_some() {
+                changed.push("color");
+            }
             self.record_event(
                 c,
                 actor_id,
@@ -231,7 +235,10 @@ impl Storage {
                 "tag:attach",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{secret_name}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{secret_name}",
+                    path.as_str()
+                ),
                 serde_json::json!({"tag": tag_slug}),
             )?;
             Ok(())
@@ -278,7 +285,10 @@ impl Storage {
                 "tag:detach",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{secret_name}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{secret_name}",
+                    path.as_str()
+                ),
                 serde_json::json!({"tag": tag_slug}),
             )?;
             Ok(())

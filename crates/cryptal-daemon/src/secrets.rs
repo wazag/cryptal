@@ -166,7 +166,8 @@ async fn destroy(
 ) -> Result<StatusCode, ApiError> {
     let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
-    s.storage.delete_secret(&project, &env, &path, &name, actor_id)?;
+    s.storage
+        .delete_secret(&project, &env, &path, &name, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -250,7 +251,8 @@ async fn attach_tag(
 ) -> Result<StatusCode, ApiError> {
     let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
-    s.storage.attach_tag(&project, &env, &path, &name, &tag, actor_id)?;
+    s.storage
+        .attach_tag(&project, &env, &path, &name, &tag, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -262,6 +264,7 @@ async fn detach_tag(
 ) -> Result<StatusCode, ApiError> {
     let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     let path = FolderPath::parse(&q.path)?;
-    s.storage.detach_tag(&project, &env, &path, &name, &tag, actor_id)?;
+    s.storage
+        .detach_tag(&project, &env, &path, &name, &tag, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }

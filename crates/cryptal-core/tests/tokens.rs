@@ -152,7 +152,14 @@ fn verify_token_with_scopes_returns_both() {
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     use rusqlite::Connection;
     Connection::open(db)
         .unwrap()
@@ -161,7 +168,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -171,13 +187,18 @@ fn mint_token_records_audit_event() {
     let (dir, s) = new_store();
     let ident = s.create_identity("ci", "service-account", None).unwrap();
     let scope = vec![Capability::parse("secrets:*:read").unwrap()];
-    let mint = s.mint_token(&ident.id, &scope, None, Some("ident_abc")).unwrap();
+    let mint = s
+        .mint_token(&ident.id, &scope, None, Some("ident_abc"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "token:mint");
     assert_eq!(row.1.as_deref(), Some("ident_abc"));
     assert_eq!(row.2, None);
     assert_eq!(row.3, None);
-    assert_eq!(row.4.as_deref(), Some(format!("tokens/{}", mint.meta.id).as_str()));
+    assert_eq!(
+        row.4.as_deref(),
+        Some(format!("tokens/{}", mint.meta.id).as_str())
+    );
     let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
     assert_eq!(m["scope"], serde_json::json!(["secrets:*:read"]));
     assert!(m["expires_at"].is_null());
@@ -191,23 +212,34 @@ fn mint_token_audit_does_not_leak_plaintext() {
     let mint = s.mint_token(&ident.id, &scope, None, None).unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     // metadata_json must not contain the plaintext OR the "cryp_" prefix
-    assert!(!row.5.contains(&mint.token), "audit metadata leaked plaintext");
-    assert!(!row.5.contains("cryp_"), "audit metadata contains cryp_ marker");
+    assert!(
+        !row.5.contains(&mint.token),
+        "audit metadata leaked plaintext"
+    );
+    assert!(
+        !row.5.contains("cryp_"),
+        "audit metadata contains cryp_ marker"
+    );
 }
 
 #[test]
 fn revoke_token_records_audit_event() {
     let (dir, s) = new_store();
     let ident = s.create_identity("ci", "service-account", None).unwrap();
-    let mint = s.mint_token(
-        &ident.id,
-        &[Capability::parse("secrets:*:read").unwrap()],
-        None,
-        None,
-    ).unwrap();
+    let mint = s
+        .mint_token(
+            &ident.id,
+            &[Capability::parse("secrets:*:read").unwrap()],
+            None,
+            None,
+        )
+        .unwrap();
     s.revoke_token(&mint.meta.id, Some("ident_xyz")).unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "token:revoke");
     assert_eq!(row.1.as_deref(), Some("ident_xyz"));
-    assert_eq!(row.4.as_deref(), Some(format!("tokens/{}", mint.meta.id).as_str()));
+    assert_eq!(
+        row.4.as_deref(),
+        Some(format!("tokens/{}", mint.meta.id).as_str())
+    );
 }

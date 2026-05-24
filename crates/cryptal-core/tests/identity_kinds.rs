@@ -64,7 +64,14 @@ fn delete_unknown_kind_returns_not_found() {
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     use rusqlite::Connection;
     Connection::open(db)
         .unwrap()
@@ -73,7 +80,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -81,7 +97,8 @@ fn latest_audit_row(
 #[test]
 fn create_identity_kind_records_audit_event() {
     let (dir, s) = new_store();
-    s.create_identity_kind("bot", Some("Robot accounts"), Some("ident_abc")).unwrap();
+    s.create_identity_kind("bot", Some("Robot accounts"), Some("ident_abc"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "identity_kind:create");
     assert_eq!(row.1.as_deref(), Some("ident_abc"));

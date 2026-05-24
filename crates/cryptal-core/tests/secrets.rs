@@ -117,7 +117,8 @@ fn delete_then_get_404() {
     let (_d, s) = store();
     s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.delete_secret("myapp", "dev", &p("/db"), "host", None).unwrap();
+    s.delete_secret("myapp", "dev", &p("/db"), "host", None)
+        .unwrap();
     assert!(matches!(
         s.get_secret("myapp", "dev", &p("/db"), "host", false, false),
         Err(CoreError::NotFound(_))
@@ -172,8 +173,10 @@ fn list_recursive_does_not_match_underscore_wildcard_siblings() {
     // Regression: SQL LIKE treats `_` as a single-char wildcard.
     // Listing recursively from /db_test must NOT pick up /dbatest's secrets.
     let (_d, s) = store();
-    s.create_folder("myapp", "dev", &p("/"), "db_test", None).unwrap();
-    s.create_folder("myapp", "dev", &p("/"), "dbatest", None).unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "db_test", None)
+        .unwrap();
+    s.create_folder("myapp", "dev", &p("/"), "dbatest", None)
+        .unwrap();
     s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value", None, None)
         .unwrap();
     s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value", None, None)
@@ -492,7 +495,14 @@ fn restore_version_persists_actor_id() {
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     Connection::open(db)
         .unwrap()
         .query_row(
@@ -500,7 +510,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -523,7 +542,10 @@ fn put_secret_records_audit_event() {
     assert_eq!(row.1.as_deref(), Some("ident_abc"));
     assert!(row.2.is_some());
     assert!(row.3.is_some());
-    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/secrets/db/postgres/host"));
+    assert_eq!(
+        row.4.as_deref(),
+        Some("projects/myapp/environments/dev/secrets/db/postgres/host")
+    );
     let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
     assert_eq!(m["version"], 1);
 }
@@ -531,16 +553,8 @@ fn put_secret_records_audit_event() {
 #[test]
 fn delete_secret_records_audit_event() {
     let (dir, s) = store();
-    s.put_secret(
-        "myapp",
-        "dev",
-        &p("/db/postgres"),
-        "host",
-        "v1",
-        None,
-        None,
-    )
-    .unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, None)
+        .unwrap();
     s.delete_secret(
         "myapp",
         "dev",
@@ -552,14 +566,19 @@ fn delete_secret_records_audit_event() {
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "secret:delete");
     assert_eq!(row.1.as_deref(), Some("ident_xyz"));
-    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/secrets/db/postgres/host"));
+    assert_eq!(
+        row.4.as_deref(),
+        Some("projects/myapp/environments/dev/secrets/db/postgres/host")
+    );
 }
 
 #[test]
 fn restore_version_records_audit_event() {
     let (dir, s) = store();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, None).unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, None)
+        .unwrap();
     s.restore_version(
         "myapp",
         "dev",

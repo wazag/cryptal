@@ -63,7 +63,8 @@ fn valid_colors_accepted() {
     s.create_tag("myapp", "t1", Some("#fff"), None).unwrap();
     s.create_tag("myapp", "t2", Some("#fff0"), None).unwrap();
     s.create_tag("myapp", "t3", Some("#ffffff"), None).unwrap();
-    s.create_tag("myapp", "t4", Some("#ffffff00"), None).unwrap();
+    s.create_tag("myapp", "t4", Some("#ffffff00"), None)
+        .unwrap();
     s.create_tag("myapp", "t5", None, None).unwrap();
 }
 
@@ -265,8 +266,15 @@ fn attach_tag_persists_actor_id_and_timestamp() {
     use rusqlite::Connection;
     let (dir, s) = store_with_secret();
     s.create_tag("myapp", "prod", None, None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", Some("ident_abc"))
-        .unwrap();
+    s.attach_tag(
+        "myapp",
+        "dev",
+        &pp("/db"),
+        "host",
+        "prod",
+        Some("ident_abc"),
+    )
+    .unwrap();
     let row: (Option<String>, Option<i64>) = Connection::open(dir.path().join("cryptal.db"))
         .unwrap()
         .query_row(
@@ -300,7 +308,14 @@ fn attach_tag_with_none_actor_still_sets_timestamp() {
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     use rusqlite::Connection;
     Connection::open(db)
         .unwrap()
@@ -309,7 +324,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -317,7 +341,8 @@ fn latest_audit_row(
 #[test]
 fn create_tag_records_audit_event() {
     let (dir, s) = store();
-    s.create_tag("myapp", "critical", Some("#ff0000"), Some("ident_abc")).unwrap();
+    s.create_tag("myapp", "critical", Some("#ff0000"), Some("ident_abc"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "tag:create");
     assert_eq!(row.1.as_deref(), Some("ident_abc"));
@@ -333,7 +358,14 @@ fn create_tag_records_audit_event() {
 fn update_tag_records_audit_event() {
     let (dir, s) = store();
     s.create_tag("myapp", "critical", None, None).unwrap();
-    s.update_tag("myapp", "critical", None, Some("#00ff00"), Some("ident_xyz")).unwrap();
+    s.update_tag(
+        "myapp",
+        "critical",
+        None,
+        Some("#00ff00"),
+        Some("ident_xyz"),
+    )
+    .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "tag:update");
     assert_eq!(row.1.as_deref(), Some("ident_xyz"));
@@ -345,7 +377,8 @@ fn update_tag_records_audit_event() {
 fn delete_tag_records_audit_event() {
     let (dir, s) = store();
     s.create_tag("myapp", "critical", None, None).unwrap();
-    s.delete_tag("myapp", "critical", Some("ident_del")).unwrap();
+    s.delete_tag("myapp", "critical", Some("ident_del"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "tag:delete");
     assert_eq!(row.1.as_deref(), Some("ident_del"));
@@ -356,13 +389,24 @@ fn delete_tag_records_audit_event() {
 fn attach_tag_records_audit_event() {
     let (dir, s) = store_with_secret();
     s.create_tag("myapp", "critical", None, None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "critical", Some("ident_at")).unwrap();
+    s.attach_tag(
+        "myapp",
+        "dev",
+        &pp("/db"),
+        "host",
+        "critical",
+        Some("ident_at"),
+    )
+    .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "tag:attach");
     assert_eq!(row.1.as_deref(), Some("ident_at"));
     assert!(row.2.is_some());
     assert!(row.3.is_some());
-    assert_eq!(row.4.as_deref(), Some("projects/myapp/environments/dev/secrets/db/host"));
+    assert_eq!(
+        row.4.as_deref(),
+        Some("projects/myapp/environments/dev/secrets/db/host")
+    );
     let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
     assert_eq!(m["tag"], "critical");
 }
@@ -371,8 +415,17 @@ fn attach_tag_records_audit_event() {
 fn detach_tag_records_audit_event() {
     let (dir, s) = store_with_secret();
     s.create_tag("myapp", "critical", None, None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "critical", None).unwrap();
-    s.detach_tag("myapp", "dev", &pp("/db"), "host", "critical", Some("ident_det")).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "critical", None)
+        .unwrap();
+    s.detach_tag(
+        "myapp",
+        "dev",
+        &pp("/db"),
+        "host",
+        "critical",
+        Some("ident_det"),
+    )
+    .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "tag:detach");
     assert_eq!(row.1.as_deref(), Some("ident_det"));

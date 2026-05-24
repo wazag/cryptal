@@ -7,7 +7,12 @@ use rusqlite::params;
 use ulid::Ulid;
 
 impl Storage {
-    pub fn create_project(&self, slug: &str, name: &str, actor_id: Option<&str>) -> Result<Project> {
+    pub fn create_project(
+        &self,
+        slug: &str,
+        name: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Project> {
         validate_slug(slug)?;
         let id = Ulid::new().to_string();
         let now = now_ms();

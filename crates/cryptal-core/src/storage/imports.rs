@@ -208,10 +208,18 @@ impl Storage {
         let new_recursive_int = new_recursive.map(|b| if b { 1 } else { 0 });
 
         let mut changed_fields: Vec<&str> = Vec::new();
-        if new_source_env.is_some()  { changed_fields.push("source_env"); }
-        if new_source_path.is_some() { changed_fields.push("source_path"); }
-        if new_recursive.is_some()   { changed_fields.push("recursive"); }
-        if new_position.is_some()    { changed_fields.push("position"); }
+        if new_source_env.is_some() {
+            changed_fields.push("source_env");
+        }
+        if new_source_path.is_some() {
+            changed_fields.push("source_path");
+        }
+        if new_recursive.is_some() {
+            changed_fields.push("recursive");
+        }
+        if new_position.is_some() {
+            changed_fields.push("position");
+        }
 
         self.with_tx(|c| {
             let rows_changed = c.execute(
@@ -232,9 +240,8 @@ impl Storage {
             if rows_changed == 0 {
                 return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
             }
-            let resource_path = format!(
-                "projects/{project_slug}/environments/{env_slug}/imports/{import_id}"
-            );
+            let resource_path =
+                format!("projects/{project_slug}/environments/{env_slug}/imports/{import_id}");
             self.record_event(
                 c,
                 actor_id,
@@ -311,9 +318,8 @@ impl Storage {
             if rows_changed == 0 {
                 return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
             }
-            let resource_path = format!(
-                "projects/{project_slug}/environments/{env_slug}/imports/{import_id}"
-            );
+            let resource_path =
+                format!("projects/{project_slug}/environments/{env_slug}/imports/{import_id}");
             self.record_event(
                 c,
                 actor_id,

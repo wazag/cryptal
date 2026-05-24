@@ -54,7 +54,9 @@ async fn mint(
         .iter()
         .map(|c| Capability::parse(c))
         .collect::<Result<_, _>>()?;
-    let m = s.storage.mint_token(&identity_id, &caps, req.expires_at, actor_id)?;
+    let m = s
+        .storage
+        .mint_token(&identity_id, &caps, req.expires_at, actor_id)?;
     Ok(Json(AccessTokenMintResponse {
         token: m.token,
         meta: meta_to_dto(m.meta),

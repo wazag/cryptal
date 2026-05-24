@@ -29,7 +29,9 @@ fn project_create_seeds_three_envs_with_root_folders() {
 fn create_custom_env() {
     let (_d, s) = store();
     s.create_project("myapp", "My App", None).unwrap();
-    let qa = s.create_environment("myapp", "qa", "QA", None, None).unwrap();
+    let qa = s
+        .create_environment("myapp", "qa", "QA", None, None)
+        .unwrap();
     assert_eq!(qa.position, 3);
     let envs = s.list_environments("myapp").unwrap();
     assert_eq!(envs.len(), 4);
@@ -83,7 +85,14 @@ use rusqlite::Connection;
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     Connection::open(db)
         .unwrap()
         .query_row(
@@ -91,7 +100,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -117,8 +135,14 @@ fn create_environment_records_audit_event() {
 fn update_environment_records_audit_event() {
     let (dir, s) = new_store();
     s.create_project("myapp", "My App", None).unwrap();
-    s.update_environment("myapp", "dev", Some("Development!"), None, Some("ident_xyz"))
-        .unwrap();
+    s.update_environment(
+        "myapp",
+        "dev",
+        Some("Development!"),
+        None,
+        Some("ident_xyz"),
+    )
+    .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "environment:update");
     assert_eq!(row.1.as_deref(), Some("ident_xyz"));
@@ -130,7 +154,8 @@ fn update_environment_records_audit_event() {
 fn delete_environment_records_audit_event() {
     let (dir, s) = new_store();
     s.create_project("myapp", "My App", None).unwrap();
-    s.delete_environment("myapp", "dev", Some("ident_zzz")).unwrap();
+    s.delete_environment("myapp", "dev", Some("ident_zzz"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "environment:delete");
     assert_eq!(row.1.as_deref(), Some("ident_zzz"));

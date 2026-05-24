@@ -106,7 +106,10 @@ impl Storage {
                 "secret:put",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{name}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{name}",
+                    path.as_str()
+                ),
                 serde_json::json!({"version": version}),
             )?;
             Ok(Secret {
@@ -315,7 +318,10 @@ impl Storage {
                 "secret:delete",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{name}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{name}",
+                    path.as_str()
+                ),
                 serde_json::json!({}),
             )?;
             Ok(())
@@ -548,7 +554,10 @@ impl Storage {
                 "secret:restore",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/secrets{}/{name}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{name}",
+                    path.as_str()
+                ),
                 serde_json::json!({"restored_from": version, "new_version": new_version}),
             )?;
 

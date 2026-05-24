@@ -52,7 +52,14 @@ use rusqlite::Connection;
 #[allow(dead_code)]
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     Connection::open(db)
         .unwrap()
         .query_row(
@@ -60,7 +67,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -68,7 +84,8 @@ fn latest_audit_row(
 #[test]
 fn create_project_records_audit_event() {
     let (dir, s) = new_store();
-    s.create_project("myapp", "My App", Some("ident_abc")).unwrap();
+    s.create_project("myapp", "My App", Some("ident_abc"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "project:create");
     assert_eq!(row.1.as_deref(), Some("ident_abc"));
@@ -83,7 +100,8 @@ fn create_project_records_audit_event() {
 fn update_project_records_audit_event() {
     let (dir, s) = new_store();
     s.create_project("myapp", "My App", None).unwrap();
-    s.update_project_name("myapp", "Renamed", Some("ident_xyz")).unwrap();
+    s.update_project_name("myapp", "Renamed", Some("ident_xyz"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "project:update");
     assert_eq!(row.1.as_deref(), Some("ident_xyz"));

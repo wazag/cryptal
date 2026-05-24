@@ -5,15 +5,24 @@ fn setup_for_import() -> (tempfile::TempDir, Storage, FolderPath) {
     let dir = tempdir().unwrap();
     let s = Storage::open(dir.path().join("cryptal.db"), Key32::random()).unwrap();
     s.create_project("myapp", "My App", None).unwrap();
-    s.create_folder("myapp", "dev", &FolderPath::root(), "a", None).unwrap();
-    s.create_folder("myapp", "staging", &FolderPath::root(), "shared", None).unwrap();
+    s.create_folder("myapp", "dev", &FolderPath::root(), "a", None)
+        .unwrap();
+    s.create_folder("myapp", "staging", &FolderPath::root(), "shared", None)
+        .unwrap();
     let parent_path = FolderPath::parse("/a").unwrap();
     (dir, s, parent_path)
 }
 
 fn latest_audit_row(
     db: &std::path::Path,
-) -> (String, Option<String>, Option<String>, Option<String>, Option<String>, String) {
+) -> (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+) {
     use rusqlite::Connection;
     Connection::open(db)
         .unwrap()
@@ -22,7 +31,16 @@ fn latest_audit_row(
                FROM audit_log
               ORDER BY rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
         )
         .unwrap()
 }
@@ -77,12 +95,22 @@ fn import_crud_round_trip() {
     assert_eq!(list.len(), 1);
 
     let updated = s
-        .update_folder_import("myapp", "dev", &imp.id, None, None, Some(true), Some(5), None)
+        .update_folder_import(
+            "myapp",
+            "dev",
+            &imp.id,
+            None,
+            None,
+            Some(true),
+            Some(5),
+            None,
+        )
         .unwrap();
     assert!(updated.source_recursive);
     assert_eq!(updated.position, 5);
 
-    s.delete_folder_import("myapp", "dev", &imp.id, None).unwrap();
+    s.delete_folder_import("myapp", "dev", &imp.id, None)
+        .unwrap();
     let after = s.list_folder_imports("myapp", "dev", &pp("/a")).unwrap();
     assert_eq!(after.len(), 0);
 }
@@ -155,7 +183,16 @@ fn self_loop_import_rejected() {
     let (_d, s) = store_two_envs();
     // /a in dev imports from /a in dev — self-loop.
     assert!(matches!(
-        s.create_folder_import("myapp", "dev", &pp("/a"), "dev", &pp("/a"), false, None, None),
+        s.create_folder_import(
+            "myapp",
+            "dev",
+            &pp("/a"),
+            "dev",
+            &pp("/a"),
+            false,
+            None,
+            None
+        ),
         Err(CoreError::Invalid(_))
     ));
 }
@@ -598,7 +635,8 @@ fn delete_folder_import_records_audit_event() {
             None,
         )
         .unwrap();
-    s.delete_folder_import("myapp", "dev", &imp.id, Some("ident_zzz")).unwrap();
+    s.delete_folder_import("myapp", "dev", &imp.id, Some("ident_zzz"))
+        .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
     assert_eq!(row.0, "import:delete");
     assert_eq!(row.1.as_deref(), Some("ident_zzz"));

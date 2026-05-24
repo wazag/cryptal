@@ -108,6 +108,7 @@ async fn destroy(
     identity: Option<Extension<Identity>>,
 ) -> Result<StatusCode, ApiError> {
     let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
-    s.storage.delete_folder_import(&project, &env, &id, actor_id)?;
+    s.storage
+        .delete_folder_import(&project, &env, &id, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }

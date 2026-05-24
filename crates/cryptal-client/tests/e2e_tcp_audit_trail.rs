@@ -11,7 +11,10 @@ fn free_port() -> u16 {
 
 async fn wait_tcp_listening(port: u16) {
     for _ in 0..50 {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .is_ok()
+        {
             return;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -64,11 +67,16 @@ async fn tcp_full_audit_trail_captures_authenticated_actor() {
     let mut child = Command::cargo_bin("cryptal-daemon")
         .unwrap()
         .env("CRYPTAL_ROOT_KEY", &rk_b64)
-        .arg("--data-dir").arg(&data_dir)
-        .arg("--socket").arg(&sock)
-        .arg("--listen-tcp").arg(format!("127.0.0.1:{port}"))
-        .arg("--tls-cert").arg(&cert_path)
-        .arg("--tls-key").arg(&key_path)
+        .arg("--data-dir")
+        .arg(&data_dir)
+        .arg("--socket")
+        .arg(&sock)
+        .arg("--listen-tcp")
+        .arg(format!("127.0.0.1:{port}"))
+        .arg("--tls-cert")
+        .arg(&cert_path)
+        .arg("--tls-key")
+        .arg(&key_path)
         .spawn()
         .unwrap();
     wait_socket(&sock).await;
@@ -76,8 +84,14 @@ async fn tcp_full_audit_trail_captures_authenticated_actor() {
 
     // Set up identity + token via UDS (no audit actor for UDS calls).
     let uds = Client::unix(&sock);
-    let ident = uds.create_identity("ci-audit", "service-account").await.unwrap();
-    let mint = uds.mint_token(&ident.id, &["*:*:*".to_string()], None).await.unwrap();
+    let ident = uds
+        .create_identity("ci-audit", "service-account")
+        .await
+        .unwrap();
+    let mint = uds
+        .mint_token(&ident.id, &["*:*:*".to_string()], None)
+        .await
+        .unwrap();
 
     // Perform mutations over TCP — every one should be captured with actor_id == ident.id.
     let tcp = Client::tcp(&format!("https://127.0.0.1:{port}"))
@@ -88,30 +102,40 @@ async fn tcp_full_audit_trail_captures_authenticated_actor() {
         .unwrap();
     tcp.create_project("myapp", "My App").await.unwrap();
     tcp.create_folder("myapp", "dev", "/", "db").await.unwrap();
-    tcp.put_secret("myapp", "dev", "/db", "host", "v1", None).await.unwrap();
-    tcp.put_secret("myapp", "dev", "/db", "host", "v2", None).await.unwrap();
+    tcp.put_secret("myapp", "dev", "/db", "host", "v1", None)
+        .await
+        .unwrap();
+    tcp.put_secret("myapp", "dev", "/db", "host", "v2", None)
+        .await
+        .unwrap();
     tcp.create_tag("myapp", "critical", None).await.unwrap();
-    tcp.attach_tag("myapp", "dev", "/db", "host", "critical").await.unwrap();
+    tcp.attach_tag("myapp", "dev", "/db", "host", "critical")
+        .await
+        .unwrap();
 
     // Open the daemon's sqlite directly and assert.
     let c = Connection::open(data_dir.join("cryptal.db")).unwrap();
 
-    let with_actor: i64 = c.query_row(
-        "SELECT COUNT(*) FROM audit_log WHERE actor_id = ?1",
-        rusqlite::params![&ident.id],
-        |r| r.get(0),
-    ).unwrap();
+    let with_actor: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE actor_id = ?1",
+            rusqlite::params![&ident.id],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert!(
         with_actor >= 6,
         "expected >=6 actor-attributed rows (project, folder, 2x secret, tag, attach), got {with_actor}"
     );
 
     // Plaintext-leak check: no row's metadata may contain "cryp_".
-    let leaks: i64 = c.query_row(
-        "SELECT COUNT(*) FROM audit_log WHERE metadata_json LIKE '%cryp_%'",
-        [],
-        |r| r.get(0),
-    ).unwrap();
+    let leaks: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE metadata_json LIKE '%cryp_%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
     assert_eq!(leaks, 0, "audit metadata leaked plaintext token marker");
 
     child.kill().ok();

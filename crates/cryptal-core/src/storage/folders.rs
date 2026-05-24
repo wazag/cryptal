@@ -172,15 +172,22 @@ impl Storage {
                 ],
             )?;
             let mut changed: Vec<&str> = Vec::new();
-            if new_name.is_some()        { changed.push("name"); }
-            if new_parent_path.is_some() { changed.push("parent_path"); }
+            if new_name.is_some() {
+                changed.push("name");
+            }
+            if new_parent_path.is_some() {
+                changed.push("parent_path");
+            }
             self.record_event(
                 c,
                 actor_id,
                 "folder:update",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/folders{}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/folders{}",
+                    path.as_str()
+                ),
                 serde_json::json!({"changed": changed}),
             )?;
             Ok(())
@@ -208,7 +215,10 @@ impl Storage {
                 "folder:delete",
                 Some(&project_id),
                 Some(&env_id),
-                &format!("projects/{project_slug}/environments/{env_slug}/folders{}", path.as_str()),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/folders{}",
+                    path.as_str()
+                ),
                 serde_json::json!({}),
             )?;
             Ok(())

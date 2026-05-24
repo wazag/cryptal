@@ -56,7 +56,9 @@ async fn create(
     Json(req): Json<CreateIdentityRequest>,
 ) -> Result<Json<IdentityDto>, ApiError> {
     let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
-    Ok(Json(to_dto(s.storage.create_identity(&req.name, &req.kind, actor_id)?)))
+    Ok(Json(to_dto(
+        s.storage.create_identity(&req.name, &req.kind, actor_id)?,
+    )))
 }
 
 async fn list(State(s): State<AppState>) -> Result<Json<ListIdentitiesResponse>, ApiError> {
