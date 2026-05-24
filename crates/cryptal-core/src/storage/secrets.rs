@@ -12,6 +12,7 @@ const SECRET_TYPE: &str = "shared";
 
 impl Storage {
     /// Upsert: create if absent, otherwise bump version + update value.
+    #[allow(clippy::too_many_arguments)]
     pub fn put_secret(
         &self,
         project_slug: &str,
@@ -20,6 +21,7 @@ impl Storage {
         name: &str,
         value: &str,
         comment: Option<&str>,
+        actor_id: Option<&str>,
     ) -> Result<Secret> {
         validate_secret_name(name)?;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
@@ -85,8 +87,8 @@ impl Storage {
             }
             c.execute(
                 "INSERT INTO secret_version
-                   (id, secret_id, version, value_ct, value_nonce, comment, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                   (id, secret_id, version, value_ct, value_nonce, comment, actor_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     Ulid::new().to_string(),
                     secret_id,
@@ -94,6 +96,7 @@ impl Storage {
                     ct,
                     nonce.to_vec(),
                     comment,
+                    actor_id,
                     now
                 ],
             )?;
@@ -419,6 +422,7 @@ impl Storage {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn restore_version(
         &self,
         project_slug: &str,
@@ -427,6 +431,7 @@ impl Storage {
         name: &str,
         version: i64,
         comment: Option<&str>,
+        actor_id: Option<&str>,
     ) -> Result<Secret> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
@@ -493,8 +498,8 @@ impl Storage {
             // 6. Insert new secret_version row.
             c.execute(
                 "INSERT INTO secret_version
-                   (id, secret_id, version, value_ct, value_nonce, comment, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                   (id, secret_id, version, value_ct, value_nonce, comment, actor_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     Ulid::new().to_string(),
                     secret_id,
@@ -502,6 +507,7 @@ impl Storage {
                     new_ct,
                     new_nonce.to_vec(),
                     effective_comment,
+                    actor_id,
                     now
                 ],
             )?;

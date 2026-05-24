@@ -32,6 +32,7 @@ fn put_then_get_round_trip() {
             "host",
             "localhost",
             None,
+            None,
         )
         .unwrap();
     assert_eq!(put.current_version, 1);
@@ -45,10 +46,10 @@ fn put_then_get_round_trip() {
 #[test]
 fn put_again_bumps_version() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, None)
         .unwrap();
     let v2 = s
-        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None)
+        .put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, None)
         .unwrap();
     assert_eq!(v2.current_version, 2);
     let got = s
@@ -61,10 +62,18 @@ fn put_again_bumps_version() {
 #[test]
 fn list_folder_only() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "inner",
+        None,
+        None,
+    )
+    .unwrap();
     let outer = s
         .list_secrets("myapp", "dev", &p("/db"), false, false, &[], false)
         .unwrap();
@@ -75,10 +84,18 @@ fn list_folder_only() {
 #[test]
 fn list_recursive_walks_subtree() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "outer", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "inner", None)
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "inner",
+        None,
+        None,
+    )
+    .unwrap();
     let all = s
         .list_secrets("myapp", "dev", &p("/db"), true, false, &[], false)
         .unwrap();
@@ -97,7 +114,7 @@ fn list_recursive_walks_subtree() {
 #[test]
 fn delete_then_get_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
     s.delete_secret("myapp", "dev", &p("/db"), "host").unwrap();
     assert!(matches!(
@@ -110,7 +127,7 @@ fn delete_then_get_404() {
 fn missing_folder_404() {
     let (_d, s) = store();
     assert!(matches!(
-        s.put_secret("myapp", "dev", &p("/missing"), "x", "y", None),
+        s.put_secret("myapp", "dev", &p("/missing"), "x", "y", None, None),
         Err(CoreError::NotFound(_))
     ));
 }
@@ -119,7 +136,7 @@ fn missing_folder_404() {
 fn invalid_secret_name_rejected() {
     let (_d, s) = store();
     assert!(matches!(
-        s.put_secret("myapp", "dev", &p("/db"), "Bad Name!", "x", None),
+        s.put_secret("myapp", "dev", &p("/db"), "Bad Name!", "x", None, None),
         Err(CoreError::Invalid(_))
     ));
 }
@@ -132,7 +149,7 @@ fn tampered_ciphertext_fails() {
     s.create_project("myapp", "My App").unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "localhost", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "localhost", None, None)
         .unwrap();
     {
         let conn = rusqlite::Connection::open(dir.path().join("cryptal.db")).unwrap();
@@ -156,9 +173,9 @@ fn list_recursive_does_not_match_underscore_wildcard_siblings() {
     let (_d, s) = store();
     s.create_folder("myapp", "dev", &p("/"), "db_test").unwrap();
     s.create_folder("myapp", "dev", &p("/"), "dbatest").unwrap();
-    s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value", None)
+    s.put_secret("myapp", "dev", &p("/db_test"), "k", "u_value", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value", None)
+    s.put_secret("myapp", "dev", &p("/dbatest"), "k", "a_value", None, None)
         .unwrap();
 
     let listed = s
@@ -181,6 +198,7 @@ fn comment_on_put_persists_to_version_row() {
             "host",
             "v1",
             Some("initial setup"),
+            None,
         )
         .unwrap();
     assert_eq!(put.current_version, 1);
@@ -202,11 +220,19 @@ fn comment_on_put_persists_to_version_row() {
 fn list_versions_returns_desc_order() {
     let (_d, s) = store();
     // store() already creates /db and /db/postgres
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("dns flip"))
-        .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None)
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db"),
+        "host",
+        "v2",
+        Some("dns flip"),
+        None,
+    )
+    .unwrap();
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None, None)
         .unwrap();
 
     let versions = s.list_versions("myapp", "dev", &p("/db"), "host").unwrap();
@@ -221,11 +247,11 @@ fn list_versions_returns_desc_order() {
 #[test]
 fn list_versions_excludes_other_secrets() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "h1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "h1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "h2", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "h2", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "port", "5432", None)
+    s.put_secret("myapp", "dev", &p("/db"), "port", "5432", None, None)
         .unwrap();
 
     let host_versions = s.list_versions("myapp", "dev", &p("/db"), "host").unwrap();
@@ -246,10 +272,18 @@ fn list_versions_missing_secret_404() {
 #[test]
 fn get_version_decrypts_old_value() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", Some("rotation"))
-        .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db"),
+        "host",
+        "v2",
+        Some("rotation"),
+        None,
+    )
+    .unwrap();
 
     let v1 = s.get_version("myapp", "dev", &p("/db"), "host", 1).unwrap();
     assert_eq!(v1.value, "v1");
@@ -264,7 +298,7 @@ fn get_version_decrypts_old_value() {
 #[test]
 fn get_version_missing_version_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
     assert!(matches!(
         s.get_version("myapp", "dev", &p("/db"), "host", 99),
@@ -284,15 +318,15 @@ fn get_version_missing_secret_404() {
 #[test]
 fn restore_version_creates_new_live_version() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v3", None, None)
         .unwrap();
 
     let restored = s
-        .restore_version("myapp", "dev", &p("/db"), "host", 1, None)
+        .restore_version("myapp", "dev", &p("/db"), "host", 1, None, None)
         .unwrap();
     assert_eq!(restored.current_version, 4);
 
@@ -311,11 +345,11 @@ fn restore_version_creates_new_live_version() {
 #[test]
 fn restore_version_default_comment() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None, None)
         .unwrap();
-    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None)
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None, None)
         .unwrap();
 
     let v3 = s.get_version("myapp", "dev", &p("/db"), "host", 3).unwrap();
@@ -325,9 +359,9 @@ fn restore_version_default_comment() {
 #[test]
 fn restore_version_user_comment_overrides_default() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None, None)
         .unwrap();
     s.restore_version(
         "myapp",
@@ -336,6 +370,7 @@ fn restore_version_user_comment_overrides_default() {
         "host",
         1,
         Some("reverting bad push"),
+        None,
     )
     .unwrap();
 
@@ -350,11 +385,11 @@ fn restore_version_aad_binds_to_new_version_not_old() {
     // live row would fail AEAD verification (AAD says v3, ciphertext was
     // sealed for v1).
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v2", None, None)
         .unwrap();
-    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None)
+    s.restore_version("myapp", "dev", &p("/db"), "host", 1, None, None)
         .unwrap();
 
     // If AAD were wrong, get_secret would return CoreError::Crypto.
@@ -368,10 +403,88 @@ fn restore_version_aad_binds_to_new_version_not_old() {
 #[test]
 fn restore_version_missing_404() {
     let (_d, s) = store();
-    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &p("/db"), "host", "v1", None, None)
         .unwrap();
     assert!(matches!(
-        s.restore_version("myapp", "dev", &p("/db"), "host", 99, None),
+        s.restore_version("myapp", "dev", &p("/db"), "host", 99, None, None),
         Err(CoreError::NotFound(_))
     ));
+}
+
+use rusqlite::Connection;
+
+#[test]
+fn put_secret_persists_actor_id() {
+    let (dir, s) = store();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "localhost",
+        None,
+        Some("ident_abc"),
+    )
+    .unwrap();
+    let actor: Option<String> = Connection::open(dir.path().join("cryptal.db"))
+        .unwrap()
+        .query_row(
+            "SELECT actor_id FROM secret_version ORDER BY created_at DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(actor.as_deref(), Some("ident_abc"));
+}
+
+#[test]
+fn put_secret_with_none_actor_persists_null() {
+    let (dir, s) = store();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "localhost",
+        None,
+        None,
+    )
+    .unwrap();
+    let actor: Option<String> = Connection::open(dir.path().join("cryptal.db"))
+        .unwrap()
+        .query_row(
+            "SELECT actor_id FROM secret_version ORDER BY created_at DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(actor.is_none(), "expected NULL, got {actor:?}");
+}
+
+#[test]
+fn restore_version_persists_actor_id() {
+    let (dir, s) = store();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, None)
+        .unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, None)
+        .unwrap();
+    s.restore_version(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        1,
+        None,
+        Some("ident_xyz"),
+    )
+    .unwrap();
+    let actor: Option<String> = Connection::open(dir.path().join("cryptal.db"))
+        .unwrap()
+        .query_row(
+            "SELECT actor_id FROM secret_version ORDER BY version DESC LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(actor.as_deref(), Some("ident_xyz"));
 }

@@ -100,6 +100,7 @@ fn store_with_secret() -> (tempfile::TempDir, Storage) {
         "host",
         "v1",
         None,
+        None,
     )
     .unwrap();
     (dir, s)
@@ -113,10 +114,10 @@ fn pp(s: &str) -> FolderPath {
 fn attach_idempotent() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
     // Second attach is still Ok (idempotent), no AlreadyExists.
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 }
 
@@ -133,7 +134,7 @@ fn detach_idempotent_when_absent() {
 fn attach_missing_tag_404() {
     let (_d, s) = store_with_secret();
     assert!(matches!(
-        s.attach_tag("myapp", "dev", &pp("/db"), "host", "nope"),
+        s.attach_tag("myapp", "dev", &pp("/db"), "host", "nope", None),
         Err(CoreError::NotFound(_))
     ));
 }
@@ -143,7 +144,7 @@ fn attach_missing_secret_404() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", None).unwrap();
     assert!(matches!(
-        s.attach_tag("myapp", "dev", &pp("/db"), "missing", "db"),
+        s.attach_tag("myapp", "dev", &pp("/db"), "missing", "db", None),
         Err(CoreError::NotFound(_))
     ));
 }
@@ -156,10 +157,10 @@ fn delete_tag_cascades_secret_tag() {
     s.create_project("myapp", "My App").unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
-    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None, None)
         .unwrap();
     let t = s.create_tag("myapp", "db", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 
     s.delete_tag("myapp", "db").unwrap();
@@ -181,9 +182,9 @@ fn get_secret_with_tags_returns_them() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", Some("#3aa")).unwrap();
     s.create_tag("myapp", "prod", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", None)
         .unwrap();
 
     let got = s
@@ -208,15 +209,15 @@ fn list_secrets_filter_tags_and_match() {
     s.create_tag("myapp", "prod", None).unwrap();
 
     // /db/host has only "db"; excluded when filter is ["db","prod"].
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 
     // Second secret carries BOTH "db" and "prod".
-    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None)
+    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None, None)
         .unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "user", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "user", "db", None)
         .unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "user", "prod")
+    s.attach_tag("myapp", "dev", &pp("/db"), "user", "prod", None)
         .unwrap();
 
     let filter = vec!["db".to_string(), "prod".to_string()];
@@ -242,7 +243,7 @@ fn list_secrets_filter_tags_and_match() {
 fn list_secrets_include_tags_populates_them() {
     let (_d, s) = store_with_secret();
     s.create_tag("myapp", "db", None).unwrap();
-    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "db", None)
         .unwrap();
 
     let with_tags = s
@@ -257,4 +258,42 @@ fn list_secrets_include_tags_populates_them() {
         .unwrap();
     assert_eq!(without.len(), 1);
     assert!(without[0].tags.is_empty());
+}
+
+#[test]
+fn attach_tag_persists_actor_id_and_timestamp() {
+    use rusqlite::Connection;
+    let (dir, s) = store_with_secret();
+    s.create_tag("myapp", "prod", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", Some("ident_abc"))
+        .unwrap();
+    let row: (Option<String>, Option<i64>) = Connection::open(dir.path().join("cryptal.db"))
+        .unwrap()
+        .query_row(
+            "SELECT actor_id, attached_at FROM secret_tag LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row.0.as_deref(), Some("ident_abc"));
+    assert!(row.1.unwrap() > 0);
+}
+
+#[test]
+fn attach_tag_with_none_actor_still_sets_timestamp() {
+    use rusqlite::Connection;
+    let (dir, s) = store_with_secret();
+    s.create_tag("myapp", "prod", None).unwrap();
+    s.attach_tag("myapp", "dev", &pp("/db"), "host", "prod", None)
+        .unwrap();
+    let row: (Option<String>, Option<i64>) = Connection::open(dir.path().join("cryptal.db"))
+        .unwrap()
+        .query_row(
+            "SELECT actor_id, attached_at FROM secret_tag LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(row.0.is_none());
+    assert!(row.1.unwrap() > 0);
 }
