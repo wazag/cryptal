@@ -17,6 +17,7 @@ fn store_two_envs() -> (tempfile::TempDir, Storage) {
         "db_url",
         "staging-db",
         None,
+        None,
     )
     .unwrap();
     (dir, s)
@@ -238,7 +239,7 @@ fn local_secret_wins_over_imported() {
         None,
     )
     .unwrap();
-    s.put_secret("myapp", "dev", &pp("/a"), "db_url", "dev-local", None)
+    s.put_secret("myapp", "dev", &pp("/a"), "db_url", "dev-local", None, None)
         .unwrap();
 
     let got = s
@@ -253,7 +254,7 @@ fn last_position_wins_among_imports() {
     let (_d, s) = store_two_envs();
     s.create_folder("myapp", "staging", &FolderPath::root(), "alt")
         .unwrap();
-    s.put_secret("myapp", "staging", &pp("/alt"), "db_url", "alt-db", None)
+    s.put_secret("myapp", "staging", &pp("/alt"), "db_url", "alt-db", None, None)
         .unwrap();
 
     s.create_folder_import(
@@ -296,6 +297,7 @@ fn import_recursive_false_pulls_single_folder() {
         "nested_key",
         "nested-val",
         None,
+        None,
     )
     .unwrap();
     s.create_folder_import(
@@ -329,6 +331,7 @@ fn import_recursive_true_pulls_subtree() {
         "nested_key",
         "nested-val",
         None,
+        None,
     )
     .unwrap();
     s.create_folder_import(
@@ -355,7 +358,7 @@ fn transitive_chain_resolves() {
     let (_d, s) = store_two_envs();
     s.create_folder("myapp", "prod", &FolderPath::root(), "base")
         .unwrap();
-    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None)
+    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None, None)
         .unwrap();
     s.create_folder_import(
         "myapp",
@@ -421,7 +424,7 @@ fn imported_from_populated_with_direct_source() {
     let (_d, s) = store_two_envs();
     s.create_folder("myapp", "prod", &FolderPath::root(), "base")
         .unwrap();
-    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None)
+    s.put_secret("myapp", "prod", &pp("/base"), "prod_only", "prod-val", None, None)
         .unwrap();
     s.create_folder_import(
         "myapp",

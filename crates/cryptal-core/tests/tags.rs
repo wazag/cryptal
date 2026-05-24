@@ -100,6 +100,7 @@ fn store_with_secret() -> (tempfile::TempDir, Storage) {
         "host",
         "v1",
         None,
+        None,
     )
     .unwrap();
     (dir, s)
@@ -156,7 +157,7 @@ fn delete_tag_cascades_secret_tag() {
     s.create_project("myapp", "My App").unwrap();
     s.create_folder("myapp", "dev", &FolderPath::root(), "db")
         .unwrap();
-    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None)
+    s.put_secret("myapp", "dev", &pp("/db"), "host", "v1", None, None)
         .unwrap();
     let t = s.create_tag("myapp", "db", None).unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "host", "db")
@@ -212,7 +213,7 @@ fn list_secrets_filter_tags_and_match() {
         .unwrap();
 
     // Second secret carries BOTH "db" and "prod".
-    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None)
+    s.put_secret("myapp", "dev", &pp("/db"), "user", "alice", None, None)
         .unwrap();
     s.attach_tag("myapp", "dev", &pp("/db"), "user", "db")
         .unwrap();

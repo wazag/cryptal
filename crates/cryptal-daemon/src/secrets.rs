@@ -108,6 +108,7 @@ async fn put_one(
         &req.name,
         &req.value,
         req.comment.as_deref(),
+        None,
     )?;
     let full = s
         .storage
@@ -226,6 +227,7 @@ async fn restore_version(
         &name,
         req.version,
         req.comment.as_deref(),
+        None,
     )?;
     // Re-read for consistent SecretWithValueDto shape.
     let full = s
