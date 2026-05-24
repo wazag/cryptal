@@ -6,11 +6,11 @@ use rusqlite::params;
 use ulid::Ulid;
 
 impl Storage {
-    pub fn create_identity(&self, name: &str, kind: &str) -> Result<Identity> {
+    pub fn create_identity(&self, name: &str, kind: &str, actor_id: Option<&str>) -> Result<Identity> {
         validate_identity_name(name)?;
         let id = Ulid::new().to_string();
         let now = now_ms();
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             c.execute(
                 "INSERT INTO identity (id, name, kind, created_at)
                  VALUES (?1, ?2, ?3, ?4)",
@@ -24,6 +24,15 @@ impl Storage {
                 }
                 other => CoreError::Storage(other),
             })?;
+            self.record_event(
+                c,
+                actor_id,
+                "identity:create",
+                None,
+                None,
+                &format!("identities/{id}"),
+                serde_json::json!({"name": name, "kind": kind}),
+            )?;
             Ok(())
         })?;
         Ok(Identity {
@@ -81,11 +90,12 @@ impl Storage {
         id: &str,
         new_name: Option<&str>,
         new_kind: Option<&str>,
+        actor_id: Option<&str>,
     ) -> Result<Identity> {
         if let Some(name) = new_name {
             validate_identity_name(name)?;
         }
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             let changed = c
                 .execute(
                     "UPDATE identity
@@ -108,17 +118,42 @@ impl Storage {
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("identity:{id}")));
             }
+            let mut changed_fields: Vec<&str> = Vec::new();
+            if new_name.is_some() {
+                changed_fields.push("name");
+            }
+            if new_kind.is_some() {
+                changed_fields.push("kind");
+            }
+            self.record_event(
+                c,
+                actor_id,
+                "identity:update",
+                None,
+                None,
+                &format!("identities/{id}"),
+                serde_json::json!({"changed": changed_fields}),
+            )?;
             Ok(())
         })?;
         self.get_identity(id)
     }
 
-    pub fn delete_identity(&self, id: &str) -> Result<()> {
-        self.with_conn(|c| {
+    pub fn delete_identity(&self, id: &str, actor_id: Option<&str>) -> Result<()> {
+        self.with_tx(|c| {
             let changed = c.execute("DELETE FROM identity WHERE id = ?1", params![id])?;
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("identity:{id}")));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "identity:delete",
+                None,
+                None,
+                &format!("identities/{id}"),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }

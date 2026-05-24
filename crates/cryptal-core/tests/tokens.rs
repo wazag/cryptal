@@ -14,7 +14,7 @@ fn caps(strs: &[&str]) -> Vec<Capability> {
 #[test]
 fn mint_returns_plaintext_with_expected_shape() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
         .mint_token(&i.id, &caps(&["project:*:read"]), None)
         .unwrap();
@@ -29,7 +29,7 @@ fn mint_returns_plaintext_with_expected_shape() {
 #[test]
 fn verify_token_finds_owner_and_updates_last_used_at() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
         .mint_token(&i.id, &caps(&["project:*:read"]), None)
         .unwrap();
@@ -59,7 +59,7 @@ fn verify_malformed_token_returns_not_found() {
 #[test]
 fn verify_expired_token_returns_not_found() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
         .mint_token(&i.id, &caps(&["project:*:read"]), Some(0))
         .unwrap();
@@ -70,7 +70,7 @@ fn verify_expired_token_returns_not_found() {
 #[test]
 fn revoke_then_verify_returns_not_found() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
         .mint_token(&i.id, &caps(&["project:*:read"]), None)
         .unwrap();
@@ -82,7 +82,7 @@ fn revoke_then_verify_returns_not_found() {
 #[test]
 fn revoke_twice_second_is_not_found() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
         .mint_token(&i.id, &caps(&["project:*:read"]), None)
         .unwrap();
@@ -96,7 +96,7 @@ fn revoke_twice_second_is_not_found() {
 #[test]
 fn list_tokens_returns_meta_only() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     s.mint_token(&i.id, &caps(&["project:*:read"]), None)
         .unwrap();
     s.mint_token(&i.id, &caps(&["project:*:write"]), None)
@@ -111,10 +111,10 @@ fn list_tokens_returns_meta_only() {
 #[test]
 fn delete_identity_cascades_tokens() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     s.mint_token(&i.id, &caps(&["project:*:read"]), None)
         .unwrap();
-    s.delete_identity(&i.id).unwrap();
+    s.delete_identity(&i.id, None).unwrap();
     let tokens = s.list_tokens_for_identity(&i.id).unwrap();
     assert!(tokens.is_empty());
 }
@@ -122,7 +122,7 @@ fn delete_identity_cascades_tokens() {
 #[test]
 fn mint_with_empty_scope_rejected() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     assert!(matches!(
         s.mint_token(&i.id, &[], None),
         Err(CoreError::Invalid(_))
@@ -141,7 +141,7 @@ fn mint_for_unknown_identity_returns_not_found() {
 #[test]
 fn verify_token_with_scopes_returns_both() {
     let (_d, s) = new_store();
-    let i = s.create_identity("ci", "service-account").unwrap();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
     let mint = s
         .mint_token(&i.id, &caps(&["secrets:*:read"]), None)
         .unwrap();
