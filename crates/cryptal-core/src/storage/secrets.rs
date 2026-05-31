@@ -9,6 +9,7 @@ use rusqlite::{OptionalExtension, params};
 use ulid::Ulid;
 
 const SECRET_TYPE: &str = "shared";
+const PERSONAL_TYPE: &str = "personal";
 
 impl Storage {
     /// Upsert: create if absent, otherwise bump version + update value.
@@ -39,7 +40,8 @@ impl Storage {
             let existing: Option<(String, i64)> = c
                 .query_row(
                     "SELECT id, current_version FROM secret
-                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                         AND owner_identity_id IS NULL",
                     params![folder_id, name, SECRET_TYPE],
                     |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
                 )
@@ -170,7 +172,8 @@ impl Storage {
                 .query_row(
                     "SELECT id, value_ct, value_nonce, current_version, created_at, updated_at
                        FROM secret
-                      WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                      WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                        AND owner_identity_id IS NULL",
                     params![folder_id, name, SECRET_TYPE],
                     |r| {
                         Ok((
@@ -303,7 +306,8 @@ impl Storage {
         let path_string = path.as_str().to_string();
         self.with_tx(|c| {
             let changed = c.execute(
-                "DELETE FROM secret WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                "DELETE FROM secret WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                   AND owner_identity_id IS NULL",
                 params![folder_id, name, SECRET_TYPE],
             )?;
             if changed == 0 {
@@ -342,7 +346,8 @@ impl Storage {
             let secret_id: String = c
                 .query_row(
                     "SELECT id FROM secret
-                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                         AND owner_identity_id IS NULL",
                     params![folder_id, name, SECRET_TYPE],
                     |r| r.get(0),
                 )
@@ -395,7 +400,8 @@ impl Storage {
             let secret_id: String = c
                 .query_row(
                     "SELECT id FROM secret
-                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                         AND owner_identity_id IS NULL",
                     params![folder_id, name, SECRET_TYPE],
                     |r| r.get(0),
                 )
@@ -478,7 +484,8 @@ impl Storage {
             let secret_id: String = c
                 .query_row(
                     "SELECT id FROM secret
-                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3",
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                         AND owner_identity_id IS NULL",
                     params![folder_id, name, SECRET_TYPE],
                     |r| r.get(0),
                 )
@@ -572,6 +579,169 @@ impl Storage {
             })
         })
     }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_personal_secret(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        value: &str,
+        comment: Option<&str>,
+        owner_identity_id: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Secret> {
+        validate_secret_name(name)?;
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+        let now = now_ms();
+        let folder_path_string = path.as_str().to_string();
+
+        self.with_tx(|c| {
+            let folder_id = resolve_folder_id(c, &env_id, path)?;
+            let existing: Option<(String, i64)> = c
+                .query_row(
+                    "SELECT id, current_version FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                         AND owner_identity_id = ?4",
+                    params![folder_id, name, PERSONAL_TYPE, owner_identity_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+                )
+                .optional()?;
+            let (secret_id, version) = match existing {
+                Some((id, ver)) => (id, ver + 1),
+                None => (Ulid::new().to_string(), 1),
+            };
+            let aad = aad_secret_value(&secret_id, version as u32);
+            let (ct, nonce) = aead.seal(value.as_bytes(), &aad)?;
+            if version == 1 {
+                c.execute(
+                    "INSERT INTO secret (id, folder_id, name, value_ct, value_nonce, type,
+                                         owner_identity_id, current_version, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+                    params![
+                        secret_id, folder_id, name, ct, nonce.to_vec(),
+                        PERSONAL_TYPE, owner_identity_id, version, now
+                    ],
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::SqliteFailure(err, _)
+                        if err.code == rusqlite::ErrorCode::ConstraintViolation =>
+                    {
+                        CoreError::Invalid(format!(
+                            "personal secret {}/{}: constraint violation (unknown identity or duplicate)",
+                            folder_path_string, name
+                        ))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            } else {
+                c.execute(
+                    "UPDATE secret
+                        SET value_ct = ?1, value_nonce = ?2, current_version = ?3, updated_at = ?4
+                      WHERE id = ?5",
+                    params![ct, nonce.to_vec(), version, now, secret_id],
+                )?;
+            }
+            c.execute(
+                "INSERT INTO secret_version
+                   (id, secret_id, version, value_ct, value_nonce, comment, actor_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    Ulid::new().to_string(), secret_id, version, ct, nonce.to_vec(),
+                    comment, actor_id, now
+                ],
+            )?;
+            self.record_event(
+                c,
+                actor_id,
+                "personal_secret:put",
+                Some(&project_id),
+                Some(&env_id),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/personal-secrets{}/{name}",
+                    path.as_str()
+                ),
+                serde_json::json!({"version": version}),
+            )?;
+            Ok(Secret {
+                id: secret_id,
+                folder_id,
+                path: folder_path_string.clone(),
+                name: name.to_string(),
+                current_version: version,
+                created_at: now,
+                updated_at: now,
+            })
+        })
+    }
+
+    pub fn get_personal_secret(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        owner_identity_id: &str,
+    ) -> Result<SecretWithValue> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+        let path_string = path.as_str().to_string();
+
+        self.with_conn(|c| {
+            let row = c
+                .query_row(
+                    "SELECT id, value_ct, value_nonce, current_version, created_at, updated_at
+                       FROM secret
+                      WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                        AND owner_identity_id = ?4",
+                    params![folder_id, name, PERSONAL_TYPE, owner_identity_id],
+                    |r| Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, Vec<u8>>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                    )),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("personal_secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+            let (id, ct, nonce, version, created_at, updated_at) = row;
+            let aad = aad_secret_value(&id, version as u32);
+            let pt = aead.open(&ct, &nonce, &aad)?;
+            let value = String::from_utf8(pt)
+                .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+            Ok(SecretWithValue {
+                id,
+                folder_id: folder_id.clone(),
+                path: path_string.clone(),
+                name: name.to_string(),
+                value,
+                current_version: version,
+                created_at,
+                updated_at,
+                tags: Vec::new(),
+                imported_from: None,
+            })
+        })
+    }
 }
 
 fn fetch_tags_for_secret(
@@ -632,7 +802,7 @@ fn list_candidate_secrets(
              JOIN tag t       ON t.id = st.tag_id ",
         );
     }
-    sql.push_str("WHERE f.environment_id = :env AND s.type = 'shared' AND ");
+    sql.push_str("WHERE f.environment_id = :env AND s.type = 'shared' AND s.owner_identity_id IS NULL AND ");
 
     let path_str = path.as_str().to_string();
     let descendant_prefix = if !path.is_root() {
@@ -842,7 +1012,7 @@ fn list_local_secrets_in_folder(
         let mut stmt = conn.prepare(
             "SELECT id, name, value_ct, value_nonce, current_version, created_at, updated_at
                FROM secret
-              WHERE folder_id = ?1 AND type = 'shared'
+              WHERE folder_id = ?1 AND type = 'shared' AND owner_identity_id IS NULL
               ORDER BY name",
         )?;
         let rows = stmt
@@ -868,7 +1038,7 @@ fn list_local_secrets_in_folder(
            FROM secret s
            JOIN secret_tag st ON st.secret_id = s.id
            JOIN tag t       ON t.id = st.tag_id
-          WHERE s.folder_id = :folder_id AND s.type = 'shared'
+          WHERE s.folder_id = :folder_id AND s.type = 'shared' AND s.owner_identity_id IS NULL
             AND t.slug IN (",
     );
     for i in 0..filter_tags.len() {

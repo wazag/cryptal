@@ -418,6 +418,90 @@ fn restore_version_missing_404() {
 use rusqlite::Connection;
 
 #[test]
+fn put_personal_then_get_personal_round_trip() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp", "dev", &p("/db/postgres"), "host", "alice-host",
+        None, &owner.id, Some(&owner.id),
+    ).unwrap();
+    let got = s.get_personal_secret(
+        "myapp", "dev", &p("/db/postgres"), "host", &owner.id,
+    ).unwrap();
+    assert_eq!(got.value, "alice-host");
+    assert_eq!(got.current_version, 1);
+}
+
+#[test]
+fn put_personal_bumps_version() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, &owner.id, None).unwrap();
+    let v2 = s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, &owner.id, None).unwrap();
+    assert_eq!(v2.current_version, 2);
+    let got = s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id).unwrap();
+    assert_eq!(got.value, "v2");
+}
+
+#[test]
+fn get_personal_404_when_no_override() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn personal_and_shared_coexist_same_name() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_secret("myapp", "dev", &p("/db/postgres"), "host", "shared-val", None, None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "alice-val", None, &owner.id, None).unwrap();
+    let shared = s.get_secret("myapp", "dev", &p("/db/postgres"), "host", false, false).unwrap();
+    let personal = s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id).unwrap();
+    assert_eq!(shared.value, "shared-val");
+    assert_eq!(personal.value, "alice-val");
+}
+
+#[test]
+fn two_identities_independent_overrides() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    let b = s.create_identity("bob", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "A-val", None, &a.id, None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "B-val", None, &b.id, None).unwrap();
+    assert_eq!(s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id).unwrap().value, "A-val");
+    assert_eq!(s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &b.id).unwrap().value, "B-val");
+}
+
+#[test]
+fn put_personal_unknown_identity_rejected() {
+    let (_d, s) = store();
+    let err = s.put_personal_secret(
+        "myapp", "dev", &p("/db/postgres"), "host", "v", None, "ident_nope", None,
+    ).unwrap_err();
+    assert!(matches!(err, cryptal_core::CoreError::Invalid(_)), "got: {err:?}");
+}
+
+#[test]
+fn put_personal_records_audit_event() {
+    let (dir, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "secret-val", None, &owner.id, Some(&owner.id)).unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let (action, actor, meta): (String, Option<String>, String) = c.query_row(
+        "SELECT action, actor_id, metadata_json FROM audit_log WHERE action='personal_secret:put' ORDER BY rowid DESC LIMIT 1",
+        [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!(action, "personal_secret:put");
+    assert_eq!(actor.as_deref(), Some(owner.id.as_str()));
+    assert!(meta.contains("\"version\""));
+    // Plaintext must never reach audit metadata.
+    assert!(!meta.contains("secret-val"), "audit metadata leaked plaintext");
+}
+
+#[test]
 fn put_secret_persists_actor_id() {
     let (dir, s) = store();
     s.put_secret(
