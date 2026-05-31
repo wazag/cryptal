@@ -910,6 +910,28 @@ impl Storage {
         })
     }
 
+    /// Personal-shadows-shared resolver. Returns (secret, is_personal).
+    /// viewer=Some(id) with a personal override → that override (true).
+    /// Else the shared value (false). viewer=None → shared only.
+    pub fn get_secret_resolved(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        viewer_identity_id: Option<&str>,
+    ) -> Result<(SecretWithValue, bool)> {
+        if let Some(owner) = viewer_identity_id {
+            match self.get_personal_secret(project_slug, env_slug, path, name, owner) {
+                Ok(sec) => return Ok((sec, true)),
+                Err(CoreError::NotFound(_)) => {} // fall through to shared
+                Err(e) => return Err(e),
+            }
+        }
+        let shared = self.get_secret(project_slug, env_slug, path, name, false, false)?;
+        Ok((shared, false))
+    }
+
     pub fn get_personal_secret(
         &self,
         project_slug: &str,
