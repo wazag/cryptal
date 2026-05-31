@@ -15,6 +15,7 @@ impl Storage {
         identity_id: &str,
         scope: &[Capability],
         expires_at: Option<i64>,
+        actor_id: Option<&str>,
     ) -> Result<AccessTokenMint> {
         if scope.is_empty() {
             return Err(CoreError::Invalid("token scope cannot be empty".into()));
@@ -31,12 +32,24 @@ impl Storage {
         let scope_json = serde_json::to_string(&scope_strings)
             .map_err(|e| CoreError::Invalid(format!("scope serialize: {e}")))?;
 
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             c.execute(
                 "INSERT INTO access_token
                    (id, identity_id, token_hash, scope, expires_at, created_at, last_used_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
                 params![id, identity_id, phc.as_bytes(), scope_json, expires_at, now],
+            )?;
+            self.record_event(
+                c,
+                actor_id,
+                "token:mint",
+                None,
+                None,
+                &format!("tokens/{id}"),
+                serde_json::json!({
+                    "scope": scope_strings,
+                    "expires_at": expires_at,
+                }),
             )?;
             Ok(())
         })?;
@@ -89,12 +102,21 @@ impl Storage {
         })
     }
 
-    pub fn revoke_token(&self, token_id: &str) -> Result<()> {
-        self.with_conn(|c| {
+    pub fn revoke_token(&self, token_id: &str, actor_id: Option<&str>) -> Result<()> {
+        self.with_tx(|c| {
             let changed = c.execute("DELETE FROM access_token WHERE id = ?1", params![token_id])?;
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("access_token:{token_id}")));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "token:revoke",
+                None,
+                None,
+                &format!("tokens/{token_id}"),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }

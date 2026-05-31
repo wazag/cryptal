@@ -1,10 +1,11 @@
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::StatusCode,
     routing::{get, post},
 };
+use cryptal_core::Identity;
 use cryptal_proto::{
     CreateEnvironmentRequest, EnvironmentDto, ListEnvironmentsResponse, UpdateEnvironmentRequest,
 };
@@ -35,14 +36,17 @@ fn to_dto(e: cryptal_core::Environment) -> EnvironmentDto {
 
 async fn create(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(project): Path<String>,
     Json(req): Json<CreateEnvironmentRequest>,
 ) -> Result<Json<EnvironmentDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(s.storage.create_environment(
         &project,
         &req.slug,
         &req.name,
         req.position,
+        actor_id,
     )?)))
 }
 
@@ -69,21 +73,26 @@ async fn get_one(
 
 async fn update(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env)): Path<(String, String)>,
     Json(req): Json<UpdateEnvironmentRequest>,
 ) -> Result<Json<EnvironmentDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(s.storage.update_environment(
         &project,
         &env,
         req.name.as_deref(),
         req.position,
+        actor_id,
     )?)))
 }
 
 async fn destroy(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    s.storage.delete_environment(&project, &env)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    s.storage.delete_environment(&project, &env, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }

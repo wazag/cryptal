@@ -17,6 +17,7 @@ impl Storage {
         source_path: &FolderPath,
         recursive: bool,
         position: Option<i64>,
+        actor_id: Option<&str>,
     ) -> Result<FolderImport> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, parent_path)?;
@@ -37,10 +38,12 @@ impl Storage {
 
         let id = Ulid::new().to_string();
         let recursive_int = if recursive { 1 } else { 0 };
+        let source_path_string = source_path.as_str().to_string();
+        let source_env_str = source_env.to_string();
 
-        let final_position = self.with_conn(|c| {
-            if let Some(p) = position {
-                Ok(p)
+        let final_position = self.with_tx(|c| {
+            let pos = if let Some(p) = position {
+                p
             } else {
                 let max: Option<i64> = c
                     .query_row(
@@ -49,12 +52,8 @@ impl Storage {
                         |r| r.get(0),
                     )
                     .ok();
-                Ok(max.map(|m| m + 1).unwrap_or(0))
-            }
-        })?;
-
-        let source_path_string = source_path.as_str().to_string();
-        self.with_conn(|c| {
+                max.map(|m| m + 1).unwrap_or(0)
+            };
             c.execute(
                 "INSERT INTO folder_import
                    (id, folder_id, source_env_id, source_path, source_recursive, position)
@@ -65,10 +64,27 @@ impl Storage {
                     source_env_id,
                     source_path_string,
                     recursive_int,
-                    final_position,
+                    pos,
                 ],
             )?;
-            Ok(())
+            let resource_path = format!(
+                "projects/{project_slug}/environments/{env_slug}/folders{}/imports/{id}",
+                parent_path.as_str()
+            );
+            self.record_event(
+                c,
+                actor_id,
+                "import:create",
+                Some(&project_id),
+                Some(&env_id),
+                &resource_path,
+                serde_json::json!({
+                    "source_env": source_env_str,
+                    "source_path": source_path_string,
+                    "recursive": recursive,
+                }),
+            )?;
+            Ok(pos)
         })?;
 
         Ok(FolderImport {
@@ -126,6 +142,7 @@ impl Storage {
         new_source_path: Option<&FolderPath>,
         new_recursive: Option<bool>,
         new_position: Option<i64>,
+        actor_id: Option<&str>,
     ) -> Result<FolderImport> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
 
@@ -190,8 +207,22 @@ impl Storage {
 
         let new_recursive_int = new_recursive.map(|b| if b { 1 } else { 0 });
 
-        self.with_conn(|c| {
-            let changed = c.execute(
+        let mut changed_fields: Vec<&str> = Vec::new();
+        if new_source_env.is_some() {
+            changed_fields.push("source_env");
+        }
+        if new_source_path.is_some() {
+            changed_fields.push("source_path");
+        }
+        if new_recursive.is_some() {
+            changed_fields.push("recursive");
+        }
+        if new_position.is_some() {
+            changed_fields.push("position");
+        }
+
+        self.with_tx(|c| {
+            let rows_changed = c.execute(
                 "UPDATE folder_import
                     SET source_env_id    = ?1,
                         source_path      = ?2,
@@ -206,9 +237,20 @@ impl Storage {
                     import_id,
                 ],
             )?;
-            if changed == 0 {
+            if rows_changed == 0 {
                 return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
             }
+            let resource_path =
+                format!("projects/{project_slug}/environments/{env_slug}/imports/{import_id}");
+            self.record_event(
+                c,
+                actor_id,
+                "import:update",
+                Some(&project_id),
+                Some(&env_id),
+                &resource_path,
+                serde_json::json!({ "changed": changed_fields }),
+            )?;
             Ok(())
         })?;
 
@@ -248,9 +290,10 @@ impl Storage {
         project_slug: &str,
         env_slug: &str,
         import_id: &str,
+        actor_id: Option<&str>,
     ) -> Result<()> {
-        let (_, env_id) = self.lookup_env_id(project_slug, env_slug)?;
-        self.with_conn(|c| {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        self.with_tx(|c| {
             // Verify ownership: import's folder must belong to the requested env.
             let folder_env: Option<String> = c
                 .query_row(
@@ -268,13 +311,24 @@ impl Storage {
                     return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
                 }
             }
-            let changed = c.execute(
+            let rows_changed = c.execute(
                 "DELETE FROM folder_import WHERE id = ?1",
                 params![import_id],
             )?;
-            if changed == 0 {
+            if rows_changed == 0 {
                 return Err(CoreError::NotFound(format!("folder_import:{import_id}")));
             }
+            let resource_path =
+                format!("projects/{project_slug}/environments/{env_slug}/imports/{import_id}");
+            self.record_event(
+                c,
+                actor_id,
+                "import:delete",
+                Some(&project_id),
+                Some(&env_id),
+                &resource_path,
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }

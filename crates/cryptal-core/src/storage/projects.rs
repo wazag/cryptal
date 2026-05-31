@@ -7,7 +7,12 @@ use rusqlite::params;
 use ulid::Ulid;
 
 impl Storage {
-    pub fn create_project(&self, slug: &str, name: &str) -> Result<Project> {
+    pub fn create_project(
+        &self,
+        slug: &str,
+        name: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Project> {
         validate_slug(slug)?;
         let id = Ulid::new().to_string();
         let now = now_ms();
@@ -43,6 +48,15 @@ impl Storage {
                 )?;
                 super::environments::insert_root_folder(c, &env_id, now)?;
             }
+            self.record_event(
+                c,
+                actor_id,
+                "project:create",
+                Some(&id),
+                None,
+                &format!("projects/{slug}"),
+                serde_json::json!({"name": name}),
+            )?;
             Ok(())
         })?;
         Ok(Project {
@@ -98,9 +112,15 @@ impl Storage {
         })
     }
 
-    pub fn update_project_name(&self, slug: &str, new_name: &str) -> Result<Project> {
+    pub fn update_project_name(
+        &self,
+        slug: &str,
+        new_name: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Project> {
         let now = now_ms();
-        self.with_conn(|c| {
+        let project_id = self.lookup_project_id(slug)?;
+        self.with_tx(|c| {
             let changed = c.execute(
                 "UPDATE project SET name = ?1, updated_at = ?2 WHERE slug = ?3",
                 params![new_name, now, slug],
@@ -108,21 +128,39 @@ impl Storage {
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("project:{slug}")));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "project:update",
+                Some(&project_id),
+                None,
+                &format!("projects/{slug}"),
+                serde_json::json!({"changed": ["name"]}),
+            )?;
             Ok(())
         })?;
         self.get_project(slug)
     }
 
-    pub fn delete_project(&self, slug: &str) -> Result<()> {
+    pub fn delete_project(&self, slug: &str, actor_id: Option<&str>) -> Result<()> {
         let project_id = self.lookup_project_id(slug)?;
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             let changed = c.execute("DELETE FROM project WHERE slug = ?1", params![slug])?;
             if changed == 0 {
                 return Err(CoreError::NotFound(format!("project:{slug}")));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "project:delete",
+                Some(&project_id),
+                None,
+                &format!("projects/{slug}"),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })?;
-        // Drop the cached PDK so it doesn't linger until LRU eviction.
+        // Cache invalidation stays AFTER the transaction.
         self.pdk_cache().invalidate(&project_id);
         Ok(())
     }

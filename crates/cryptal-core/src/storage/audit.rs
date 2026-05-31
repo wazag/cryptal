@@ -31,4 +31,37 @@ impl Storage {
             Ok(())
         })
     }
+
+    /// Record a mutation event inside the caller's transaction.
+    /// Caller MUST hold an open Connection (typically via `with_tx`).
+    /// Errors propagate — if this fails, the caller's transaction rolls
+    /// back (unauditable mutation = refused mutation).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn record_event(
+        &self,
+        c: &rusqlite::Connection,
+        actor_id: Option<&str>,
+        action: &str,
+        project_id: Option<&str>,
+        environment_id: Option<&str>,
+        resource_path: &str,
+        metadata: serde_json::Value,
+    ) -> Result<()> {
+        c.execute(
+            "INSERT INTO audit_log
+               (id, ts, actor_id, action, project_id, environment_id, resource_path, metadata_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                Ulid::new().to_string(),
+                now_ms(),
+                actor_id,
+                action,
+                project_id,
+                environment_id,
+                resource_path,
+                metadata.to_string(),
+            ],
+        )?;
+        Ok(())
+    }
 }

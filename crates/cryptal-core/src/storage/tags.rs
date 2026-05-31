@@ -7,13 +7,19 @@ use rusqlite::params;
 use ulid::Ulid;
 
 impl Storage {
-    pub fn create_tag(&self, project_slug: &str, slug: &str, color: Option<&str>) -> Result<Tag> {
+    pub fn create_tag(
+        &self,
+        project_slug: &str,
+        slug: &str,
+        color: Option<&str>,
+        actor_id: Option<&str>,
+    ) -> Result<Tag> {
         validate_tag_slug(slug)?;
         validate_tag_color(color)?;
         let project_id = self.lookup_project_id(project_slug)?;
         let id = Ulid::new().to_string();
         let _ = now_ms(); // tag table has no timestamps in V001; unused but keeps pattern
-        self.with_conn(|c| {
+        self.with_tx(|c| {
             c.execute(
                 "INSERT INTO tag (id, project_id, slug, color) VALUES (?1, ?2, ?3, ?4)",
                 params![id, project_id, slug, color],
@@ -26,6 +32,15 @@ impl Storage {
                 }
                 other => CoreError::Storage(other),
             })?;
+            self.record_event(
+                c,
+                actor_id,
+                "tag:create",
+                Some(&project_id),
+                None,
+                &format!("projects/{project_slug}/tags/{slug}"),
+                serde_json::json!({"slug": slug, "color": color}),
+            )?;
             Ok(())
         })?;
         Ok(Tag {
@@ -87,6 +102,7 @@ impl Storage {
         slug: &str,
         new_slug: Option<&str>,
         new_color: Option<&str>,
+        actor_id: Option<&str>,
     ) -> Result<Tag> {
         if let Some(ns) = new_slug {
             validate_tag_slug(ns)?;
@@ -98,8 +114,8 @@ impl Storage {
             return self.get_tag(project_slug, slug);
         }
         let project_id = self.lookup_project_id(project_slug)?;
-        self.with_conn(|c| {
-            let changed = c
+        self.with_tx(|c| {
+            let rows_changed = c
                 .execute(
                     "UPDATE tag
                         SET slug  = COALESCE(?1, slug),
@@ -115,25 +131,50 @@ impl Storage {
                     }
                     other => CoreError::Storage(other),
                 })?;
-            if changed == 0 {
+            if rows_changed == 0 {
                 return Err(CoreError::NotFound(format!("tag:{slug}")));
             }
+            let mut changed: Vec<&str> = Vec::new();
+            if new_slug.is_some() {
+                changed.push("slug");
+            }
+            if new_color.is_some() {
+                changed.push("color");
+            }
+            self.record_event(
+                c,
+                actor_id,
+                "tag:update",
+                Some(&project_id),
+                None,
+                &format!("projects/{project_slug}/tags/{slug}"),
+                serde_json::json!({"changed": changed}),
+            )?;
             Ok(())
         })?;
         let resolved_slug = new_slug.unwrap_or(slug);
         self.get_tag(project_slug, resolved_slug)
     }
 
-    pub fn delete_tag(&self, project_slug: &str, slug: &str) -> Result<()> {
+    pub fn delete_tag(&self, project_slug: &str, slug: &str, actor_id: Option<&str>) -> Result<()> {
         let project_id = self.lookup_project_id(project_slug)?;
-        self.with_conn(|c| {
-            let changed = c.execute(
+        self.with_tx(|c| {
+            let rows_changed = c.execute(
                 "DELETE FROM tag WHERE project_id = ?1 AND slug = ?2",
                 params![project_id, slug],
             )?;
-            if changed == 0 {
+            if rows_changed == 0 {
                 return Err(CoreError::NotFound(format!("tag:{slug}")));
             }
+            self.record_event(
+                c,
+                actor_id,
+                "tag:delete",
+                Some(&project_id),
+                None,
+                &format!("projects/{project_slug}/tags/{slug}"),
+                serde_json::json!({}),
+            )?;
             Ok(())
         })
     }
@@ -187,6 +228,19 @@ impl Storage {
                  VALUES (?1, ?2, ?3, ?4)",
                 params![secret_id, tag_id, actor_id, now],
             )?;
+            // Audit emission is UNCONDITIONAL — fires even if INSERT OR IGNORE was a no-op.
+            self.record_event(
+                c,
+                actor_id,
+                "tag:attach",
+                Some(&project_id),
+                Some(&env_id),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{secret_name}",
+                    path.as_str()
+                ),
+                serde_json::json!({"tag": tag_slug}),
+            )?;
             Ok(())
         })
     }
@@ -198,6 +252,7 @@ impl Storage {
         path: &FolderPath,
         secret_name: &str,
         tag_slug: &str,
+        actor_id: Option<&str>,
     ) -> Result<()> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
@@ -222,6 +277,19 @@ impl Storage {
             c.execute(
                 "DELETE FROM secret_tag WHERE secret_id = ?1 AND tag_id = ?2",
                 params![secret_id, tag_id],
+            )?;
+            // Audit emission is UNCONDITIONAL — fires even if DELETE affected 0 rows.
+            self.record_event(
+                c,
+                actor_id,
+                "tag:detach",
+                Some(&project_id),
+                Some(&env_id),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{secret_name}",
+                    path.as_str()
+                ),
+                serde_json::json!({"tag": tag_slug}),
             )?;
             Ok(())
         })

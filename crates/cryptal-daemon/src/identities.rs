@@ -1,12 +1,12 @@
 use crate::capability::{Domain, RouteCapabilityTable, RouterCapExt};
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::{Method, StatusCode},
     routing::{get, post},
 };
-use cryptal_core::Action;
+use cryptal_core::{Action, Identity};
 use cryptal_proto::{
     CreateIdentityRequest, IdentityDto, ListIdentitiesResponse, UpdateIdentityRequest,
 };
@@ -52,10 +52,12 @@ fn to_dto(i: cryptal_core::Identity) -> IdentityDto {
 
 async fn create(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Json(req): Json<CreateIdentityRequest>,
 ) -> Result<Json<IdentityDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(
-        s.storage.create_identity(&req.name, &req.kind)?,
+        s.storage.create_identity(&req.name, &req.kind, actor_id)?,
     )))
 }
 
@@ -79,20 +81,25 @@ async fn get_one(
 
 async fn update(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(id): Path<String>,
     Json(req): Json<UpdateIdentityRequest>,
 ) -> Result<Json<IdentityDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(s.storage.update_identity(
         &id,
         req.name.as_deref(),
         req.kind.as_deref(),
+        actor_id,
     )?)))
 }
 
 async fn destroy(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(id): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    s.storage.delete_identity(&id)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    s.storage.delete_identity(&id, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }

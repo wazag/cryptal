@@ -1,12 +1,12 @@
 use crate::capability::{Domain, RouteCapabilityTable, RouterCapExt};
 use crate::{error::ApiError, state::AppState};
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::{Method, StatusCode},
     routing::{delete, post},
 };
-use cryptal_core::Action;
+use cryptal_core::{Action, Identity};
 use cryptal_proto::{CreateIdentityKindRequest, IdentityKindDto, ListIdentityKindsResponse};
 
 pub fn router(cap: &RouteCapabilityTable) -> Router<AppState> {
@@ -39,11 +39,14 @@ fn to_dto(k: cryptal_core::IdentityKind) -> IdentityKindDto {
 
 async fn create(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Json(req): Json<CreateIdentityKindRequest>,
 ) -> Result<Json<IdentityKindDto>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
     Ok(Json(to_dto(s.storage.create_identity_kind(
         &req.slug,
         req.description.as_deref(),
+        actor_id,
     )?)))
 }
 
@@ -60,8 +63,10 @@ async fn list(State(s): State<AppState>) -> Result<Json<ListIdentityKindsRespons
 
 async fn destroy(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path(slug): Path<String>,
 ) -> Result<StatusCode, ApiError> {
-    s.storage.delete_identity_kind(&slug)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    s.storage.delete_identity_kind(&slug, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
