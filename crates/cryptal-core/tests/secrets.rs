@@ -680,3 +680,66 @@ fn restore_version_records_audit_event() {
     assert_eq!(m["restored_from"], 1);
     assert_eq!(m["new_version"], 3);
 }
+
+#[test]
+fn list_personal_secrets_returns_only_owner_rows() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    let b = s.create_identity("bob", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "A1", None, &a.id, None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "port", "A2", None, &a.id, None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "B1", None, &b.id, None).unwrap();
+    let alice_list = s.list_personal_secrets("myapp", "dev", &p("/db/postgres"), &a.id).unwrap();
+    assert_eq!(alice_list.len(), 2);
+    assert!(alice_list.iter().all(|x| x.value.starts_with('A')));
+}
+
+#[test]
+fn delete_personal_secret_round_trip() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "A1", None, &a.id, None).unwrap();
+    s.delete_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id, Some(&a.id)).unwrap();
+    assert!(matches!(
+        s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn delete_personal_secret_404_when_absent() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.delete_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id, None),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn delete_personal_secret_records_audit_event() {
+    use rusqlite::Connection;
+    let (dir, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "A1", None, &a.id, None).unwrap();
+    s.delete_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id, Some(&a.id)).unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let action: String = c.query_row(
+        "SELECT action FROM audit_log WHERE action='personal_secret:delete' ORDER BY rowid DESC LIMIT 1",
+        [], |r| r.get(0)).unwrap();
+    assert_eq!(action, "personal_secret:delete");
+}
+
+#[test]
+fn delete_identity_cascades_personal_secrets() {
+    use rusqlite::Connection;
+    let (dir, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "A1", None, &a.id, None).unwrap();
+    s.delete_identity(&a.id, None).unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let cnt: i64 = c.query_row(
+        "SELECT COUNT(*) FROM secret WHERE type='personal' AND owner_identity_id=?1",
+        rusqlite::params![&a.id], |r| r.get(0)).unwrap();
+    assert_eq!(cnt, 0, "personal secrets should cascade-delete with the identity");
+}

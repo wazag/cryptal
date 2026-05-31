@@ -682,6 +682,107 @@ impl Storage {
         })
     }
 
+    pub fn list_personal_secrets(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        owner_identity_id: &str,
+    ) -> Result<Vec<SecretWithValue>> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, name, value_ct, value_nonce, current_version, created_at, updated_at
+                   FROM secret
+                  WHERE folder_id = ?1 AND type = ?2 AND owner_identity_id = ?3
+                  ORDER BY name",
+            )?;
+            let raw = stmt
+                .query_map(params![folder_id, PERSONAL_TYPE, owner_identity_id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Vec<u8>>(2)?,
+                        r.get::<_, Vec<u8>>(3)?,
+                        r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
+                        r.get::<_, i64>(6)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            let mut out = Vec::with_capacity(raw.len());
+            for (id, name, ct, nonce, version, created_at, updated_at) in raw {
+                let aad = aad_secret_value(&id, version as u32);
+                let pt = aead.open(&ct, &nonce, &aad)?;
+                let value = String::from_utf8(pt)
+                    .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+                out.push(SecretWithValue {
+                    id,
+                    folder_id: folder_id.clone(),
+                    path: path_string.clone(),
+                    name,
+                    value,
+                    current_version: version,
+                    created_at,
+                    updated_at,
+                    tags: Vec::new(),
+                    imported_from: None,
+                });
+            }
+            Ok(out)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn delete_personal_secret(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        owner_identity_id: &str,
+        actor_id: Option<&str>,
+    ) -> Result<()> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+        self.with_tx(|c| {
+            let changed = c.execute(
+                "DELETE FROM secret
+                   WHERE folder_id = ?1 AND name = ?2 AND type = ?3 AND owner_identity_id = ?4",
+                params![folder_id, name, PERSONAL_TYPE, owner_identity_id],
+            )?;
+            if changed == 0 {
+                return Err(CoreError::NotFound(format!(
+                    "personal_secret:{}/{}",
+                    path_string, name
+                )));
+            }
+            self.record_event(
+                c,
+                actor_id,
+                "personal_secret:delete",
+                Some(&project_id),
+                Some(&env_id),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/personal-secrets{}/{name}",
+                    path.as_str()
+                ),
+                serde_json::json!({}),
+            )?;
+            Ok(())
+        })
+    }
+
     pub fn get_personal_secret(
         &self,
         project_slug: &str,
