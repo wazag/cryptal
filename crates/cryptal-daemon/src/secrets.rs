@@ -20,6 +20,8 @@ struct GetQuery {
     include_tags: bool,
     #[serde(default)]
     include_imports: bool,
+    #[serde(default)]
+    resolve: bool,
 }
 
 #[derive(Deserialize)]
@@ -66,9 +68,21 @@ pub fn router() -> Router<AppState> {
             "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}",
             put(attach_tag).delete(detach_tag),
         )
+        .route(
+            "/v1/projects/{project}/environments/{env}/personal-secrets",
+            put(put_personal).get(list_personal),
+        )
+        .route(
+            "/v1/projects/{project}/environments/{env}/personal-secrets/{name}",
+            get(get_personal).delete(destroy_personal),
+        )
+        .route(
+            "/v1/projects/{project}/environments/{env}/personal-secrets/{name}/restore",
+            post(restore_personal),
+        )
 }
 
-fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
+fn to_dto(s: cryptal_core::SecretWithValue, is_personal: bool) -> SecretWithValueDto {
     SecretWithValueDto {
         id: s.id,
         folder_id: s.folder_id,
@@ -78,6 +92,7 @@ fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
         current_version: s.current_version,
         created_at: s.created_at,
         updated_at: s.updated_at,
+        is_personal,
         tags: s
             .tags
             .into_iter()
@@ -93,6 +108,14 @@ fn to_dto(s: cryptal_core::SecretWithValue) -> SecretWithValueDto {
             path: src.path,
         }),
     }
+}
+
+fn require_identity(identity: &Option<Extension<Identity>>) -> Result<&str, ApiError> {
+    identity.as_ref().map(|e| e.0.id.as_str()).ok_or_else(|| {
+        ApiError::from(cryptal_core::CoreError::Invalid(
+            "personal secrets require an authenticated identity".into(),
+        ))
+    })
 }
 
 async fn put_one(
@@ -115,23 +138,34 @@ async fn put_one(
     let full = s
         .storage
         .get_secret(&project, &env, &path, &req.name, false, false)?;
-    Ok(Json(to_dto(full)))
+    Ok(Json(to_dto(full, false)))
 }
 
 async fn get_one(
     State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((project, env, name)): Path<(String, String, String)>,
     Query(q): Query<GetQuery>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
-    Ok(Json(to_dto(s.storage.get_secret(
-        &project,
-        &env,
-        &path,
-        &name,
-        q.include_tags,
-        q.include_imports,
-    )?)))
+    if q.resolve {
+        let viewer = identity.as_ref().map(|e| e.0.id.as_str());
+        let (sec, is_personal) = s
+            .storage
+            .get_secret_resolved(&project, &env, &path, &name, viewer)?;
+        return Ok(Json(to_dto(sec, is_personal)));
+    }
+    Ok(Json(to_dto(
+        s.storage.get_secret(
+            &project,
+            &env,
+            &path,
+            &name,
+            q.include_tags,
+            q.include_imports,
+        )?,
+        false,
+    )))
 }
 
 async fn list(
@@ -153,7 +187,7 @@ async fn list(
                 q.include_imports,
             )?
             .into_iter()
-            .map(to_dto)
+            .map(|x| to_dto(x, false))
             .collect(),
     }))
 }
@@ -240,7 +274,7 @@ async fn restore_version(
     let full = s
         .storage
         .get_secret(&project, &env, &path, &name, false, false)?;
-    Ok(Json(to_dto(full)))
+    Ok(Json(to_dto(full, false)))
 }
 
 async fn attach_tag(
@@ -267,4 +301,98 @@ async fn detach_tag(
     s.storage
         .detach_tag(&project, &env, &path, &name, &tag, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn put_personal(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env)): Path<(String, String)>,
+    Json(req): Json<PutSecretRequest>,
+) -> Result<Json<SecretWithValueDto>, ApiError> {
+    let owner = require_identity(&identity)?;
+    let path = FolderPath::parse(&req.path)?;
+    s.storage.put_personal_secret(
+        &project,
+        &env,
+        &path,
+        &req.name,
+        &req.value,
+        req.comment.as_deref(),
+        owner,
+        Some(owner),
+    )?;
+    let full = s
+        .storage
+        .get_personal_secret(&project, &env, &path, &req.name, owner)?;
+    Ok(Json(to_dto(full, true)))
+}
+
+async fn get_personal(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env, name)): Path<(String, String, String)>,
+    Query(q): Query<GetQuery>,
+) -> Result<Json<SecretWithValueDto>, ApiError> {
+    let owner = require_identity(&identity)?;
+    let path = FolderPath::parse(&q.path)?;
+    Ok(Json(to_dto(
+        s.storage
+            .get_personal_secret(&project, &env, &path, &name, owner)?,
+        true,
+    )))
+}
+
+async fn list_personal(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env)): Path<(String, String)>,
+    ExtraQuery(q): ExtraQuery<ListQuery>,
+) -> Result<Json<ListSecretsResponse>, ApiError> {
+    let owner = require_identity(&identity)?;
+    let path = FolderPath::parse(&q.path)?;
+    let secrets = s
+        .storage
+        .list_personal_secrets(&project, &env, &path, owner)?
+        .into_iter()
+        .map(|x| to_dto(x, true))
+        .collect();
+    Ok(Json(ListSecretsResponse { secrets }))
+}
+
+async fn destroy_personal(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env, name)): Path<(String, String, String)>,
+    Query(q): Query<GetQuery>,
+) -> Result<StatusCode, ApiError> {
+    let owner = require_identity(&identity)?;
+    let path = FolderPath::parse(&q.path)?;
+    s.storage
+        .delete_personal_secret(&project, &env, &path, &name, owner, Some(owner))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn restore_personal(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env, name)): Path<(String, String, String)>,
+    Query(q): Query<GetQuery>,
+    Json(req): Json<RestoreVersionRequest>,
+) -> Result<Json<SecretWithValueDto>, ApiError> {
+    let owner = require_identity(&identity)?;
+    let path = FolderPath::parse(&q.path)?;
+    s.storage.restore_personal_version(
+        &project,
+        &env,
+        &path,
+        &name,
+        req.version,
+        req.comment.as_deref(),
+        owner,
+        Some(owner),
+    )?;
+    let full = s
+        .storage
+        .get_personal_secret(&project, &env, &path, &name, owner)?;
+    Ok(Json(to_dto(full, true)))
 }

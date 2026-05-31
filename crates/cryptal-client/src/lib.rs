@@ -674,6 +674,120 @@ impl Client {
         .await
     }
 
+    // ---- Personal Secrets ----
+    pub async fn put_personal_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        value: &str,
+        comment: Option<&str>,
+    ) -> Result<SecretWithValueDto> {
+        self.send_json(
+            Method::PUT,
+            &format!("/v1/projects/{project}/environments/{env}/personal-secrets"),
+            &PutSecretRequest {
+                path: path.into(),
+                name: name.into(),
+                value: value.into(),
+                comment: comment.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    pub async fn get_personal_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/personal-secrets/{name}?path={escaped}"
+            ),
+        )
+        .await
+    }
+
+    pub async fn list_personal_secrets(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+    ) -> Result<ListSecretsResponse> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/projects/{project}/environments/{env}/personal-secrets?path={escaped}"),
+        )
+        .await
+    }
+
+    pub async fn delete_personal_secret(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<()> {
+        let escaped = urlencoding::encode(path);
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!(
+                    "/v1/projects/{project}/environments/{env}/personal-secrets/{name}?path={escaped}"
+                ),
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn restore_personal_version(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        version: i64,
+        comment: Option<&str>,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_json(
+            Method::POST,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/personal-secrets/{name}/restore?path={escaped}"
+            ),
+            &RestoreVersionRequest {
+                version,
+                comment: comment.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    /// Resolved read: personal-shadows-shared for the authenticated identity.
+    pub async fn get_secret_resolved(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}&resolve=true"
+            ),
+        )
+        .await
+    }
+
     // ---- Tags ----
     pub async fn create_tag(
         &self,

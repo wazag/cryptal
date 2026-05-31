@@ -418,6 +418,198 @@ fn restore_version_missing_404() {
 use rusqlite::Connection;
 
 #[test]
+fn put_personal_then_get_personal_round_trip() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "alice-host",
+        None,
+        &owner.id,
+        Some(&owner.id),
+    )
+    .unwrap();
+    let got = s
+        .get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id)
+        .unwrap();
+    assert_eq!(got.value, "alice-host");
+    assert_eq!(got.current_version, 1);
+}
+
+#[test]
+fn put_personal_bumps_version() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "v1",
+        None,
+        &owner.id,
+        None,
+    )
+    .unwrap();
+    let v2 = s
+        .put_personal_secret(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            "v2",
+            None,
+            &owner.id,
+            None,
+        )
+        .unwrap();
+    assert_eq!(v2.current_version, 2);
+    let got = s
+        .get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id)
+        .unwrap();
+    assert_eq!(got.value, "v2");
+}
+
+#[test]
+fn get_personal_404_when_no_override() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn personal_and_shared_coexist_same_name() {
+    let (_d, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "shared-val",
+        None,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "alice-val",
+        None,
+        &owner.id,
+        None,
+    )
+    .unwrap();
+    let shared = s
+        .get_secret("myapp", "dev", &p("/db/postgres"), "host", false, false)
+        .unwrap();
+    let personal = s
+        .get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &owner.id)
+        .unwrap();
+    assert_eq!(shared.value, "shared-val");
+    assert_eq!(personal.value, "alice-val");
+}
+
+#[test]
+fn two_identities_independent_overrides() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    let b = s.create_identity("bob", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "A-val",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "B-val",
+        None,
+        &b.id,
+        None,
+    )
+    .unwrap();
+    assert_eq!(
+        s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id)
+            .unwrap()
+            .value,
+        "A-val"
+    );
+    assert_eq!(
+        s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &b.id)
+            .unwrap()
+            .value,
+        "B-val"
+    );
+}
+
+#[test]
+fn put_personal_unknown_identity_rejected() {
+    let (_d, s) = store();
+    let err = s
+        .put_personal_secret(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            "v",
+            None,
+            "ident_nope",
+            None,
+        )
+        .unwrap_err();
+    assert!(
+        matches!(err, cryptal_core::CoreError::Invalid(_)),
+        "got: {err:?}"
+    );
+}
+
+#[test]
+fn put_personal_records_audit_event() {
+    let (dir, s) = store();
+    let owner = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "secret-val",
+        None,
+        &owner.id,
+        Some(&owner.id),
+    )
+    .unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let (action, actor, meta): (String, Option<String>, String) = c.query_row(
+        "SELECT action, actor_id, metadata_json FROM audit_log WHERE action='personal_secret:put' ORDER BY rowid DESC LIMIT 1",
+        [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+    assert_eq!(action, "personal_secret:put");
+    assert_eq!(actor.as_deref(), Some(owner.id.as_str()));
+    assert!(meta.contains("\"version\""));
+    // Plaintext must never reach audit metadata.
+    assert!(
+        !meta.contains("secret-val"),
+        "audit metadata leaked plaintext"
+    );
+}
+
+#[test]
 fn put_secret_persists_actor_id() {
     let (dir, s) = store();
     s.put_secret(
@@ -595,4 +787,346 @@ fn restore_version_records_audit_event() {
     let m: serde_json::Value = serde_json::from_str(&row.5).unwrap();
     assert_eq!(m["restored_from"], 1);
     assert_eq!(m["new_version"], 3);
+}
+
+#[test]
+fn list_personal_secrets_returns_only_owner_rows() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    let b = s.create_identity("bob", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "A1",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "port",
+        "A2",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "B1",
+        None,
+        &b.id,
+        None,
+    )
+    .unwrap();
+    let alice_list = s
+        .list_personal_secrets("myapp", "dev", &p("/db/postgres"), &a.id)
+        .unwrap();
+    assert_eq!(alice_list.len(), 2);
+    assert!(alice_list.iter().all(|x| x.value.starts_with('A')));
+}
+
+#[test]
+fn delete_personal_secret_round_trip() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "A1",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.delete_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        &a.id,
+        Some(&a.id),
+    )
+    .unwrap();
+    assert!(matches!(
+        s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn delete_personal_secret_404_when_absent() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.delete_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id, None),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn delete_personal_secret_records_audit_event() {
+    use rusqlite::Connection;
+    let (dir, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "A1",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.delete_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        &a.id,
+        Some(&a.id),
+    )
+    .unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let action: String = c.query_row(
+        "SELECT action FROM audit_log WHERE action='personal_secret:delete' ORDER BY rowid DESC LIMIT 1",
+        [], |r| r.get(0)).unwrap();
+    assert_eq!(action, "personal_secret:delete");
+}
+
+#[test]
+fn delete_identity_cascades_personal_secrets() {
+    use rusqlite::Connection;
+    let (dir, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "A1",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.delete_identity(&a.id, None).unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let cnt: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM secret WHERE type='personal' AND owner_identity_id=?1",
+            rusqlite::params![&a.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        cnt, 0,
+        "personal secrets should cascade-delete with the identity"
+    );
+}
+
+#[test]
+fn restore_personal_version_restores_prior_value() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "v1",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "v2",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    let restored = s
+        .restore_personal_version(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            1,
+            None,
+            &a.id,
+            Some(&a.id),
+        )
+        .unwrap();
+    assert_eq!(restored.current_version, 3);
+    let got = s
+        .get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id)
+        .unwrap();
+    assert_eq!(got.value, "v1");
+}
+
+#[test]
+fn restore_personal_version_records_audit_event() {
+    use rusqlite::Connection;
+    let (dir, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "v1",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "v2",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    s.restore_personal_version(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        1,
+        None,
+        &a.id,
+        Some(&a.id),
+    )
+    .unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let (action, meta): (String, String) = c.query_row(
+        "SELECT action, metadata_json FROM audit_log WHERE action='personal_secret:restore' ORDER BY rowid DESC LIMIT 1",
+        [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(action, "personal_secret:restore");
+    assert!(meta.contains("\"restored_from\""));
+    assert!(meta.contains("\"new_version\""));
+}
+
+#[test]
+fn restore_personal_version_404_when_no_personal_secret() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.restore_personal_version(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            1,
+            None,
+            &a.id,
+            None
+        ),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn resolved_returns_personal_when_override_exists() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "shared-val",
+        None,
+        None,
+    )
+    .unwrap();
+    s.put_personal_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "alice-val",
+        None,
+        &a.id,
+        None,
+    )
+    .unwrap();
+    let (sec, is_personal) = s
+        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", Some(&a.id))
+        .unwrap();
+    assert_eq!(sec.value, "alice-val");
+    assert!(is_personal);
+}
+
+#[test]
+fn resolved_falls_back_to_shared_when_no_override() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "shared-val",
+        None,
+        None,
+    )
+    .unwrap();
+    let (sec, is_personal) = s
+        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", Some(&a.id))
+        .unwrap();
+    assert_eq!(sec.value, "shared-val");
+    assert!(!is_personal);
+}
+
+#[test]
+fn resolved_viewer_none_returns_shared() {
+    let (_d, s) = store();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &p("/db/postgres"),
+        "host",
+        "shared-val",
+        None,
+        None,
+    )
+    .unwrap();
+    let (sec, is_personal) = s
+        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", None)
+        .unwrap();
+    assert_eq!(sec.value, "shared-val");
+    assert!(!is_personal);
+}
+
+#[test]
+fn resolved_404_when_neither_exists() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", Some(&a.id)),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
 }

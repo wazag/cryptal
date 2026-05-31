@@ -128,7 +128,10 @@ class SecretsAPI:
         name: str,
         include_tags: bool = False,
         include_imports: bool = False,
+        resolve: bool = False,
     ) -> dict[str, Any]:
+        if resolve:
+            return self.native.get_secret_resolved(project, env, path, name)
         return self.native.get_secret(project, env, path, name, include_tags, include_imports)
 
     def list(
@@ -179,6 +182,44 @@ class SecretsAPI:
         comment: str | None = None,
     ) -> dict[str, Any]:
         return self.native.restore_secret_version(project, env, path, name, version, comment)
+
+
+class PersonalSecretsAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def put(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        value: str,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.put_personal_secret(project, env, path, name, value, comment)
+
+    def get(self, project: str, env: str, *, path: str, name: str) -> dict[str, Any]:
+        return self.native.get_personal_secret(project, env, path, name)
+
+    def list(self, project: str, env: str, *, path: str = "/") -> list[dict[str, Any]]:
+        return self.native.list_personal_secrets(project, env, path)
+
+    def delete(self, project: str, env: str, *, path: str, name: str) -> None:
+        self.native.delete_personal_secret(project, env, path, name)
+
+    def restore(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        version: int,
+        comment: str | None = None,
+    ) -> dict[str, Any]:
+        return self.native.restore_personal_version(project, env, path, name, version, comment)
 
 
 class TagsAPI:
@@ -394,6 +435,7 @@ class Client:
         self.environments = EnvironmentsAPI(self.native)
         self.folders = FoldersAPI(self.native)
         self.secrets = SecretsAPI(self.native)
+        self.personal_secrets = PersonalSecretsAPI(self.native)
         self.tags = TagsAPI(self.native)
         self.imports = ImportsAPI(self.native)
         self.identity_kinds = IdentityKindsAPI(self.native)
