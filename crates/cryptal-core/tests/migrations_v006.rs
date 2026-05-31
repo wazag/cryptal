@@ -27,8 +27,14 @@ fn v006_creates_both_partial_indexes() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert!(idx.iter().any(|n| n == "secret_shared_unique"), "indexes: {idx:?}");
-    assert!(idx.iter().any(|n| n == "secret_personal_unique"), "indexes: {idx:?}");
+    assert!(
+        idx.iter().any(|n| n == "secret_shared_unique"),
+        "indexes: {idx:?}"
+    );
+    assert!(
+        idx.iter().any(|n| n == "secret_personal_unique"),
+        "indexes: {idx:?}"
+    );
 }
 
 #[test]
@@ -48,8 +54,14 @@ fn v006_uniqueness_semantics() {
     };
 
     mk("s1", "host", "shared", None).unwrap();
-    assert!(mk("s2", "host", "shared", None).is_err(), "dup shared allowed");
+    assert!(
+        mk("s2", "host", "shared", None).is_err(),
+        "dup shared allowed"
+    );
     mk("p1", "host", "personal", Some("idA")).unwrap();
     mk("p2", "host", "personal", Some("idB")).unwrap();
-    assert!(mk("p3", "host", "personal", Some("idA")).is_err(), "dup personal allowed");
+    assert!(
+        mk("p3", "host", "personal", Some("idA")).is_err(),
+        "dup personal allowed"
+    );
 }

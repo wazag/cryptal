@@ -111,14 +111,11 @@ fn to_dto(s: cryptal_core::SecretWithValue, is_personal: bool) -> SecretWithValu
 }
 
 fn require_identity(identity: &Option<Extension<Identity>>) -> Result<&str, ApiError> {
-    identity
-        .as_ref()
-        .map(|e| e.0.id.as_str())
-        .ok_or_else(|| {
-            ApiError::from(cryptal_core::CoreError::Invalid(
-                "personal secrets require an authenticated identity".into(),
-            ))
-        })
+    identity.as_ref().map(|e| e.0.id.as_str()).ok_or_else(|| {
+        ApiError::from(cryptal_core::CoreError::Invalid(
+            "personal secrets require an authenticated identity".into(),
+        ))
+    })
 }
 
 async fn put_one(
@@ -153,9 +150,9 @@ async fn get_one(
     let path = FolderPath::parse(&q.path)?;
     if q.resolve {
         let viewer = identity.as_ref().map(|e| e.0.id.as_str());
-        let (sec, is_personal) =
-            s.storage
-                .get_secret_resolved(&project, &env, &path, &name, viewer)?;
+        let (sec, is_personal) = s
+            .storage
+            .get_secret_resolved(&project, &env, &path, &name, viewer)?;
         return Ok(Json(to_dto(sec, is_personal)));
     }
     Ok(Json(to_dto(

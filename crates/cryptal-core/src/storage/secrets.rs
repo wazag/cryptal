@@ -958,14 +958,16 @@ impl Storage {
                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
                         AND owner_identity_id = ?4",
                     params![folder_id, name, PERSONAL_TYPE, owner_identity_id],
-                    |r| Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, Vec<u8>>(1)?,
-                        r.get::<_, Vec<u8>>(2)?,
-                        r.get::<_, i64>(3)?,
-                        r.get::<_, i64>(4)?,
-                        r.get::<_, i64>(5)?,
-                    )),
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, Vec<u8>>(1)?,
+                            r.get::<_, Vec<u8>>(2)?,
+                            r.get::<_, i64>(3)?,
+                            r.get::<_, i64>(4)?,
+                            r.get::<_, i64>(5)?,
+                        ))
+                    },
                 )
                 .map_err(|e| match e {
                     rusqlite::Error::QueryReturnedNoRows => {
@@ -1052,7 +1054,9 @@ fn list_candidate_secrets(
              JOIN tag t       ON t.id = st.tag_id ",
         );
     }
-    sql.push_str("WHERE f.environment_id = :env AND s.type = 'shared' AND s.owner_identity_id IS NULL AND ");
+    sql.push_str(
+        "WHERE f.environment_id = :env AND s.type = 'shared' AND s.owner_identity_id IS NULL AND ",
+    );
 
     let path_str = path.as_str().to_string();
     let descendant_prefix = if !path.is_root() {

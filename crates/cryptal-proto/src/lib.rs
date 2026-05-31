@@ -404,7 +404,10 @@ mod identity_dto_tests {
             "tags":[],"imported_from":null
         }"#;
         let dto: SecretWithValueDto = serde_json::from_str(json).unwrap();
-        assert!(!dto.is_personal, "is_personal must default to false when absent");
+        assert!(
+            !dto.is_personal,
+            "is_personal must default to false when absent"
+        );
     }
 
     #[test]

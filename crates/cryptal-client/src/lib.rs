@@ -723,9 +723,7 @@ impl Client {
         let escaped = urlencoding::encode(path);
         self.send_empty(
             Method::GET,
-            &format!(
-                "/v1/projects/{project}/environments/{env}/personal-secrets?path={escaped}"
-            ),
+            &format!("/v1/projects/{project}/environments/{env}/personal-secrets?path={escaped}"),
         )
         .await
     }

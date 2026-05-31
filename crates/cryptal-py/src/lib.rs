@@ -631,9 +631,8 @@ impl Client {
         let path = path.to_string();
         let resp = py
             .allow_threads(|| {
-                self.runtime.block_on(async move {
-                    c.list_personal_secrets(&project, &env, &path).await
-                })
+                self.runtime
+                    .block_on(async move { c.list_personal_secrets(&project, &env, &path).await })
             })
             .map_err(map_err)?;
         resp.secrets
