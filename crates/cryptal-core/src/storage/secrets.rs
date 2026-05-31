@@ -581,6 +581,133 @@ impl Storage {
     }
 
     #[allow(clippy::too_many_arguments)]
+    pub fn restore_personal_version(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        version: i64,
+        comment: Option<&str>,
+        owner_identity_id: &str,
+        actor_id: Option<&str>,
+    ) -> Result<Secret> {
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+
+        let pdk = {
+            let kms = self.kms_key().clone();
+            let pid = project_id.clone();
+            self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+        };
+        let aead = Aead256::new(&pdk);
+        let now = now_ms();
+
+        let default_comment = format!("restored from v{version}");
+        let effective_comment: &str = comment.unwrap_or(&default_comment);
+
+        self.with_tx(|c| {
+            // 1. Resolve secret_id by personal+owner; 404 if missing.
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3 AND owner_identity_id = ?4",
+                    params![folder_id, name, PERSONAL_TYPE, owner_identity_id],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("personal_secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+
+            // 2. Load old version row; 404 if missing.
+            let (old_ct, old_nonce): (Vec<u8>, Vec<u8>) = c
+                .query_row(
+                    "SELECT value_ct, value_nonce FROM secret_version
+                       WHERE secret_id = ?1 AND version = ?2",
+                    params![secret_id, version],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret_version:{}:v{}", name, version))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+
+            // 3. Decrypt old ciphertext with old AAD.
+            let old_aad = aad_secret_value(&secret_id, version as u32);
+            let plaintext = aead.open(&old_ct, &old_nonce, &old_aad)?;
+
+            // 4. Compute new monotone version (mirrors restore_version: MAX+1).
+            let current_max: i64 = c.query_row(
+                "SELECT MAX(version) FROM secret_version WHERE secret_id = ?1",
+                params![secret_id],
+                |r| r.get(0),
+            )?;
+            let new_version = current_max + 1;
+
+            // 5. Re-seal under the new version's AAD so the live row is AEAD-consistent.
+            let new_aad = aad_secret_value(&secret_id, new_version as u32);
+            let (new_ct, new_nonce) = aead.seal(&plaintext, &new_aad)?;
+
+            // 6. Insert new secret_version row.
+            c.execute(
+                "INSERT INTO secret_version
+                   (id, secret_id, version, value_ct, value_nonce, comment, actor_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    Ulid::new().to_string(),
+                    secret_id,
+                    new_version,
+                    new_ct,
+                    new_nonce.to_vec(),
+                    effective_comment,
+                    actor_id,
+                    now
+                ],
+            )?;
+
+            // 7. Update live secret row.
+            c.execute(
+                "UPDATE secret
+                    SET value_ct        = ?1,
+                        value_nonce     = ?2,
+                        current_version = ?3,
+                        updated_at      = ?4
+                  WHERE id = ?5",
+                params![new_ct, new_nonce.to_vec(), new_version, now, secret_id],
+            )?;
+
+            self.record_event(
+                c,
+                actor_id,
+                "personal_secret:restore",
+                Some(&project_id),
+                Some(&env_id),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/personal-secrets{}/{name}",
+                    path.as_str()
+                ),
+                serde_json::json!({"restored_from": version, "new_version": new_version}),
+            )?;
+
+            Ok(Secret {
+                id: secret_id,
+                folder_id: folder_id.clone(),
+                path: path_string.clone(),
+                name: name.to_string(),
+                current_version: new_version,
+                created_at: 0, // not load-bearing; live row's true created_at unchanged
+                updated_at: now,
+            })
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn put_personal_secret(
         &self,
         project_slug: &str,

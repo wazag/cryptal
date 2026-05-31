@@ -743,3 +743,44 @@ fn delete_identity_cascades_personal_secrets() {
         rusqlite::params![&a.id], |r| r.get(0)).unwrap();
     assert_eq!(cnt, 0, "personal secrets should cascade-delete with the identity");
 }
+
+#[test]
+fn restore_personal_version_restores_prior_value() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, &a.id, None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, &a.id, None).unwrap();
+    let restored = s.restore_personal_version(
+        "myapp", "dev", &p("/db/postgres"), "host", 1, None, &a.id, Some(&a.id),
+    ).unwrap();
+    assert_eq!(restored.current_version, 3);
+    let got = s.get_personal_secret("myapp", "dev", &p("/db/postgres"), "host", &a.id).unwrap();
+    assert_eq!(got.value, "v1");
+}
+
+#[test]
+fn restore_personal_version_records_audit_event() {
+    use rusqlite::Connection;
+    let (dir, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "v1", None, &a.id, None).unwrap();
+    s.put_personal_secret("myapp", "dev", &p("/db/postgres"), "host", "v2", None, &a.id, None).unwrap();
+    s.restore_personal_version("myapp", "dev", &p("/db/postgres"), "host", 1, None, &a.id, Some(&a.id)).unwrap();
+    let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
+    let (action, meta): (String, String) = c.query_row(
+        "SELECT action, metadata_json FROM audit_log WHERE action='personal_secret:restore' ORDER BY rowid DESC LIMIT 1",
+        [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(action, "personal_secret:restore");
+    assert!(meta.contains("\"restored_from\""));
+    assert!(meta.contains("\"new_version\""));
+}
+
+#[test]
+fn restore_personal_version_404_when_no_personal_secret() {
+    let (_d, s) = store();
+    let a = s.create_identity("alice", "user", None).unwrap();
+    assert!(matches!(
+        s.restore_personal_version("myapp", "dev", &p("/db/postgres"), "host", 1, None, &a.id, None),
+        Err(cryptal_core::CoreError::NotFound(_))
+    ));
+}
