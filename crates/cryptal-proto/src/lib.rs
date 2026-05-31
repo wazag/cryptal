@@ -126,6 +126,8 @@ pub struct SecretWithValueDto {
     pub tags: Vec<TagDto>,
     #[serde(default)]
     pub imported_from: Option<ImportSourceDto>,
+    #[serde(default)]
+    pub is_personal: bool,
 }
 
 impl fmt::Debug for SecretWithValueDto {
@@ -392,6 +394,17 @@ mod identity_dto_tests {
             "leaked: {dbg}"
         );
         assert!(dbg.contains("redacted"), "no marker: {dbg}");
+    }
+
+    #[test]
+    fn secret_with_value_dto_defaults_is_personal_false() {
+        let json = r#"{
+            "id":"s1","folder_id":"f1","path":"/db","name":"host",
+            "value":"v","current_version":1,"created_at":0,"updated_at":0,
+            "tags":[],"imported_from":null
+        }"#;
+        let dto: SecretWithValueDto = serde_json::from_str(json).unwrap();
+        assert!(!dto.is_personal, "is_personal must default to false when absent");
     }
 
     #[test]
