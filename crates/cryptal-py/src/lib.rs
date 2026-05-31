@@ -564,6 +564,164 @@ impl Client {
         version_with_value_dto_to_dict(py, &dto)
     }
 
+    // ---- Personal Secrets ----
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (project, env, path, name, value, comment=None))]
+    fn put_personal_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        value: &str,
+        comment: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let value = value.to_string();
+        let comment = comment.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.put_personal_secret(&project, &env, &path, &name, &value, comment.as_deref())
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
+    fn get_personal_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.get_personal_secret(&project, &env, &path, &name).await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
+    fn list_personal_secrets(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let resp = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.list_personal_secrets(&project, &env, &path).await
+                })
+            })
+            .map_err(map_err)?;
+        resp.secrets
+            .iter()
+            .map(|s| secret_value_dto_to_dict(py, s))
+            .collect()
+    }
+
+    fn delete_personal_secret(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<()> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        py.allow_threads(|| {
+            self.runtime.block_on(async move {
+                c.delete_personal_secret(&project, &env, &path, &name).await
+            })
+        })
+        .map_err(map_err)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (project, env, path, name, version, comment=None))]
+    fn restore_personal_version(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        version: i64,
+        comment: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let comment = comment.map(|s| s.to_string());
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.restore_personal_version(
+                        &project,
+                        &env,
+                        &path,
+                        &name,
+                        version,
+                        comment.as_deref(),
+                    )
+                    .await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
+    fn get_secret_resolved(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .allow_threads(|| {
+                self.runtime.block_on(async move {
+                    c.get_secret_resolved(&project, &env, &path, &name).await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, version, comment=None))]
     fn restore_secret_version(
@@ -1096,6 +1254,7 @@ fn secret_value_dto_to_dict(
         None => py.None(),
     };
     dict.set_item("imported_from", imported_from)?;
+    dict.set_item("is_personal", s.is_personal)?;
     Ok(dict.into())
 }
 
