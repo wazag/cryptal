@@ -7,7 +7,8 @@ def test_import_crud_round_trip(cryptal_client):
     c.folders.create("myapp", "staging", parent_path="/", name="shared")
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     imp = c.imports.create(
-        "myapp", "dev",
+        "myapp",
+        "dev",
         parent_path="/api",
         source_env="staging",
         source_path="/shared",
@@ -30,8 +31,11 @@ def test_local_wins_over_import(cryptal_client):
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     c.secrets.put("myapp", "dev", path="/api", name="db_url", value="local")
     c.imports.create(
-        "myapp", "dev",
-        parent_path="/api", source_env="staging", source_path="/shared",
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/shared",
     )
     got = c.secrets.get("myapp", "dev", path="/api", name="db_url", include_imports=True)
     assert got["value"] == "local"
@@ -47,12 +51,20 @@ def test_position_orders_imports(cryptal_client):
     c.secrets.put("myapp", "staging", path="/b", name="k", value="from-b")
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     c.imports.create(
-        "myapp", "dev", parent_path="/api",
-        source_env="staging", source_path="/a", position=0,
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/a",
+        position=0,
     )
     c.imports.create(
-        "myapp", "dev", parent_path="/api",
-        source_env="staging", source_path="/b", position=1,
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/b",
+        position=1,
     )
     got = c.secrets.get("myapp", "dev", path="/api", name="k", include_imports=True)
     assert got["value"] == "from-b"
@@ -65,12 +77,20 @@ def test_recursive_import_pulls_subtree(cryptal_client):
     c.folders.create("myapp", "staging", parent_path="/", name="shared")
     c.folders.create("myapp", "staging", parent_path="/shared", name="nested")
     c.secrets.put(
-        "myapp", "staging", path="/shared/nested", name="nested_key", value="nv",
+        "myapp",
+        "staging",
+        path="/shared/nested",
+        name="nested_key",
+        value="nv",
     )
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     c.imports.create(
-        "myapp", "dev", parent_path="/api",
-        source_env="staging", source_path="/shared", recursive=True,
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/shared",
+        recursive=True,
     )
     listed = c.secrets.list("myapp", "dev", path="/api", include_imports=True)
     names = [s["name"] for s in listed]
@@ -84,13 +104,19 @@ def test_transitive_chain(cryptal_client):
     c.secrets.put("myapp", "prod", path="/base", name="po", value="pv")
     c.folders.create("myapp", "staging", parent_path="/", name="shared")
     c.imports.create(
-        "myapp", "staging", parent_path="/shared",
-        source_env="prod", source_path="/base",
+        "myapp",
+        "staging",
+        parent_path="/shared",
+        source_env="prod",
+        source_path="/base",
     )
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     c.imports.create(
-        "myapp", "dev", parent_path="/api",
-        source_env="staging", source_path="/shared",
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/shared",
     )
     listed = c.secrets.list("myapp", "dev", path="/api", include_imports=True)
     names = [s["name"] for s in listed]
@@ -103,12 +129,18 @@ def test_cycle_raises_value_error(cryptal_client):
     c.folders.create("myapp", "staging", parent_path="/", name="shared")
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     c.imports.create(
-        "myapp", "dev", parent_path="/api",
-        source_env="staging", source_path="/shared",
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/shared",
     )
     c.imports.create(
-        "myapp", "staging", parent_path="/shared",
-        source_env="dev", source_path="/api",
+        "myapp",
+        "staging",
+        parent_path="/shared",
+        source_env="dev",
+        source_path="/api",
     )
     with pytest.raises(ValueError):
         c.secrets.list("myapp", "dev", path="/api", include_imports=True)
@@ -121,13 +153,19 @@ def test_imported_from_metadata(cryptal_client):
     c.secrets.put("myapp", "prod", path="/base", name="po", value="pv")
     c.folders.create("myapp", "staging", parent_path="/", name="shared")
     c.imports.create(
-        "myapp", "staging", parent_path="/shared",
-        source_env="prod", source_path="/base",
+        "myapp",
+        "staging",
+        parent_path="/shared",
+        source_env="prod",
+        source_path="/base",
     )
     c.folders.create("myapp", "dev", parent_path="/", name="api")
     c.imports.create(
-        "myapp", "dev", parent_path="/api",
-        source_env="staging", source_path="/shared",
+        "myapp",
+        "dev",
+        parent_path="/api",
+        source_env="staging",
+        source_path="/shared",
     )
     listed = c.secrets.list("myapp", "dev", path="/api", include_imports=True)
     po = next(s for s in listed if s["name"] == "po")

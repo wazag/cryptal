@@ -23,7 +23,7 @@ impl fmt::Debug for Key32 {
 impl Key32 {
     pub fn random() -> Self {
         let mut k = [0u8; KEY_LEN];
-        getrandom::getrandom(&mut k).expect("getrandom failed");
+        getrandom::fill(&mut k).expect("getrandom failed");
         Self(k)
     }
 
@@ -63,7 +63,7 @@ impl Aead256 {
     /// Returns (ciphertext, nonce). `aad` is authenticated but not encrypted.
     pub fn seal(&self, plaintext: &[u8], aad: &[u8]) -> crate::Result<(Vec<u8>, [u8; NONCE_LEN])> {
         let mut nonce_bytes = [0u8; NONCE_LEN];
-        getrandom::getrandom(&mut nonce_bytes)
+        getrandom::fill(&mut nonce_bytes)
             .map_err(|e| crate::CoreError::Crypto(format!("nonce rng: {e}")))?;
         let nonce = Nonce::from_slice(&nonce_bytes);
         let ct = self
@@ -190,7 +190,7 @@ const TOKEN_BYTES: usize = 32;
 /// Total length is 48 chars; entropy is 256 bits.
 pub fn random_token() -> String {
     let mut buf = [0u8; TOKEN_BYTES];
-    getrandom::getrandom(&mut buf).expect("getrandom failed");
+    getrandom::fill(&mut buf).expect("getrandom failed");
     format!("{}{}", TOKEN_PREFIX, URL_SAFE_NO_PAD.encode(buf))
 }
 

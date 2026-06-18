@@ -1,0 +1,73 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Engineering Hardening (WS0)
+
+These changes bring the repository up to a production-ready quality baseline
+before the first public release. No public API was broken; the changes are
+infrastructure and tooling only unless noted.
+
+#### Toolchain and Dependencies
+
+- Bumped Rust toolchain from `1.85` to `1.96.0` (pinned via `rust-toolchain.toml`).
+  This unblocked several CVE-patched dependency upgrades.
+- Migrated PyO3 `0.23` → `0.29`, clearing RUSTSEC-2025-0020 and RUSTSEC-2026-0177.
+- Migrated `rand` / `getrandom` `0.8/0.2` → `0.10/0.4`; removed unused `rand` dep.
+- Bumped `rusqlite` `0.32` → `0.39` and `refinery` `0.8` → `0.9`.
+- Bumped `axum-server` `0.7` → `0.8`, which drops the unmaintained `rustls-pemfile`
+  crate; migrated PEM loading to `rustls-pki-types` directly.
+- Bumped `lru` `0.13` → `0.18`, clearing RUSTSEC-2026-0002.
+- Bumped `time`, `url`, and `rustls-native-certs` to clear outstanding advisories.
+
+#### Lint and Format
+
+- Added `rustfmt.toml` and `clippy.toml` with project-wide Rust formatting/lint config.
+- Enabled `[workspace.lints]` in `Cargo.toml`: `unsafe_code = "deny"`,
+  `clippy::all = "deny"`. All clippy warnings resolved.
+- Added `ruff` and `ty` configuration in `pyproject.toml`; added type annotations to
+  the Python SDK; resolved all lint and type errors.
+
+#### Dependency Policy
+
+- Added `deny.toml` (`cargo-deny`) with vulnerability, license, duplicate, and
+  source policies.
+- Added Dependabot configuration for automated dependency PRs (Rust + Python).
+
+#### Repo Governance
+
+- Added `LICENSE-MIT` and `LICENSE-APACHE` (dual MIT OR Apache-2.0 license).
+- Added `SECURITY.md` with disclosure policy and trust-model documentation.
+- Added `CONTRIBUTING.md` with setup, build, test, and PR guidelines.
+- Added `.editorconfig` for consistent editor behaviour across languages.
+- Added `.pre-commit-config.yaml` with Rust, Python, and general hooks.
+- Added `justfile` task runner with `fmt`, `lint`, `test`, `test-py`, `audit`,
+  `build-wheel`, and `docs` recipes.
+
+### Feature Baseline (Phase 1)
+
+The following features were implemented across phases 1.A through 1.D4:
+
+- **AES-256-GCM encryption** — all secret values encrypted at rest with a
+  per-installation root key.
+- **Projects, environments, folders** — hierarchical organisation for secrets.
+- **Secret versioning** — full version history with restore and soft-delete.
+- **Tags** — attach/detach arbitrary tags to secrets; tag CRUD.
+- **Folder import** — bulk-import secrets from a directory tree.
+- **Audit log** — every mutation records `actor_id`, timestamp, operation, and
+  target; TCP-authenticated requests capture the caller identity automatically.
+- **Identities and tokens** — named identities with scoped bearer tokens for
+  TCP access control.
+- **Personal secrets** — per-identity shadow secrets that override shared secrets
+  for a specific caller; resolved transparently via `GET /v1/secrets/:id?resolve=true`.
+- **UDS + TCP/TLS transport** — daemon listens on a Unix-domain socket (same-user
+  trusted) and optionally on TCP with TLS and bearer-token authentication.
+- **Python SDK** — `maturin`/`PyO3` extension with a `Client` class, project/secret
+  CRUD, personal-secret API, and `PermissionError` mapping for 401/403 responses.
+
+[Unreleased]: https://github.com/wazag/cryptal/compare/HEAD...HEAD

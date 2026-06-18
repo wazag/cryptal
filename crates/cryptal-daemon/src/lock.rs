@@ -3,6 +3,10 @@
 //! Acquired with non-blocking `flock(LOCK_EX | LOCK_NB)`. The OS releases
 //! the lock automatically when the process exits — no Drop work needed.
 
+// SAFETY: libc::flock() is safe when called with a valid file descriptor,
+// which is guaranteed by the File::as_raw_fd() contract above.
+#![allow(unsafe_code)]
+
 use std::fs::OpenOptions;
 use std::os::fd::AsRawFd;
 use std::path::Path;

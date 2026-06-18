@@ -1,5 +1,6 @@
 use assert_cmd::cargo::CommandCargoExt;
 use cryptal_client::Client;
+use rustls::pki_types::pem::PemObject;
 use std::{
     net::TcpListener,
     path::{Path, PathBuf},
@@ -233,7 +234,7 @@ async fn tcp_health_is_public() {
     // and the test wants to confirm health works WITHOUT one).
     let cert_pem = std::fs::read_to_string(&h.cert_path).unwrap();
     let certs: Vec<rustls::pki_types::CertificateDer<'static>> =
-        rustls_pemfile::certs(&mut std::io::BufReader::new(cert_pem.as_bytes()))
+        rustls::pki_types::CertificateDer::pem_slice_iter(cert_pem.as_bytes())
             .collect::<std::result::Result<_, _>>()
             .unwrap();
     let mut roots = rustls::RootCertStore::empty();

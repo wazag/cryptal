@@ -46,14 +46,24 @@ def gen_cert(out_dir: Path) -> tuple[Path, Path]:
     cert_path = out_dir / "cert.pem"
     subprocess.run(
         [
-            "openssl", "req", "-x509",
-            "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
-            "-keyout", str(key_path),
-            "-out", str(cert_path),
-            "-days", "30",
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-keyout",
+            str(key_path),
+            "-out",
+            str(cert_path),
+            "-days",
+            "30",
             "-nodes",
-            "-subj", "/CN=cryptal-test",
-            "-addext", "subjectAltName=IP:127.0.0.1,DNS:localhost",
+            "-subj",
+            "/CN=cryptal-test",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1,DNS:localhost",
         ],
         check=True,
         capture_output=True,
@@ -90,11 +100,16 @@ def tcp_daemon(tmp_path):
         proc = subprocess.Popen(
             [
                 str(daemon),
-                "--data-dir", str(data_dir),
-                "--socket", str(uds),
-                "--listen-tcp", f"127.0.0.1:{port}",
-                "--tls-cert", str(cert_path),
-                "--tls-key", str(key_path),
+                "--data-dir",
+                str(data_dir),
+                "--socket",
+                str(uds),
+                "--listen-tcp",
+                f"127.0.0.1:{port}",
+                "--tls-cert",
+                str(cert_path),
+                "--tls-key",
+                str(key_path),
             ],
             env={
                 **os.environ,
@@ -125,6 +140,7 @@ def tcp_daemon(tmp_path):
 
 def test_tcp_happy_path(tcp_daemon):
     import cryptal
+
     c = cryptal.Client(
         url=f"https://127.0.0.1:{tcp_daemon['port']}",
         token=tcp_daemon["token"],
@@ -137,6 +153,7 @@ def test_tcp_happy_path(tcp_daemon):
 
 def test_tcp_missing_token_raises(tcp_daemon):
     import cryptal
+
     with pytest.raises(ValueError):
         cryptal.Client(
             url=f"https://127.0.0.1:{tcp_daemon['port']}",
@@ -146,6 +163,7 @@ def test_tcp_missing_token_raises(tcp_daemon):
 
 def test_tcp_missing_trust_mode_raises(tcp_daemon):
     import cryptal
+
     with pytest.raises(ValueError):
         cryptal.Client(
             url=f"https://127.0.0.1:{tcp_daemon['port']}",
@@ -155,6 +173,7 @@ def test_tcp_missing_trust_mode_raises(tcp_daemon):
 
 def test_tcp_multiple_trust_modes_raises(tcp_daemon):
     import cryptal
+
     with pytest.raises(ValueError):
         cryptal.Client(
             url=f"https://127.0.0.1:{tcp_daemon['port']}",
@@ -166,6 +185,7 @@ def test_tcp_multiple_trust_modes_raises(tcp_daemon):
 
 def test_tcp_url_and_socket_mutually_exclusive(tcp_daemon):
     import cryptal
+
     with pytest.raises(ValueError):
         cryptal.Client(
             url=f"https://127.0.0.1:{tcp_daemon['port']}",
@@ -177,6 +197,7 @@ def test_tcp_url_and_socket_mutually_exclusive(tcp_daemon):
 
 def test_tcp_unauthorized_raises_permission_error(tcp_daemon):
     import cryptal
+
     c = cryptal.Client(
         url=f"https://127.0.0.1:{tcp_daemon['port']}",
         token="cryp_unknown",

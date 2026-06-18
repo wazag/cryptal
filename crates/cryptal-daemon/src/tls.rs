@@ -1,9 +1,9 @@
 use anyhow::{Context, Result};
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::pem::PemObject;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::BufReader;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
@@ -25,13 +25,11 @@ impl TlsMaterial {
 
     pub fn rustls_config(&self) -> Result<rustls::ServerConfig> {
         let certs: Vec<CertificateDer<'static>> =
-            rustls_pemfile::certs(&mut BufReader::new(self.cert_pem.as_bytes()))
+            CertificateDer::pem_slice_iter(self.cert_pem.as_bytes())
                 .collect::<std::result::Result<Vec<_>, _>>()
                 .context("parse TLS cert PEM")?;
         let key_der: PrivateKeyDer<'static> =
-            rustls_pemfile::private_key(&mut BufReader::new(self.key_pem.as_bytes()))
-                .context("parse TLS key PEM")?
-                .context("no private key found in PEM")?;
+            PrivateKeyDer::from_pem_slice(self.key_pem.as_bytes()).context("parse TLS key PEM")?;
         rustls::ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(certs, key_der)
@@ -109,10 +107,11 @@ fn generate_self_signed(additional_san: Option<&str>) -> Result<(String, String)
         "::1".to_string(),
         "localhost".to_string(),
     ];
-    if let Some(extra) = additional_san {
-        if extra.parse::<IpAddr>().is_ok() && !sans.iter().any(|s| s == extra) {
-            sans.push(extra.to_string());
-        }
+    if let Some(extra) = additional_san
+        && extra.parse::<IpAddr>().is_ok()
+        && !sans.iter().any(|s| s == extra)
+    {
+        sans.push(extra.to_string());
     }
 
     let mut params = CertificateParams::new(sans).context("build cert params")?;
@@ -134,11 +133,10 @@ fn generate_self_signed(additional_san: Option<&str>) -> Result<(String, String)
 }
 
 fn compute_fingerprint(cert_pem: &str) -> Result<[u8; 32]> {
-    let cert_der: CertificateDer<'static> =
-        rustls_pemfile::certs(&mut BufReader::new(cert_pem.as_bytes()))
-            .next()
-            .context("no cert in PEM")?
-            .context("parse cert PEM")?;
+    let cert_der: CertificateDer<'static> = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
+        .next()
+        .context("no cert in PEM")?
+        .context("parse cert PEM")?;
     let mut hasher = Sha256::new();
     hasher.update(cert_der.as_ref());
     Ok(hasher.finalize().into())

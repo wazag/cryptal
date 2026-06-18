@@ -1,0 +1,59 @@
+# cargo-deny supply-chain policy for cryptal
+# Docs: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# Evaluate the full workspace (all targets, all features).
+all-features = true
+
+# ---------------------------------------------------------------------------
+# Advisories — deny vulnerabilities, yanked crates, and unmaintained crates.
+# The tree was advisory-clean at the time this file was authored (2026-06-18).
+# Do NOT add ignores here without a timestamped RUSTSEC advisory ID and
+# an explanation of why we accept the risk.
+# ---------------------------------------------------------------------------
+[advisories]
+version = 2
+yanked = "deny"
+unmaintained = "all"   # treat unmaintained advisories as errors for all crates
+
+# ---------------------------------------------------------------------------
+# Licenses — allowlist of SPDX identifiers present in the dependency tree.
+# Every entry below is justified by at least one crate in Cargo.lock.
+# ---------------------------------------------------------------------------
+[licenses]
+version = 2
+# Permissive OSI/FSF-approved licenses we unconditionally accept:
+allow = [
+    "MIT",                          # majority of crates
+    "Apache-2.0",                   # majority of crates (dual MIT/Apache)
+    "Apache-2.0 WITH LLVM-exception", # target-lexicon, wasi, wasip2, wit-bindgen
+    "BSD-2-Clause",                 # zerocopy
+    "BSD-3-Clause",                 # aws-lc-sys, matchit, subtle
+    "BSL-1.0",                      # ryu (Boost Software License — permissive)
+    "CC0-1.0",                      # dunce (public domain dedication)
+    "ISC",                          # aws-lc-rs, rustls, rustls-native-certs, rustls-webpki, untrusted
+    "MIT-0",                        # aws-lc-sys, dunce (attribution-free MIT variant)
+    "MPL-2.0",                      # option-ext (file-level copyleft; library use is fine)
+    "Unicode-3.0",                  # icu_* crates, unicode-ident
+    "Unlicense",                    # aho-corasick, memchr, same-file, walkdir, winapi-util
+    "Zlib",                         # foldhash
+]
+# Confidence threshold for inexact SPDX expressions in Cargo.toml files.
+confidence-threshold = 0.8
+
+# ---------------------------------------------------------------------------
+# Bans — detect duplicate versions and wildcard version requirements.
+# Multiple transitive versions are common in a large workspace; warn only.
+# ---------------------------------------------------------------------------
+[bans]
+multiple-versions = "warn"     # duplicate transitive versions are informational, not blocking
+wildcards = "deny"             # no external "*" version requirements allowed
+allow-wildcard-paths = true    # exempts intra-workspace path deps (all members are publish = false)
+
+# ---------------------------------------------------------------------------
+# Sources — only allow crates from crates.io; reject unknown registries
+# and arbitrary git dependencies.
+# ---------------------------------------------------------------------------
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

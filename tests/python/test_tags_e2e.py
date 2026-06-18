@@ -28,9 +28,7 @@ def test_attach_get_with_include_tags(cryptal_client):
     c.tags.create("myapp", "db")
     c.tags.attach("myapp", "dev", path="/db", name="host", tag="db")
 
-    with_tags = c.secrets.get(
-        "myapp", "dev", path="/db", name="host", include_tags=True
-    )
+    with_tags = c.secrets.get("myapp", "dev", path="/db", name="host", include_tags=True)
     assert len(with_tags["tags"]) == 1
     assert with_tags["tags"][0]["slug"] == "db"
 
@@ -62,9 +60,7 @@ def test_list_filter_by_tag_and_match(cryptal_client):
     c.tags.attach("myapp", "dev", path="/db", name="user", tag="db")
     c.tags.attach("myapp", "dev", path="/db", name="user", tag="prod")
 
-    only_user = c.secrets.list(
-        "myapp", "dev", path="/", recursive=True, tags=["db", "prod"]
-    )
+    only_user = c.secrets.list("myapp", "dev", path="/", recursive=True, tags=["db", "prod"])
     names = [s["name"] for s in only_user]
     assert names == ["user"]
 

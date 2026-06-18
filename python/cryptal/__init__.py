@@ -1,4 +1,5 @@
 """cryptal — local secrets manager."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -9,6 +10,13 @@ from .auto_daemon import ensure_daemon
 from .cryptal_rust import Client as NativeClient
 
 __all__ = ["AccessTokenMint", "Client", "ensure_daemon"]
+
+# `Seq` is a module-level alias for the builtin `list` used in method return
+# annotations.  Several API classes define a method named `list`, which causes
+# ty ≤0.0.50 to confuse the method with the built-in type inside that class's
+# annotation scope.  Using this alias sidesteps the name-shadowing bug while
+# keeping the annotations accurate and ruff-clean.
+Seq = list
 
 
 @dataclass
@@ -34,7 +42,7 @@ class ProjectsAPI:
     def get(self, slug: str) -> dict[str, Any]:
         return self.native.get_project(slug)
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> Seq[dict[str, Any]]:
         return self.native.list_projects()
 
     def update(self, slug: str, *, name: str | None = None) -> dict[str, Any]:
@@ -61,7 +69,7 @@ class EnvironmentsAPI:
     def get(self, project: str, env: str) -> dict[str, Any]:
         return self.native.get_environment(project, env)
 
-    def list(self, project: str) -> list[dict[str, Any]]:
+    def list(self, project: str) -> Seq[dict[str, Any]]:
         return self.native.list_environments(project)
 
     def update(
@@ -85,7 +93,7 @@ class FoldersAPI:
     def create(self, project: str, env: str, *, parent_path: str, name: str) -> dict[str, Any]:
         return self.native.create_folder(project, env, parent_path, name)
 
-    def list(self, project: str, env: str, *, path: str = "/") -> list[dict[str, Any]]:
+    def list(self, project: str, env: str, *, path: str = "/") -> Seq[dict[str, Any]]:
         return self.native.list_folders(project, env, path)
 
     def update(
@@ -143,9 +151,11 @@ class SecretsAPI:
         recursive: bool = False,
         include_tags: bool = False,
         include_imports: bool = False,
-        tags: list[str] | None = None,
-    ) -> list[dict[str, Any]]:
-        return self.native.list_secrets(project, env, path, recursive, include_tags, tags, include_imports)
+        tags: Seq[str] | None = None,
+    ) -> Seq[dict[str, Any]]:
+        return self.native.list_secrets(
+            project, env, path, recursive, include_tags, tags, include_imports
+        )
 
     def delete(self, project: str, env: str, *, path: str, name: str) -> None:
         self.native.delete_secret(project, env, path, name)
@@ -157,7 +167,7 @@ class SecretsAPI:
         *,
         path: str,
         name: str,
-    ) -> list[dict[str, Any]]:
+    ) -> Seq[dict[str, Any]]:
         return self.native.list_versions_for_secret(project, env, path, name)
 
     def get_version(
@@ -203,7 +213,7 @@ class PersonalSecretsAPI:
     def get(self, project: str, env: str, *, path: str, name: str) -> dict[str, Any]:
         return self.native.get_personal_secret(project, env, path, name)
 
-    def list(self, project: str, env: str, *, path: str = "/") -> list[dict[str, Any]]:
+    def list(self, project: str, env: str, *, path: str = "/") -> Seq[dict[str, Any]]:
         return self.native.list_personal_secrets(project, env, path)
 
     def delete(self, project: str, env: str, *, path: str, name: str) -> None:
@@ -238,7 +248,7 @@ class TagsAPI:
     def get(self, project: str, slug: str) -> dict[str, Any]:
         return self.native.get_tag(project, slug)
 
-    def list(self, project: str) -> list[dict[str, Any]]:
+    def list(self, project: str) -> Seq[dict[str, Any]]:
         return self.native.list_tags(project)
 
     def update(
@@ -293,7 +303,13 @@ class ImportsAPI:
         position: int | None = None,
     ) -> dict[str, Any]:
         return self.native.create_folder_import(
-            project, env, parent_path, source_env, source_path, recursive, position,
+            project,
+            env,
+            parent_path,
+            source_env,
+            source_path,
+            recursive,
+            position,
         )
 
     def list(
@@ -302,7 +318,7 @@ class ImportsAPI:
         env: str,
         *,
         parent_path: str,
-    ) -> list[dict[str, Any]]:
+    ) -> Seq[dict[str, Any]]:
         return self.native.list_folder_imports(project, env, parent_path)
 
     def update(
@@ -317,8 +333,13 @@ class ImportsAPI:
         new_position: int | None = None,
     ) -> dict[str, Any]:
         return self.native.update_folder_import(
-            project, env, import_id,
-            new_source_env, new_source_path, new_recursive, new_position,
+            project,
+            env,
+            import_id,
+            new_source_env,
+            new_source_path,
+            new_recursive,
+            new_position,
         )
 
     def delete(self, project: str, env: str, import_id: str) -> None:
@@ -332,7 +353,7 @@ class IdentityKindsAPI:
     def create(self, slug: str, *, description: str | None = None) -> dict[str, Any]:
         return self.native.create_identity_kind(slug, description)
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> Seq[dict[str, Any]]:
         return self.native.list_identity_kinds()
 
     def delete(self, slug: str) -> None:
@@ -349,7 +370,7 @@ class IdentitiesAPI:
     def get(self, identity_id: str) -> dict[str, Any]:
         return self.native.get_identity(identity_id)
 
-    def list(self) -> list[dict[str, Any]]:
+    def list(self) -> Seq[dict[str, Any]]:
         return self.native.list_identities()
 
     def update(
@@ -373,13 +394,13 @@ class TokensAPI:
         self,
         *,
         identity_id: str,
-        scope: list[str],
+        scope: Seq[str],
         expires_at: int | None = None,
     ) -> AccessTokenMint:
         raw = self.native.mint_token(identity_id, scope, expires_at)
         return AccessTokenMint(token=raw["token"], meta=raw["meta"])
 
-    def list(self, *, identity_id: str) -> list[dict[str, Any]]:
+    def list(self, *, identity_id: str) -> Seq[dict[str, Any]]:
         return self.native.list_tokens(identity_id)
 
     def revoke(self, *, token_id: str) -> None:

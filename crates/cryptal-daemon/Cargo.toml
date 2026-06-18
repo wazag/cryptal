@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [[bin]]
 name = "cryptal-daemon"
@@ -21,15 +22,18 @@ axum-extra = { version = "0.10", features = ["query"] }
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "5"
 anyhow = "1"
-axum-server = { version = "0.7", features = ["tls-rustls"] }
+axum-server = { version = "0.8", features = ["tls-rustls"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 rustls = "0.23"
-rustls-pemfile = "2"
+rustls-pki-types = { version = "1", features = ["std"] }
 sha2 = "0.10"
-time = "0.3"
+time = "0.3.49"
 
 [dev-dependencies]
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[lints]
+workspace = true

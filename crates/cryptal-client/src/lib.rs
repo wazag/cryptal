@@ -13,10 +13,10 @@ use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::{CertificateDer, ServerName};
+use rustls_pki_types::pem::PemObject;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -275,10 +275,9 @@ impl TcpClientBuilder {
 
     pub fn trust_cert_file(mut self, path: impl AsRef<Path>) -> Result<Self> {
         let pem = fs::read_to_string(path.as_ref())?;
-        let certs: Vec<CertificateDer<'static>> =
-            rustls_pemfile::certs(&mut BufReader::new(pem.as_bytes()))
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|e| ClientError::Tls(format!("parse cert PEM: {e}")))?;
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(pem.as_bytes())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| ClientError::Tls(format!("parse cert PEM: {e}")))?;
         self.trust = Some(TlsTrust::PinnedCert(certs));
         Ok(self)
     }
@@ -334,9 +333,11 @@ fn build_client_config(trust: TlsTrust) -> Result<rustls::ClientConfig> {
     match trust {
         TlsTrust::SystemRoots => {
             let mut roots = rustls::RootCertStore::empty();
-            let native = rustls_native_certs::load_native_certs()
-                .map_err(|e| ClientError::Tls(format!("load OS certs: {e}")))?;
-            for c in native {
+            let result = rustls_native_certs::load_native_certs();
+            for e in &result.errors {
+                tracing::warn!("native cert load error (ignored): {e:?}");
+            }
+            for c in result.certs {
                 let _ = roots.add(c);
             }
             Ok(rustls::ClientConfig::builder()
@@ -578,7 +579,6 @@ impl Client {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn list_secrets(
         &self,
         project: &str,
@@ -885,7 +885,6 @@ impl Client {
     }
 
     // ---- Folder Imports ----
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_folder_import(
         &self,
         project: &str,
@@ -924,7 +923,6 @@ impl Client {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn update_folder_import(
         &self,
         project: &str,

@@ -4,15 +4,16 @@ Keeps daemon lifecycle transparent to the Python caller. First import tries
 to connect to the default socket; if the socket is absent, forks the
 bundled daemon binary and waits for readiness.
 """
+
 from __future__ import annotations
 
 import os
-import sys
-import time
 import socket
 import subprocess
-from pathlib import Path
+import sys
+import time
 from importlib.resources import files
+from pathlib import Path
 
 
 def default_socket_path() -> Path:
@@ -29,7 +30,7 @@ def default_socket_path() -> Path:
 
 def bundled_daemon_path() -> Path:
     binary = "cryptal-daemon.exe" if sys.platform == "win32" else "cryptal-daemon"
-    candidate = files("cryptal").joinpath("bin", binary)
+    candidate = files("cryptal").joinpath("bin").joinpath(binary)
     path = Path(str(candidate))
     if not path.exists():
         raise FileNotFoundError(

@@ -1,0 +1,91 @@
+name: Release
+
+# Runs only when a version tag (e.g. v0.1.0) is pushed.
+# This workflow is wired but dormant until the first `git push origin v*` tag.
+#
+# NOTE: Windows wheels and an sdist join in Phase 1.E once the named-pipe
+# transport lands and cryptal-daemon/cryptal-client compile on Windows.
+
+on:
+  push:
+    tags:
+      - "v*"
+  # Allow manual trigger from the Actions UI (useful for re-publishing a tag).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Build manylinux + macOS wheels
+  #
+  # Matrix: ubuntu-latest (manylinux via maturin-action) + macos-latest.
+  # Windows is deferred until Phase 1.E (named-pipe transport).
+  # ---------------------------------------------------------------------------
+  wheels:
+    name: Build wheels (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            manylinux: auto
+          - os: macos-latest
+            manylinux: "off"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # maturin-action installs Rust internally and respects rust-toolchain.toml.
+      # `manylinux: auto` builds inside a manylinux container on Linux so the
+      # wheel is broadly portable. On macOS `manylinux: "off"` is a no-op.
+      - name: Build wheels
+        uses: PyO3/maturin-action@v1
+        with:
+          command: build
+          args: --release --out dist
+          manylinux: ${{ matrix.manylinux }}
+          # rust-toolchain.toml is honoured by cargo/rustup inside the container.
+
+      - name: Upload wheel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.os }}
+          path: dist/
+
+  # ---------------------------------------------------------------------------
+  # Publish to PyPI via Trusted Publishing (no API token secret required).
+  #
+  # PREREQUISITE: the PyPI project "cryptal" must be configured for Trusted
+  # Publishing under Settings → Publishing → Add a new publisher:
+  #   Owner:      <your-github-org-or-user>
+  #   Repository: <your-repo-name>
+  #   Workflow:   release.yml
+  #   Environment: pypi  (optional but recommended)
+  #
+  # Once that is set up, no PYPI_API_TOKEN secret is needed.
+  # ---------------------------------------------------------------------------
+  publish:
+    name: Publish to PyPI
+    needs: wheels
+    runs-on: ubuntu-latest
+    # Trusted Publishing requires id-token: write.
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Download all wheel artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
