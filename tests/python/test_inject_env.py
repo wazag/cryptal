@@ -1,13 +1,14 @@
 """Unit tests for Client.inject_env — no daemon required."""
+
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import cryptal
 
-def _make_client() -> "cryptal.Client":
+
+def _make_client() -> cryptal.Client:
     """Return a Client backed by a MagicMock native so no daemon is needed."""
-    import cryptal
-
     c = cryptal.Client.__new__(cryptal.Client)
     c.native = MagicMock()
     c.secrets = cryptal.SecretsAPI(c.native)
@@ -16,8 +17,6 @@ def _make_client() -> "cryptal.Client":
 
 def test_inject_env_basic_into_fresh_dict():
     """Secrets are injected into the supplied dict."""
-    import cryptal
-
     c = _make_client()
     c.secrets.native.list_secrets.return_value = [
         {"name": "HOST", "value": "localhost"},
@@ -31,8 +30,6 @@ def test_inject_env_basic_into_fresh_dict():
 
 def test_inject_env_prefix():
     """Prefix is prepended to each key."""
-    import cryptal
-
     c = _make_client()
     c.secrets.native.list_secrets.return_value = [
         {"name": "KEY", "value": "val"},
@@ -45,8 +42,6 @@ def test_inject_env_prefix():
 
 def test_inject_env_preserves_existing_by_default():
     """With override=False (default), pre-set keys are left untouched."""
-    import cryptal
-
     c = _make_client()
     c.secrets.native.list_secrets.return_value = [
         {"name": "HOST", "value": "new-value"},
@@ -59,8 +54,6 @@ def test_inject_env_preserves_existing_by_default():
 
 def test_inject_env_override_replaces_existing():
     """With override=True, pre-set keys are overwritten."""
-    import cryptal
-
     c = _make_client()
     c.secrets.native.list_secrets.return_value = [
         {"name": "HOST", "value": "new-value"},
@@ -73,8 +66,6 @@ def test_inject_env_override_replaces_existing():
 
 def test_inject_env_returns_only_injected_keys():
     """Return dict includes only keys that were actually written."""
-    import cryptal
-
     c = _make_client()
     c.secrets.native.list_secrets.return_value = [
         {"name": "A", "value": "1"},
