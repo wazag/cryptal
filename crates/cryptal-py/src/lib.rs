@@ -753,6 +753,36 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (project, env, path, name, keep_last, older_than=None))]
+    fn prune_versions(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        keep_last: i64,
+        older_than: Option<i64>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .detach(|| {
+                self.runtime.block_on(async move {
+                    c.prune_versions(&project, &env, &path, &name, keep_last, older_than)
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        let d = PyDict::new(py);
+        d.set_item("deleted", dto.deleted)?;
+        Ok(d.into())
+    }
+
     // ---- Tags ----
     #[pyo3(signature = (project, slug, color=None))]
     fn create_tag(

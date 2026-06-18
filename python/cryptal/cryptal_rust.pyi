@@ -103,6 +103,15 @@ class Client:
         version: int,
         comment: str | None = None,
     ) -> dict[str, Any]: ...
+    def prune_versions(
+        self,
+        project: str,
+        env: str,
+        path: str,
+        name: str,
+        keep_last: int,
+        older_than: int | None = None,
+    ) -> dict[str, Any]: ...
     def get_secret_resolved(
         self, project: str, env: str, path: str, name: str
     ) -> dict[str, Any]: ...

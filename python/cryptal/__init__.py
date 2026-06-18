@@ -193,6 +193,18 @@ class SecretsAPI:
     ) -> dict[str, Any]:
         return self.native.restore_secret_version(project, env, path, name, version, comment)
 
+    def prune_versions(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        keep_last: int,
+        older_than: int | None = None,
+    ) -> dict[str, Any]:
+        return self.native.prune_versions(project, env, path, name, keep_last, older_than)
+
 
 class PersonalSecretsAPI:
     def __init__(self, native: NativeClient) -> None:
