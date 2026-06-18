@@ -1,6 +1,6 @@
 use super::{Storage, now_ms};
 use crate::Result;
-use crate::domain::AuthOutcome;
+use crate::domain::{AuditEvent, AuthOutcome};
 use rusqlite::params;
 use ulid::Ulid;
 
@@ -62,5 +62,78 @@ impl Storage {
             ],
         )?;
         Ok(())
+    }
+
+    /// List audit events with optional filters. `limit` and `offset` are
+    /// caller-clamped; this method trusts them.
+    pub fn list_audit_events(
+        &self,
+        project_id: Option<&str>,
+        actor_id: Option<&str>,
+        action: Option<&str>,
+        since: Option<i64>,
+        until: Option<i64>,
+        limit: i64,
+        offset: i64,
+    ) -> crate::Result<Vec<AuditEvent>> {
+        // Build a dynamic WHERE clause. All user-supplied string values go
+        // through `?` placeholders to prevent injection.
+        let mut conditions: Vec<String> = Vec::new();
+        let mut bind: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(v) = project_id {
+            conditions.push(format!("project_id = ?{}", bind.len() + 1));
+            bind.push(rusqlite::types::Value::Text(v.to_string()));
+        }
+        if let Some(v) = actor_id {
+            conditions.push(format!("actor_id = ?{}", bind.len() + 1));
+            bind.push(rusqlite::types::Value::Text(v.to_string()));
+        }
+        if let Some(v) = action {
+            conditions.push(format!("action = ?{}", bind.len() + 1));
+            bind.push(rusqlite::types::Value::Text(v.to_string()));
+        }
+        if let Some(v) = since {
+            conditions.push(format!("ts >= ?{}", bind.len() + 1));
+            bind.push(rusqlite::types::Value::Integer(v));
+        }
+        if let Some(v) = until {
+            conditions.push(format!("ts < ?{}", bind.len() + 1));
+            bind.push(rusqlite::types::Value::Integer(v));
+        }
+
+        let where_clause = if conditions.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", conditions.join(" AND "))
+        };
+
+        let sql = format!(
+            "SELECT id, ts, actor_id, action, project_id, environment_id, \
+             resource_path, metadata_json \
+               FROM audit_log \
+             {where_clause} \
+             ORDER BY ts DESC, id DESC \
+             LIMIT {limit} OFFSET {offset}"
+        );
+
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(&sql)?;
+            let rows = stmt
+                .query_map(rusqlite::params_from_iter(bind.iter()), |r| {
+                    Ok(AuditEvent {
+                        id: r.get(0)?,
+                        ts: r.get(1)?,
+                        actor_id: r.get(2)?,
+                        action: r.get(3)?,
+                        project_id: r.get(4)?,
+                        environment_id: r.get(5)?,
+                        resource_path: r.get(6)?,
+                        metadata_json: r.get(7)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
     }
 }

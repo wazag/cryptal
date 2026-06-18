@@ -262,6 +262,18 @@ impl AuthOutcome {
     }
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuditEvent {
+    pub id: String,
+    pub ts: i64,
+    pub actor_id: Option<String>,
+    pub action: String,
+    pub project_id: Option<String>,
+    pub environment_id: Option<String>,
+    pub resource_path: Option<String>,
+    pub metadata_json: Option<String>,
+}
+
 #[cfg(test)]
 mod identity_types_tests {
     use super::*;

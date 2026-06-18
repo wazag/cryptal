@@ -5,8 +5,8 @@ pub mod migrations;
 pub mod path;
 pub mod storage;
 pub use domain::{
-    AccessTokenMeta, AccessTokenMint, Action, AuthOutcome, Capability, Environment, Folder,
-    FolderImport, Identity, IdentityKind, ImportSource, Project, Secret, SecretVersionMeta,
+    AccessTokenMeta, AccessTokenMint, Action, AuditEvent, AuthOutcome, Capability, Environment,
+    Folder, FolderImport, Identity, IdentityKind, ImportSource, Project, Secret, SecretVersionMeta,
     SecretVersionWithValue, SecretWithValue, Tag,
 };
 pub use error::{CoreError, Result};
