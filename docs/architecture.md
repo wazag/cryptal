@@ -127,7 +127,7 @@ The resource segment of a capability is **not enforced** at the route level (coa
 
 ### Personal secrets
 
-Personal secrets are owned by the authenticated identity (`owner_identity_id`) and are isolated at the storage level. On TCP, personal-secret routes require a valid bearer token so the daemon knows who the owner is. On UDS the actor identity is determined by the token in the request body where present, otherwise nil (personal-secret routes that require ownership will return an error on UDS without a token).
+Personal secrets are owned by the authenticated identity (`owner_identity_id`) and are isolated at the storage level. On TCP, personal-secret routes require a valid bearer token so the daemon knows who the owner is. On UDS the actor identity is determined by the token in the request body where present, otherwise nil (personal-secret routes that require ownership return **HTTP 400 Bad Request** on UDS without a token, because the daemon cannot determine the owner).
 
 ## Single-instance lock
 

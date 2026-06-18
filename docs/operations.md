@@ -8,7 +8,7 @@ cryptal uses two per-user directories resolved via the `dirs` crate. No system-w
 |---|---|---|---|---|
 | `cryptal.db` | `~/Library/Application Support/cryptal/` | `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`) | `%LOCALAPPDATA%\cryptal\` | SQLite database: all projects, environments, folders, secrets, tokens, audit log |
 | `cryptal.db-wal` / `cryptal.db-shm` | same as `cryptal.db` | same | same | SQLite WAL journal and shared-memory index. Auto-managed. Safe to delete when the daemon is stopped |
-| `root.key` | `~/Library/Preferences/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key. **Losing this file = permanent data loss** |
+| `root.key` | `~/Library/Application Support/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key. **Losing this file = permanent data loss** |
 | `tls/server.cert.pem` | same config dir as root.key | same | same | Auto-generated TLS certificate (mode 0644). Created on first TCP start |
 | `tls/server.key.pem` | same config dir as root.key | same | same | Auto-generated TLS private key (mode 0600) |
 | `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | Windows: planned Phase 1.E | Unix-domain socket. Re-created on each daemon start |
@@ -95,9 +95,8 @@ pkill -f cryptal-daemon
 rm -f "${XDG_RUNTIME_DIR:-/tmp}/cryptal.sock" "/tmp/cryptal-$(id -u).sock"
 
 # 3a. macOS: remove data + config
+# Both cryptal.db (data_dir) and root.key (config_dir) resolve to Application Support on macOS.
 rm -rf ~/Library/Application\ Support/cryptal
-rm -rf ~/Library/Preferences/cryptal
-rm -rf ~/Library/Caches/cryptal
 
 # 3b. Linux: remove data + config
 rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/cryptal"

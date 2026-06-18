@@ -121,4 +121,4 @@ Clients must provide one of:
 
 Unix-domain socket connections are assumed to originate from the local user. No auth middleware is applied. An attacker who can connect to the socket can read all secrets. Protect the socket with filesystem permissions (the socket is created with per-user paths and the daemon does not set explicit socket permissions beyond OS defaults).
 
-Personal-secret routes require identity context even over UDS — if the request carries no bearer token, the handler returns an error because it cannot determine the owner.
+Personal-secret routes require identity context even over UDS — if the request carries no bearer token, the handler returns **HTTP 400 Bad Request** because it cannot determine the owner.

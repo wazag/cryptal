@@ -25,8 +25,8 @@ cryptal stores everything under two per-user directories (resolved via the `dirs
 |---|---|---|---|---|
 | `cryptal.db` | `~/Library/Application Support/cryptal/` | `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`) | `%LOCALAPPDATA%\cryptal\` | SQLite database: all secrets, environments, tokens, audit log |
 | `cryptal.db-wal`, `cryptal.db-shm` | same as `cryptal.db` | same | same | SQLite WAL journal + shared-memory index. Auto-managed; safe to leave in place. Deleting them while the daemon is stopped is harmless |
-| `root.key` | `~/Library/Preferences/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key in the hierarchy. **Losing this file = losing all encrypted data** |
-| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | `\\.\pipe\cryptal-<user>` | Unix-domain socket the daemon listens on. Auto-recreated on each daemon start |
+| `root.key` | `~/Library/Application Support/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key in the hierarchy. **Losing this file = losing all encrypted data** |
+| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | planned Phase 1.E | Unix-domain socket the daemon listens on. Auto-recreated on each daemon start |
 
 Override locations with `cryptal-daemon --data-dir <path> --socket <path>` or the `CRYPTAL_SOCKET` / `CRYPTAL_ROOT_KEY` env vars.
 

@@ -67,7 +67,7 @@ All routes are served under the `/v1/` prefix. This reference documents every ro
 
 ## Personal Secrets
 
-Personal secrets are per-identity overrides. They shadow the shared secret when `resolve=true` is used on the shared-secret `GET`. All personal-secret routes **require an authenticated identity** — they return an error if no bearer token is present (even over UDS).
+Personal secrets are per-identity overrides. They shadow the shared secret when `resolve=true` is used on the shared-secret `GET`. All personal-secret routes **require an authenticated identity** — they return **HTTP 400 Bad Request** if no bearer token is present (even over UDS), because the daemon cannot determine the owner identity.
 
 | Method | Path | Auth | Query params | Description |
 |---|---|---|---|---|
