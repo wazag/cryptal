@@ -13,7 +13,7 @@ The package is `cryptal`; it exposes a `Client` class and an `ensure_daemon` hel
 
 ## Daemon auto-spawn
 
-When using the UDS path (the default), `Client(auto_spawn=True)` (the default) will:
+When using the UDS / named-pipe path (the default), `Client(auto_spawn=True)` (the default) will:
 
 1. Check whether the daemon socket is alive.
 2. If not, launch the bundled `cryptal-daemon` binary (from `cryptal/bin/`) as a detached background process.
@@ -21,13 +21,13 @@ When using the UDS path (the default), `Client(auto_spawn=True)` (the default) w
 
 The binary is bundled inside the wheel at `cryptal/bin/cryptal-daemon`. Set `auto_spawn=False` if you manage the daemon lifecycle externally.
 
-Socket path resolution (UDS, unless `CRYPTAL_SOCKET` is set):
+Socket / pipe path resolution (unless `CRYPTAL_SOCKET` is set):
 
-| Platform | Default socket path |
+| Platform | Default socket / pipe path |
 |---|---|
-| Linux | `$XDG_RUNTIME_DIR/cryptal.sock` |
-| macOS / other | `/tmp/cryptal-<uid>.sock` |
-| Windows | Not supported yet (Phase 1.E) |
+| Linux | `$XDG_RUNTIME_DIR/cryptal.sock` (UDS) |
+| macOS / other unix | `/tmp/cryptal-<uid>.sock` (UDS) |
+| Windows | `\\.\pipe\cryptal-<USERNAME>` (named pipe; validated in CI) |
 
 ## Environment variables
 
