@@ -68,6 +68,9 @@ pub fn infer_domain(path: &str) -> Option<Domain> {
     if path.contains("/tags") {
         return Some(Domain::Tags);
     }
+    if path.starts_with("/v1/events") {
+        return Some(Domain::Secrets);
+    }
     if path.starts_with("/v1/projects") {
         return Some(Domain::Projects);
     }
@@ -245,6 +248,18 @@ mod tests {
         assert_eq!(infer_domain("/v1/tokens/01H"), Some(Domain::Tokens));
         assert_eq!(infer_domain("/v1/audit/foo"), Some(Domain::Audit));
         assert_eq!(infer_domain("/v1/health"), None);
+        assert_eq!(
+            infer_domain("/v1/events"),
+            Some(Domain::Secrets),
+            "/v1/events maps to Secrets domain"
+        );
+    }
+
+    #[test]
+    fn events_endpoint_requires_secrets_read() {
+        let t = RouteCapabilityTable::new();
+        let resolved = required_cap_for(&t, &Method::GET, "/v1/events").unwrap();
+        assert_eq!(resolved, (Domain::Secrets, Action::Read));
     }
 
     #[test]
