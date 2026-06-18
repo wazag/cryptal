@@ -11,6 +11,7 @@ mod identity_kinds;
 mod imports;
 mod listener;
 mod lock;
+mod openapi;
 mod projects;
 mod secrets;
 mod state;
@@ -18,11 +19,13 @@ mod tags;
 mod tls;
 mod tokens;
 
-use axum::{Router, routing::get};
+use axum::{Json, Router, routing::get};
 use clap::Parser;
 use cryptal_core::crypto::Key32;
+use openapi::ApiDoc;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use utoipa::OpenApi as _;
 
 #[derive(Parser)]
 #[command(name = "cryptal-daemon", version)]
@@ -69,6 +72,10 @@ fn load_root_key(config_dir: &PathBuf) -> cryptal_core::Result<Key32> {
     Ok(k)
 }
 
+async fn get_openapi() -> Json<utoipa::openapi::OpenApi> {
+    Json(ApiDoc::openapi())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -107,8 +114,9 @@ async fn main() -> anyhow::Result<()> {
     // Build sub-routers. `public` has no auth middleware; `protected` has it
     // applied only on the TCP path. Each route module that needs explicit
     // capability annotations takes &state.cap_table.
-    let public_router: Router<state::AppState> =
-        Router::new().route("/v1/health", get(health::get_health));
+    let public_router: Router<state::AppState> = Router::new()
+        .route("/v1/health", get(health::get_health))
+        .route("/v1/openapi.json", get(get_openapi));
 
     let protected_router: Router<state::AppState> = Router::new()
         .merge(projects::router())
