@@ -30,6 +30,12 @@ CRYPTAL_TLS_KEY=/path/to/key.pem
 CRYPTAL_NO_TLS=1  # loopback only
 ```
 
+The daemon always serves two unauthenticated endpoints regardless of transport:
+- `GET /v1/health` — liveness probe.
+- `GET /v1/openapi.json` — auto-generated OpenAPI 3.x spec (utoipa).
+
+The SSE event stream `GET /v1/events` is available on all transports and requires `secrets:*:read` scope on the TCP path.
+
 ---
 
 ## Daemon lifecycle

@@ -1,16 +1,19 @@
 # HTTP API Reference
 
-All routes are served under the `/v1/` prefix. This reference documents every route registered in the daemon as of Phase 1.D5. An OpenAPI spec will be served at runtime in Phase 1.E.
+All routes are served under the `/v1/` prefix. This reference documents every route registered in the daemon as of Phase 1.E.
 
-**Auth note:** On the Unix-domain socket path, all routes are accessible without authentication. On the TCP path, every route except `/v1/health` requires `Authorization: Bearer <token>`. Routes annotated with `admin` below require a token whose scope includes `<domain>:*:admin` (or a wider wildcard).
+**Auth note:** On the Unix-domain socket path, all routes are accessible without authentication. On the TCP path, every route except `/v1/health` and `/v1/openapi.json` requires `Authorization: Bearer <token>`. Routes annotated with `admin` below require a token whose scope includes `<domain>:*:admin` (or a wider wildcard).
+
+The machine-readable OpenAPI 3.x spec is served at `/v1/openapi.json` (no auth required).
 
 ---
 
-## Health
+## Health and Discovery
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/v1/health` | none | Liveness probe. Returns `{"status":"ok"}`. |
+| `GET` | `/v1/openapi.json` | none | OpenAPI 3.x spec (utoipa, auto-generated). 28 paths, 46 schemas. |
 
 ---
 
@@ -60,6 +63,7 @@ All routes are served under the `/v1/` prefix. This reference documents every ro
 | `GET` | `/v1/projects/{project}/environments/{env}/secrets/{name}/versions` | read | `path` | List version metadata. |
 | `GET` | `/v1/projects/{project}/environments/{env}/secrets/{name}/versions/{version}` | read | `path` | Get specific version with decrypted value. |
 | `POST` | `/v1/projects/{project}/environments/{env}/secrets/{name}/restore` | write | `path` | Restore a previous version (creates a new version). Body: `{"version":N,"comment":"…"}` |
+| `POST` | `/v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune` | write | `path` | Prune old versions. Body: `{"keep_last":N,"older_than":ms_epoch}`. Returns `{"deleted":N}`. `keep_last` is clamped to ≥1; the current version is never deleted. |
 | `PUT` | `/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}` | write | `path` | Attach tag to secret. |
 | `DELETE` | `/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}` | delete | `path` | Detach tag from secret. |
 
@@ -133,6 +137,39 @@ Tag attach/detach is on the [Secrets](#secrets-shared) resource (`PUT`/`DELETE` 
 | `POST` | `/v1/identities/{id}/tokens` | **admin** | Mint a new token. Body: `{"scope":["…"],"expires_at":null}`. Response includes plaintext token (shown once). |
 | `GET` | `/v1/identities/{id}/tokens` | read | List token metadata for an identity (no plaintexts). |
 | `DELETE` | `/v1/tokens/{id}` | **admin** | Revoke a token by ID. |
+
+---
+
+## Audit
+
+Requires scope `audit:*:read`. TCP-only (the daemon cannot attribute the call to an identity on UDS without a token, but the read API itself works over both transports if a token is supplied).
+
+| Method | Path | Auth | Query params | Description |
+|---|---|---|---|---|
+| `GET` | `/v1/audit` | read | `project`, `actor`, `action`, `since` (ms epoch), `until` (ms epoch), `limit` (default 100, max 1000), `offset` | List audit events. Returns `{"events":[…]}`. All filters are optional. |
+
+Each `AuditEventDto` contains: `id`, `ts` (ms epoch), `actor_id`, `action`, `project_id`, `environment_id`, `resource_path`, `metadata_json`.
+
+---
+
+## Events
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/v1/events` | `secrets:*:read` | Server-Sent Events stream of secret mutations. Content-Type: `text/event-stream`. Keep-alive heartbeat every 15 s. |
+
+Each SSE event has a `kind` field and a JSON data payload (`ServerEvent`):
+
+| Field | Type | Values |
+|---|---|---|
+| `kind` | string | `secret.put`, `secret.delete`, `secret.restore`, `personal_secret.put`, `personal_secret.delete`, `personal_secret.restore` |
+| `project` | string | Project slug |
+| `env` | string | Environment slug |
+| `path` | string | Folder path |
+| `name` | string | Secret name |
+| `ts` | integer | Unix epoch milliseconds |
+
+Consumers that fall too far behind receive a `Lagged` skip (they stay connected; missed events are discarded). The stream closes when the daemon shuts down.
 
 ---
 

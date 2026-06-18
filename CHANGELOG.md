@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Phase 1.E)
+
+- **Audit read API** — `GET /v1/audit` with optional filters `project`, `actor`, `action`,
+  `since`, `until`, `limit` (default 100, max 1000), `offset`. Returns `{"events":[…]}`.
+  Requires scope `audit:*:read` on TCP. Python: `client.audit.list(...)`.
+  Rust client: `list_audit_events(...)`.
+- **Version pruning** — `POST /v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune?path=…`
+  Body: `{"keep_last":N,"older_than":ms_epoch}`. Returns `{"deleted":N}`.
+  `keep_last` is clamped to ≥1; the current version is never deleted.
+  Python: `client.secrets.prune_versions(project, env, *, path, name, keep_last, older_than=None)`.
+  Rust client: `prune_versions(...)`.
+- **SSE event stream** — `GET /v1/events` streams `ServerEvent` objects as Server-Sent Events.
+  Event kinds: `secret.put`, `secret.delete`, `secret.restore`,
+  `personal_secret.put`, `personal_secret.delete`, `personal_secret.restore`.
+  Keep-alive heartbeat every 15 s. Requires `secrets:*:read` scope on TCP.
+- **OpenAPI 3.x spec** — `GET /v1/openapi.json` (no auth) serves the utoipa auto-generated spec
+  at runtime on the public router alongside `/v1/health`. 28 paths, 46 schemas.
+- **`inject_env` helper** (Python) — `client.inject_env(project, env, *, path="/", prefix="", override=False, into=None) -> dict[str, str]`
+  fetches secrets under `path` and injects them as environment variables into `os.environ`
+  (or a caller-supplied mapping). Returns the dict of keys actually injected.
+- **Windows named-pipe transport** — daemon, client, and auto-spawn now support
+  `\\.\pipe\cryptal-<USERNAME>` on Windows. Singleton enforcement via
+  `ServerOptions::first_pipe_instance`. Validated in CI.
+- **Security smoke harness** — automated tests exercising auth enforcement, scope rejection,
+  and audit-log coverage for Phase 1.E endpoints.
+
 ### Engineering Hardening (WS0)
 
 These changes bring the repository up to a production-ready quality baseline

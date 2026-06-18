@@ -17,7 +17,7 @@ python -c "import cryptal; c = cryptal.Client(); print(c.projects.create('demo',
 
 ## Status
 
-Phase 1.A through 1.D5 complete. Phase 1.E in progress.
+Phase 1 complete (1.A through 1.E, including audit API, OpenAPI, SSE events, inject_env, Windows transport). Phase 1.E in final review.
 Full feature and delivery details: [delivery plan](2026-06-01-cryptal-delivery-plan.md).
 
 ## Documentation map

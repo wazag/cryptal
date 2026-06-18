@@ -2,7 +2,7 @@
 
 ## Phase 1 — Local daemon + Python SDK
 
-All sub-phases are complete.
+All sub-phases are complete (1.A through 1.E).
 
 | Sub-phase | Deliverable | Status |
 |---|---|---|
@@ -14,19 +14,25 @@ All sub-phases are complete.
 | 1.D3 | Resolved secret GET (imports + personal shadow) | Done |
 | 1.D4 | Personal secrets (per-identity secret overrides) | Done |
 | 1.D5 | Python `personal_secrets` API, `secrets.get(resolve=...)` | Done |
+| 1.E | Engineering hardening, audit API, OpenAPI, SSE events, inject_env, version pruning, Windows transport, CI | Done |
 
-## Phase 1.E — Engineering foundation + product gaps (in progress)
+## Phase 1.E — Engineering foundation + product gaps (complete; in final review)
 
-- Workstream 0: Rust toolchain bump (1.85 → latest stable), dependency modernisation, CVE remediation
-- Workstream 0: Lint/format config, supply-chain security (cargo-deny, cargo-audit, pip-audit)
-- Workstream 0: CI pipeline
-- Workstream 0: Consolidated living documentation (this docs set — **current work**)
-- Audit read API
-- OpenAPI spec served at runtime
-- SSE event stream for secret changes
-- `inject_env` helper
-- Windows transport
-- Published wheels + CI
+Phase 1 is now feature-complete. All items below have been implemented and are pending PR review.
+
+| Deliverable | Status |
+|---|---|
+| Rust toolchain bump (1.85 → 1.96.0), CVE-patched dependency upgrades | Done |
+| Lint/format config (rustfmt, clippy, ruff, ty), supply-chain policy (cargo-deny) | Done |
+| CI pipeline | Done |
+| Consolidated living documentation | Done |
+| Audit read API (`GET /v1/audit`, Python `client.audit.list(...)`) | Done |
+| OpenAPI 3.x spec served at runtime (`GET /v1/openapi.json`, no auth) | Done |
+| SSE event stream (`GET /v1/events`, kinds: `secret.*` / `personal_secret.*`) | Done |
+| `inject_env` helper (Python `client.inject_env(...)`) | Done |
+| Windows named-pipe transport (`\\.\pipe\cryptal-<USERNAME>`, validated in CI) | Done |
+| Version pruning (`POST .../versions/prune`, Python `secrets.prune_versions(...)`) | Done |
+| Security smoke harness + CI hardening | Done |
 
 See [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) for detailed workstreams, sequencing, and acceptance criteria.
 

@@ -135,6 +135,7 @@ Specify either `socket` (UDS) or `url`+`token` (TCP), not both. All parameters f
 | `list_versions` | `(project, env, *, path, name)` | `list[dict]` | List version metadata (no values) |
 | `get_version` | `(project, env, *, path, name, version)` | `dict` | Get a specific version with decrypted value |
 | `restore` | `(project, env, *, path, name, version, comment=None)` | `dict` | Restore version (creates a new version) |
+| `prune_versions` | `(project, env, *, path, name, keep_last, older_than=None)` | `dict` | Delete old versions, keeping the most recent `keep_last` (≥1; current version never deleted). `older_than` is an optional Unix ms cutoff. Returns `{"deleted": N}` |
 
 ---
 
@@ -208,6 +209,41 @@ Personal secrets are per-identity overrides that shadow shared secrets when `sec
 | `revoke` | `(*, token_id)` | `None` | Revoke a token by ID |
 
 `AccessTokenMint` is a dataclass with `token: str` (plaintext, shown once) and `meta: dict`. Its `__repr__` redacts the token to prevent accidental leakage in logs.
+
+---
+
+### `client.audit` — `AuditAPI`
+
+Requires a token with `audit:*:read` scope on the TCP path.
+
+| Method | Signature | Returns | Description |
+|---|---|---|---|
+| `list` | `(*, project=None, actor=None, action=None, since=None, until=None, limit=None, offset=None)` | `list[dict]` | List audit events. All params optional. `since`/`until` are Unix epoch ms. `limit` defaults to 100 (max 1000). |
+
+---
+
+## Top-level helpers
+
+### `client.inject_env`
+
+```python
+client.inject_env(
+    project: str,
+    env: str,
+    *,
+    path: str = "/",
+    prefix: str = "",
+    override: bool = False,
+    into: MutableMapping[str, str] | None = None,
+) -> dict[str, str]
+```
+
+Fetches all secrets under `path` (non-recursive) and injects them as environment variables. By default writes into `os.environ`; pass any `MutableMapping[str, str]` as `into` to target a different dict. Existing keys are preserved unless `override=True`. Returns the `{VAR_NAME: value}` dict of entries that were actually injected.
+
+```python
+# inject all secrets under /backend into os.environ, prefixed with APP_
+injected = c.inject_env("myapp", "production", path="/backend", prefix="APP_")
+```
 
 ---
 
