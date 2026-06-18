@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use utoipa::ToSchema;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct ProjectDto {
     pub id: String,
     pub slug: String,
@@ -10,32 +11,33 @@ pub struct ProjectDto {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateProjectRequest {
     pub slug: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateProjectRequest {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListProjectsResponse {
     pub projects: Vec<ProjectDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct HealthResponse {
     pub status: String,
     pub version: String,
     pub uptime_ms: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ProblemDetails {
     #[serde(rename = "type")]
+    #[schema(rename = "type")]
     pub type_: String,
     pub title: String,
     pub status: u16,
@@ -43,7 +45,7 @@ pub struct ProblemDetails {
     pub instance: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct EnvironmentDto {
     pub id: String,
     pub project_id: String,
@@ -54,25 +56,25 @@ pub struct EnvironmentDto {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateEnvironmentRequest {
     pub slug: String,
     pub name: String,
     pub position: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateEnvironmentRequest {
     pub name: Option<String>,
     pub position: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListEnvironmentsResponse {
     pub environments: Vec<EnvironmentDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct FolderDto {
     pub id: String,
     pub environment_id: String,
@@ -83,25 +85,25 @@ pub struct FolderDto {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateFolderRequest {
     pub parent_path: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateFolderRequest {
     pub path: String,
     pub new_name: Option<String>,
     pub new_parent_path: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListFoldersResponse {
     pub folders: Vec<FolderDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct SecretDto {
     pub id: String,
     pub folder_id: String,
@@ -112,7 +114,7 @@ pub struct SecretDto {
     pub updated_at: i64,
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct SecretWithValueDto {
     pub id: String,
     pub folder_id: String,
@@ -150,7 +152,7 @@ impl fmt::Debug for SecretWithValueDto {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct PutSecretRequest {
     pub path: String,
     pub name: String,
@@ -159,12 +161,12 @@ pub struct PutSecretRequest {
     pub comment: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListSecretsResponse {
     pub secrets: Vec<SecretWithValueDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct SecretVersionMetaDto {
     pub id: String,
     pub version: i64,
@@ -172,7 +174,7 @@ pub struct SecretVersionMetaDto {
     pub comment: Option<String>,
 }
 
-#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct SecretVersionWithValueDto {
     pub id: String,
     pub version: i64,
@@ -196,31 +198,31 @@ impl fmt::Debug for SecretVersionWithValueDto {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListSecretVersionsResponse {
     pub versions: Vec<SecretVersionMetaDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct RestoreVersionRequest {
     pub version: i64,
     #[serde(default)]
     pub comment: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct PruneVersionsRequest {
     pub keep_last: i64,
     #[serde(default)]
     pub older_than: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct PruneVersionsResponse {
     pub deleted: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct TagDto {
     pub id: String,
     pub project_id: String,
@@ -228,14 +230,14 @@ pub struct TagDto {
     pub color: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateTagRequest {
     pub slug: String,
     #[serde(default)]
     pub color: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateTagRequest {
     #[serde(default)]
     pub new_slug: Option<String>,
@@ -243,18 +245,18 @@ pub struct UpdateTagRequest {
     pub new_color: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListTagsResponse {
     pub tags: Vec<TagDto>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct ImportSourceDto {
     pub env: String,
     pub path: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct FolderImportDto {
     pub id: String,
     pub folder_id: String,
@@ -265,7 +267,7 @@ pub struct FolderImportDto {
     pub position: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateFolderImportRequest {
     pub source_env: String,
     pub source_path: String,
@@ -274,7 +276,7 @@ pub struct CreateFolderImportRequest {
     pub position: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateFolderImportRequest {
     #[serde(default)]
     pub new_source_env: Option<String>,
@@ -286,35 +288,35 @@ pub struct UpdateFolderImportRequest {
     pub new_position: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListFolderImportsResponse {
     pub imports: Vec<FolderImportDto>,
 }
 
 // ---- Identity kinds ----
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct IdentityKindDto {
     pub slug: String,
     pub description: Option<String>,
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateIdentityKindRequest {
     pub slug: String,
     #[serde(default)]
     pub description: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListIdentityKindsResponse {
     pub identity_kinds: Vec<IdentityKindDto>,
 }
 
 // ---- Identities ----
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct IdentityDto {
     pub id: String,
     pub name: String,
@@ -322,13 +324,13 @@ pub struct IdentityDto {
     pub created_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct CreateIdentityRequest {
     pub name: String,
     pub kind: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateIdentityRequest {
     #[serde(default)]
     pub name: Option<String>,
@@ -336,14 +338,14 @@ pub struct UpdateIdentityRequest {
     pub kind: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListIdentitiesResponse {
     pub identities: Vec<IdentityDto>,
 }
 
 // ---- Access tokens ----
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct AccessTokenMetaDto {
     pub id: String,
     pub identity_id: String,
@@ -353,7 +355,7 @@ pub struct AccessTokenMetaDto {
     pub last_used_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct MintTokenRequest {
     pub scope: Vec<String>,
     #[serde(default)]
@@ -363,7 +365,7 @@ pub struct MintTokenRequest {
 /// `token` is the plaintext, only ever returned at mint time. Manual `Debug`
 /// impl redacts it so traceable code paths (tracing, panic messages, dbg!)
 /// can't accidentally leak it.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
 pub struct AccessTokenMintResponse {
     pub token: String,
     pub meta: AccessTokenMetaDto,
@@ -378,14 +380,14 @@ impl fmt::Debug for AccessTokenMintResponse {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListAccessTokensResponse {
     pub tokens: Vec<AccessTokenMetaDto>,
 }
 
 // ---- Audit ----
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
 pub struct AuditEventDto {
     pub id: String,
     pub ts: i64,
@@ -397,7 +399,7 @@ pub struct AuditEventDto {
     pub metadata_json: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ListAuditEventsResponse {
     pub events: Vec<AuditEventDto>,
 }
