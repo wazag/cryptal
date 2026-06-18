@@ -1,3 +1,4 @@
+mod audit;
 mod auth;
 mod capability;
 mod environments;
@@ -117,7 +118,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(imports::router())
         .merge(identity_kinds::router(&state.cap_table))
         .merge(identities::router(&state.cap_table))
-        .merge(tokens::router(&state.cap_table));
+        .merge(tokens::router(&state.cap_table))
+        .merge(audit::router());
 
     // ---- UDS ----
     let uds_app: Router = public_router
