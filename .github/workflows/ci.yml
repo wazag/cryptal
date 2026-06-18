@@ -21,10 +21,8 @@ jobs:
   # ---------------------------------------------------------------------------
   # Rust: fmt, clippy, build, test
   #
-  # Matrix: ubuntu-latest + macos-latest only.
-  # Windows is deferred until Phase 1.E lands the named-pipe transport
-  # (cryptal-daemon and cryptal-client currently use UnixListener / libc flock
-  # and will not compile on Windows).
+  # Matrix: ubuntu-latest + macos-latest + windows-latest.
+  # Windows uses named-pipe transport (cfg(windows) in daemon + client).
   # ---------------------------------------------------------------------------
   rust:
     name: Rust (${{ matrix.os }})
@@ -32,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
       - name: Checkout
@@ -75,7 +73,7 @@ jobs:
   # ---------------------------------------------------------------------------
   # Python: ruff lint/format, ty type-check, maturin develop, pytest
   #
-  # Matrix: ubuntu-latest + macos-latest (same deferral rationale as above).
+  # Matrix: ubuntu-latest + macos-latest + windows-latest.
   # ---------------------------------------------------------------------------
   python:
     name: Python (${{ matrix.os }})
@@ -83,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
 
     steps:
       - name: Checkout
@@ -116,6 +114,7 @@ jobs:
       # Bundle the daemon binary into the Python package tree.
       # macOS: ditto preserves metadata/extended-attributes correctly.
       # Linux: plain cp is sufficient.
+      # Windows: PowerShell Copy-Item.
       - name: Bundle daemon binary into Python package (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -127,6 +126,13 @@ jobs:
         run: |
           mkdir -p python/cryptal/bin
           cp target/release/cryptal-daemon python/cryptal/bin/cryptal-daemon
+
+      - name: Bundle daemon binary into Python package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path python/cryptal/bin | Out-Null
+          Copy-Item target/release/cryptal-daemon.exe python/cryptal/bin/cryptal-daemon.exe
 
       # --- Python lint / type-check -------------------------------------------
 
