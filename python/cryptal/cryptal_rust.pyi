@@ -193,3 +193,15 @@ class Client:
     ) -> dict[str, Any]: ...
     def list_tokens(self, identity_id: str) -> list[dict[str, Any]]: ...
     def revoke_token(self, token_id: str) -> None: ...
+
+    # Audit
+    def list_audit_events(
+        self,
+        project: str | None = None,
+        actor: str | None = None,
+        action: str | None = None,
+        since: int | None = None,
+        until: int | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> list[dict[str, Any]]: ...

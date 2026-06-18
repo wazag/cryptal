@@ -9,7 +9,7 @@ from typing import Any
 from .auto_daemon import ensure_daemon
 from .cryptal_rust import Client as NativeClient
 
-__all__ = ["AccessTokenMint", "Client", "ensure_daemon"]
+__all__ = ["AccessTokenMint", "AuditAPI", "Client", "ensure_daemon"]
 
 # `Seq` is a module-level alias for the builtin `list` used in method return
 # annotations.  Several API classes define a method named `list`, which causes
@@ -407,6 +407,24 @@ class TokensAPI:
         self.native.revoke_token(token_id)
 
 
+class AuditAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def list(
+        self,
+        *,
+        project: str | None = None,
+        actor: str | None = None,
+        action: str | None = None,
+        since: int | None = None,
+        until: int | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> Seq[dict[str, Any]]:
+        return self.native.list_audit_events(project, actor, action, since, until, limit, offset)
+
+
 class Client:
     def __init__(
         self,
@@ -462,3 +480,4 @@ class Client:
         self.identity_kinds = IdentityKindsAPI(self.native)
         self.identities = IdentitiesAPI(self.native)
         self.tokens = TokensAPI(self.native)
+        self.audit = AuditAPI(self.native)

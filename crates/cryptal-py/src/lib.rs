@@ -1161,6 +1161,46 @@ impl Client {
         })
         .map_err(map_err)
     }
+
+    // ---- Audit ----
+    #[allow(clippy::too_many_arguments)]
+    #[pyo3(signature = (project=None, actor=None, action=None, since=None, until=None, limit=None, offset=None))]
+    fn list_audit_events(
+        &self,
+        py: Python<'_>,
+        project: Option<&str>,
+        actor: Option<&str>,
+        action: Option<&str>,
+        since: Option<i64>,
+        until: Option<i64>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.map(|s| s.to_string());
+        let actor = actor.map(|s| s.to_string());
+        let action = action.map(|s| s.to_string());
+        let resp = py
+            .detach(|| {
+                self.runtime.block_on(async move {
+                    c.list_audit_events(
+                        project.as_deref(),
+                        actor.as_deref(),
+                        action.as_deref(),
+                        since,
+                        until,
+                        limit,
+                        offset,
+                    )
+                    .await
+                })
+            })
+            .map_err(map_err)?;
+        resp.events
+            .iter()
+            .map(|e| audit_event_dto_to_dict(py, e))
+            .collect()
+    }
 }
 
 fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyDict>> {
@@ -1329,6 +1369,22 @@ fn mint_response_to_dict(
     dict.set_item("token", &r.token)?;
     let meta = token_meta_dto_to_dict(py, &r.meta)?;
     dict.set_item("meta", meta)?;
+    Ok(dict.into())
+}
+
+fn audit_event_dto_to_dict(
+    py: Python<'_>,
+    e: &cryptal_proto::AuditEventDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &e.id)?;
+    dict.set_item("ts", e.ts)?;
+    dict.set_item("actor_id", &e.actor_id)?;
+    dict.set_item("action", &e.action)?;
+    dict.set_item("project_id", &e.project_id)?;
+    dict.set_item("environment_id", &e.environment_id)?;
+    dict.set_item("resource_path", &e.resource_path)?;
+    dict.set_item("metadata_json", &e.metadata_json)?;
     Ok(dict.into())
 }
 
