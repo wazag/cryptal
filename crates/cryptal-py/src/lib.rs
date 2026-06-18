@@ -154,7 +154,7 @@ impl Client {
         let slug = slug.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.create_project(&slug, &name).await })
             })
@@ -166,7 +166,7 @@ impl Client {
         let c = self.inner.clone();
         let slug = slug.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.get_project(&slug).await })
             })
@@ -177,7 +177,7 @@ impl Client {
     fn list_projects(&self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_projects().await })
             })
@@ -196,7 +196,7 @@ impl Client {
         let slug = slug.to_string();
         let new_name = new_name.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.update_project(&slug, new_name.as_deref()).await })
             })
@@ -207,7 +207,7 @@ impl Client {
     fn delete_project(&self, py: Python<'_>, slug: &str) -> PyResult<()> {
         let c = self.inner.clone();
         let slug = slug.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_project(&slug).await })
         })
@@ -229,7 +229,7 @@ impl Client {
         let slug = slug.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.create_environment(&project, &slug, &name, position).await
                 })
@@ -243,7 +243,7 @@ impl Client {
         let project = project.to_string();
         let env = env.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.get_environment(&project, &env).await })
             })
@@ -255,7 +255,7 @@ impl Client {
         let c = self.inner.clone();
         let project = project.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_environments(&project).await })
             })
@@ -280,7 +280,7 @@ impl Client {
         let env = env.to_string();
         let name = name.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.update_environment(&project, &env, name.as_deref(), position)
                         .await
@@ -294,7 +294,7 @@ impl Client {
         let c = self.inner.clone();
         let project = project.to_string();
         let env = env.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_environment(&project, &env).await })
         })
@@ -316,7 +316,7 @@ impl Client {
         let parent_path = parent_path.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.create_folder(&project, &env, &parent_path, &name).await
                 })
@@ -337,7 +337,7 @@ impl Client {
         let env = env.to_string();
         let path = path.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_folders(&project, &env, &path).await })
             })
@@ -365,7 +365,7 @@ impl Client {
         let new_name = new_name.map(|s| s.to_string());
         let new_parent_path = new_parent_path.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.update_folder(
                         &project,
@@ -386,7 +386,7 @@ impl Client {
         let project = project.to_string();
         let env = env.to_string();
         let path = path.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_folder(&project, &env, &path).await })
         })
@@ -414,7 +414,7 @@ impl Client {
         let value = value.to_string();
         let comment = comment.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.put_secret(&project, &env, &path, &name, &value, comment.as_deref())
                         .await
@@ -442,7 +442,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.get_secret(&project, &env, &path, &name, include_tags, include_imports)
                         .await
@@ -471,7 +471,7 @@ impl Client {
         let path = path.to_string();
         let tags_vec = tags.unwrap_or_default();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.list_secrets(
                         &project,
@@ -505,7 +505,7 @@ impl Client {
         let env = env.to_string();
         let path = path.to_string();
         let name = name.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_secret(&project, &env, &path, &name).await })
         })
@@ -526,7 +526,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.list_versions_for_secret(&project, &env, &path, &name)
                         .await
@@ -554,7 +554,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.get_secret_version(&project, &env, &path, &name, version)
                         .await
@@ -585,7 +585,7 @@ impl Client {
         let value = value.to_string();
         let comment = comment.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.put_personal_secret(&project, &env, &path, &name, &value, comment.as_deref())
                         .await
@@ -609,7 +609,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.get_personal_secret(&project, &env, &path, &name).await
                 })
@@ -630,7 +630,7 @@ impl Client {
         let env = env.to_string();
         let path = path.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_personal_secrets(&project, &env, &path).await })
             })
@@ -654,7 +654,7 @@ impl Client {
         let env = env.to_string();
         let path = path.to_string();
         let name = name.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime.block_on(async move {
                 c.delete_personal_secret(&project, &env, &path, &name).await
             })
@@ -681,7 +681,7 @@ impl Client {
         let name = name.to_string();
         let comment = comment.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.restore_personal_version(
                         &project,
@@ -712,7 +712,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.get_secret_resolved(&project, &env, &path, &name).await
                 })
@@ -740,7 +740,7 @@ impl Client {
         let name = name.to_string();
         let comment = comment.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.restore_secret_version(
                         &project,
@@ -771,7 +771,7 @@ impl Client {
         let slug = slug.to_string();
         let color = color.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.create_tag(&project, &slug, color.as_deref()).await })
             })
@@ -784,7 +784,7 @@ impl Client {
         let project = project.to_string();
         let slug = slug.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.get_tag(&project, &slug).await })
             })
@@ -796,7 +796,7 @@ impl Client {
         let c = self.inner.clone();
         let project = project.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_tags(&project).await })
             })
@@ -819,7 +819,7 @@ impl Client {
         let new_slug = new_slug.map(|s| s.to_string());
         let new_color = new_color.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.update_tag(&project, &slug, new_slug.as_deref(), new_color.as_deref())
                         .await
@@ -833,7 +833,7 @@ impl Client {
         let c = self.inner.clone();
         let project = project.to_string();
         let slug = slug.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_tag(&project, &slug).await })
         })
@@ -855,7 +855,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let tag = tag.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.attach_tag(&project, &env, &path, &name, &tag).await })
         })
@@ -877,7 +877,7 @@ impl Client {
         let path = path.to_string();
         let name = name.to_string();
         let tag = tag.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.detach_tag(&project, &env, &path, &name, &tag).await })
         })
@@ -905,7 +905,7 @@ impl Client {
         let source_env = source_env.to_string();
         let source_path = source_path.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.create_folder_import(
                         &project,
@@ -935,7 +935,7 @@ impl Client {
         let env = env.to_string();
         let parent_path = parent_path.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.list_folder_imports(&project, &env, &parent_path).await
                 })
@@ -967,7 +967,7 @@ impl Client {
         let new_source_env = new_source_env.map(|s| s.to_string());
         let new_source_path = new_source_path.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.update_folder_import(
                         &project,
@@ -996,7 +996,7 @@ impl Client {
         let project = project.to_string();
         let env = env.to_string();
         let import_id = import_id.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_folder_import(&project, &env, &import_id).await })
         })
@@ -1015,7 +1015,7 @@ impl Client {
         let slug = slug.to_string();
         let description = description.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.create_identity_kind(&slug, description.as_deref()).await
                 })
@@ -1027,7 +1027,7 @@ impl Client {
     fn list_identity_kinds(&self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_identity_kinds().await })
             })
@@ -1041,7 +1041,7 @@ impl Client {
     fn delete_identity_kind(&self, py: Python<'_>, slug: &str) -> PyResult<()> {
         let c = self.inner.clone();
         let slug = slug.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_identity_kind(&slug).await })
         })
@@ -1054,7 +1054,7 @@ impl Client {
         let name = name.to_string();
         let kind = kind.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.create_identity(&name, &kind).await })
             })
@@ -1066,7 +1066,7 @@ impl Client {
         let c = self.inner.clone();
         let id = id.to_string();
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.get_identity(&id).await })
             })
@@ -1077,7 +1077,7 @@ impl Client {
     fn list_identities(&self, py: Python<'_>) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_identities().await })
             })
@@ -1101,7 +1101,7 @@ impl Client {
         let name = name.map(|s| s.to_string());
         let kind = kind.map(|s| s.to_string());
         let dto = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime.block_on(async move {
                     c.update_identity(&id, name.as_deref(), kind.as_deref())
                         .await
@@ -1114,7 +1114,7 @@ impl Client {
     fn delete_identity(&self, py: Python<'_>, id: &str) -> PyResult<()> {
         let c = self.inner.clone();
         let id = id.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.delete_identity(&id).await })
         })
@@ -1133,7 +1133,7 @@ impl Client {
         let c = self.inner.clone();
         let identity_id = identity_id.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.mint_token(&identity_id, &scope, expires_at).await })
             })
@@ -1145,7 +1145,7 @@ impl Client {
         let c = self.inner.clone();
         let identity_id = identity_id.to_string();
         let resp = py
-            .allow_threads(|| {
+            .detach(|| {
                 self.runtime
                     .block_on(async move { c.list_tokens(&identity_id).await })
             })
@@ -1159,7 +1159,7 @@ impl Client {
     fn revoke_token(&self, py: Python<'_>, token_id: &str) -> PyResult<()> {
         let c = self.inner.clone();
         let token_id = token_id.to_string();
-        py.allow_threads(|| {
+        py.detach(|| {
             self.runtime
                 .block_on(async move { c.revoke_token(&token_id).await })
         })
