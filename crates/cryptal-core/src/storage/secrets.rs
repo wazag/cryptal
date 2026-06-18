@@ -996,8 +996,8 @@ impl Storage {
     /// Returns the number of versions deleted.
     pub fn prune_versions(
         &self,
-        project: &str,
-        env: &str,
+        project_slug: &str,
+        env_slug: &str,
         path: &FolderPath,
         name: &str,
         keep_last: i64,
@@ -1005,7 +1005,7 @@ impl Storage {
         actor_id: Option<&str>,
     ) -> Result<u64> {
         let keep_last = keep_last.max(1);
-        let (project_id, env_id) = self.lookup_env_id(project, env)?;
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let path_string = path.as_str().to_string();
 
@@ -1066,7 +1066,7 @@ impl Storage {
                 Some(&project_id),
                 Some(&env_id),
                 &format!(
-                    "projects/{project}/environments/{env}/secrets{}/{name}",
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{name}",
                     path.as_str()
                 ),
                 serde_json::json!({
