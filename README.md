@@ -1,8 +1,10 @@
 # cryptal
 
-Local, infrastructure-free secrets manager modeled on Infisical. Rust core + daemon, Python SDK.
+Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK.
 
-**Status:** Phase 1.A — vertical skeleton. Project CRUD end-to-end only.
+**Status:** Phase 1 nearly complete (through Phase 1.D5 — personal secrets). Phase 1.E (engineering foundation, docs, audit API, OpenAPI, CI) in progress.
+
+Full documentation in `docs/` — see [docs/index.md](docs/index.md).
 
 ## Quick start (dev)
 
@@ -21,9 +23,9 @@ cryptal stores everything under two per-user directories (resolved via the `dirs
 
 | File | macOS | Linux | Windows | Purpose |
 |---|---|---|---|---|
-| `cryptal.db` | `~/Library/Application Support/cryptal/` | `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`) | `%LOCALAPPDATA%\cryptal\` | SQLite database: projects, wrapped DEKs, (later) secrets and audit log |
+| `cryptal.db` | `~/Library/Application Support/cryptal/` | `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`) | `%LOCALAPPDATA%\cryptal\` | SQLite database: all secrets, environments, tokens, audit log |
 | `cryptal.db-wal`, `cryptal.db-shm` | same as `cryptal.db` | same | same | SQLite WAL journal + shared-memory index. Auto-managed; safe to leave in place. Deleting them while the daemon is stopped is harmless |
-| `root.key` | `~/Library/Application Support/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key in the hierarchy. **Losing this file = losing all encrypted data** |
+| `root.key` | `~/Library/Preferences/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key in the hierarchy. **Losing this file = losing all encrypted data** |
 | `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | `\\.\pipe\cryptal-<user>` | Unix-domain socket the daemon listens on. Auto-recreated on each daemon start |
 
 Override locations with `cryptal-daemon --data-dir <path> --socket <path>` or the `CRYPTAL_SOCKET` / `CRYPTAL_ROOT_KEY` env vars.
@@ -55,9 +57,10 @@ pip uninstall cryptal
 
 Step 3 is destructive: once the root key is deleted, the database is unrecoverable even if you restore the `.db` file from backup. Back up `root.key` separately if you might come back.
 
-## Design
+## Documentation
 
-See [docs/2026-04-22-cryptal-design.md](docs/2026-04-22-cryptal-design.md).
+See [docs/index.md](docs/index.md) for the full documentation set.
+The original design document is at [docs/2026-04-22-cryptal-design.md](docs/2026-04-22-cryptal-design.md).
 
 ## License
 

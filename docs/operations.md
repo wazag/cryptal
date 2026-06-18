@@ -1,0 +1,151 @@
+# Operations
+
+## Data directory layout
+
+cryptal uses two per-user directories resolved via the `dirs` crate. No system-wide files are written. No root privileges are required.
+
+| File | macOS | Linux | Windows | Purpose |
+|---|---|---|---|---|
+| `cryptal.db` | `~/Library/Application Support/cryptal/` | `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`) | `%LOCALAPPDATA%\cryptal\` | SQLite database: all projects, environments, folders, secrets, tokens, audit log |
+| `cryptal.db-wal` / `cryptal.db-shm` | same as `cryptal.db` | same | same | SQLite WAL journal and shared-memory index. Auto-managed. Safe to delete when the daemon is stopped |
+| `root.key` | `~/Library/Preferences/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key. **Losing this file = permanent data loss** |
+| `tls/server.cert.pem` | same config dir as root.key | same | same | Auto-generated TLS certificate (mode 0644). Created on first TCP start |
+| `tls/server.key.pem` | same config dir as root.key | same | same | Auto-generated TLS private key (mode 0600) |
+| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | Windows: planned Phase 1.E | Unix-domain socket. Re-created on each daemon start |
+| `cryptal.sock.lock` | same dir as socket | same | — | Advisory lock file. Prevents two daemon instances from racing the socket bind |
+
+Override locations with CLI flags:
+```bash
+cryptal-daemon \
+  --data-dir /path/to/data \
+  --socket /path/to/cryptal.sock
+```
+
+Or with environment variables:
+```bash
+CRYPTAL_ROOT_KEY=<base64>  # load root key from env instead of file
+CRYPTAL_LISTEN_TCP=127.0.0.1:8443
+CRYPTAL_TLS_CERT=/path/to/cert.pem
+CRYPTAL_TLS_KEY=/path/to/key.pem
+CRYPTAL_NO_TLS=1  # loopback only
+```
+
+---
+
+## Daemon lifecycle
+
+### Starting
+
+```bash
+# Build and run directly
+cargo run --release -p cryptal-daemon
+
+# Or after bundling the binary into the Python package
+./scripts/bundle-daemon.sh
+python -c "import cryptal; cryptal.Client()"  # auto-spawns
+```
+
+The Python SDK auto-spawns the daemon on first `Client()` construction if `auto_spawn=True` (the default). The daemon is launched as a detached background process (`start_new_session=True`) and the Python side waits up to 3 seconds for the socket to appear.
+
+### Single-instance guarantee
+
+The daemon acquires an advisory file lock at `<socket_path>.lock` on startup. A second attempt on the same socket will print:
+```
+cannot start cryptal-daemon: <lock error>. Another instance may be running.
+```
+and exit. The OS releases the lock automatically on clean or unclean exit.
+
+### Stopping
+
+The daemon listens for `SIGTERM` and `SIGINT` and shuts down gracefully:
+```bash
+pkill -f cryptal-daemon
+# or
+kill $(lsof -t -U /tmp/cryptal-$(id -u).sock)  # macOS/Linux
+```
+
+### Checking if running
+
+```bash
+# The socket should be connectable
+python -c "from cryptal.auto_daemon import socket_is_alive, default_socket_path; print(socket_is_alive(default_socket_path()))"
+```
+
+---
+
+## Backup
+
+**Critical:** the `root.key` file and the `cryptal.db` database must be backed up together. Backing up only the database is useless — without the root key, the data is permanently unrecoverable.
+
+Recommended approach:
+1. Back up `root.key` to a secure location (password manager, encrypted vault) separately from the database.
+2. Back up `cryptal.db` as you would any other important file.
+
+The WAL files (`cryptal.db-wal`, `cryptal.db-shm`) do not need to be backed up. If you back them up alongside the database, ensure the daemon is not running during the copy (or use SQLite's online backup API).
+
+---
+
+## Uninstall / cleanup
+
+```bash
+# 1. Stop any running daemon
+pkill -f cryptal-daemon
+
+# 2. Remove the socket
+rm -f "${XDG_RUNTIME_DIR:-/tmp}/cryptal.sock" "/tmp/cryptal-$(id -u).sock"
+
+# 3a. macOS: remove data + config
+rm -rf ~/Library/Application\ Support/cryptal
+rm -rf ~/Library/Preferences/cryptal
+rm -rf ~/Library/Caches/cryptal
+
+# 3b. Linux: remove data + config
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/cryptal"
+rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/cryptal"
+
+# 4. Uninstall Python package
+pip uninstall cryptal
+```
+
+Step 3 is destructive. After removing `root.key`, the database is permanently unrecoverable even if restored from backup.
+
+---
+
+## Troubleshooting
+
+### Daemon does not start / socket not created
+
+Check for a stale lock file:
+```bash
+ls -la /tmp/cryptal-$(id -u).sock.lock   # Linux/macOS
+```
+If the daemon crashed and left a stale lock, you may need to remove it manually (the OS should release advisory locks on exit but file-based locks may persist if using a different locking scheme):
+```bash
+rm -f /tmp/cryptal-$(id -u).sock.lock
+```
+
+Enable debug logging:
+```bash
+RUST_LOG=debug cryptal-daemon
+```
+
+### "AEAD open failed" on startup
+
+The database was opened with a different root key than the one used to create it. Ensure `root.key` in your config directory matches the database. If you have multiple installs or moved files, restore the matching `root.key`.
+
+### Python `FileNotFoundError: cryptal daemon binary not bundled`
+
+The wheel was installed without the daemon binary (e.g. from a source checkout without running `./scripts/bundle-daemon.sh`). Run:
+```bash
+cargo build --release -p cryptal-daemon
+./scripts/bundle-daemon.sh
+maturin develop --release
+```
+
+### Daemon comes up but Python returns 404
+
+Confirm the socket path matches. The Python SDK resolves the socket path from `CRYPTAL_SOCKET` or the platform default. If you started the daemon with a custom `--socket`, pass the same path to `Client(socket=...)`.
+
+### TCP: TLS handshake failure
+
+Verify the certificate fingerprint or path matches what the daemon printed at startup. Fingerprints are printed in `aa:bb:cc:...` colon-separated form; strip colons when passing to `trust_fingerprint`.
