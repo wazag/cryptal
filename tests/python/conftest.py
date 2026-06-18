@@ -32,7 +32,7 @@ def wait_socket(path: Path, timeout: float = 5.0) -> None:
 def cryptal_client(tmp_path):
     if sys.platform == "win32":
         pytest.skip("Windows support lands in phase 1.E")
-    import cryptal  # noqa: F401 — ensures package imports
+    import cryptal
 
     # macOS tmp_path is under /private/var/folders/… which exceeds the 104-char
     # SUN_LEN limit for Unix-domain sockets. Use a short path in /tmp instead.
