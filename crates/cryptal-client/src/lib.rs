@@ -13,10 +13,10 @@ use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
 use hyper_util::rt::TokioIo;
 use rustls::pki_types::{CertificateDer, ServerName};
+use rustls_pki_types::pem::PemObject;
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -276,7 +276,7 @@ impl TcpClientBuilder {
     pub fn trust_cert_file(mut self, path: impl AsRef<Path>) -> Result<Self> {
         let pem = fs::read_to_string(path.as_ref())?;
         let certs: Vec<CertificateDer<'static>> =
-            rustls_pemfile::certs(&mut BufReader::new(pem.as_bytes()))
+            CertificateDer::pem_slice_iter(pem.as_bytes())
                 .collect::<std::result::Result<Vec<_>, _>>()
                 .map_err(|e| ClientError::Tls(format!("parse cert PEM: {e}")))?;
         self.trust = Some(TlsTrust::PinnedCert(certs));
