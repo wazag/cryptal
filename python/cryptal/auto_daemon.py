@@ -81,13 +81,29 @@ def ensure_daemon(socket_path: Path | None = None, timeout_s: float = 3.0) -> Pa
     daemon = bundled_daemon_path()
     env = os.environ.copy()
     env["CRYPTAL_SOCKET"] = str(path)
-    subprocess.Popen(
-        [str(daemon), "--socket", str(path)],
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    if sys.platform == "win32":
+        # Detach the daemon on Windows: new process group + no inherited
+        # console, so it outlives the spawning Python process. (POSIX uses
+        # start_new_session below.) Constants are Windows-only, so fetch them
+        # via getattr to keep this module importable/type-checkable elsewhere.
+        creationflags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(
+            subprocess, "CREATE_NEW_PROCESS_GROUP", 0
+        )
+        subprocess.Popen(
+            [str(daemon), "--socket", str(path)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=creationflags,
+        )
+    else:
+        subprocess.Popen(
+            [str(daemon), "--socket", str(path)],
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         if socket_is_alive(path):
