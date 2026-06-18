@@ -149,10 +149,10 @@ impl Storage {
             if !verify_token_hash(plaintext, phc_str) {
                 continue;
             }
-            if let Some(exp) = expires_at {
-                if exp < now {
-                    return Err(CoreError::NotFound("access_token:expired".into()));
-                }
+            if let Some(exp) = expires_at
+                && exp < now
+            {
+                return Err(CoreError::NotFound("access_token:expired".into()));
             }
             // Best-effort update of last_used_at; ignore failure.
             let _ = self.with_conn(|c| {
@@ -197,10 +197,10 @@ impl Storage {
             if !crate::crypto::verify_token_hash(plaintext, phc_str) {
                 continue;
             }
-            if let Some(exp) = expires_at {
-                if exp < now {
-                    return Err(CoreError::NotFound("access_token:expired".into()));
-                }
+            if let Some(exp) = expires_at
+                && exp < now
+            {
+                return Err(CoreError::NotFound("access_token:expired".into()));
             }
             let _ = self.with_conn(|c| {
                 c.execute(

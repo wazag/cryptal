@@ -275,10 +275,9 @@ impl TcpClientBuilder {
 
     pub fn trust_cert_file(mut self, path: impl AsRef<Path>) -> Result<Self> {
         let pem = fs::read_to_string(path.as_ref())?;
-        let certs: Vec<CertificateDer<'static>> =
-            CertificateDer::pem_slice_iter(pem.as_bytes())
-                .collect::<std::result::Result<Vec<_>, _>>()
-                .map_err(|e| ClientError::Tls(format!("parse cert PEM: {e}")))?;
+        let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(pem.as_bytes())
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|e| ClientError::Tls(format!("parse cert PEM: {e}")))?;
         self.trust = Some(TlsTrust::PinnedCert(certs));
         Ok(self)
     }
@@ -580,7 +579,6 @@ impl Client {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn list_secrets(
         &self,
         project: &str,
@@ -887,7 +885,6 @@ impl Client {
     }
 
     // ---- Folder Imports ----
-    #[allow(clippy::too_many_arguments)]
     pub async fn create_folder_import(
         &self,
         project: &str,
@@ -926,7 +923,6 @@ impl Client {
         .await
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub async fn update_folder_import(
         &self,
         project: &str,

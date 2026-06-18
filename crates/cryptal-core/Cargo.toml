@@ -25,3 +25,6 @@ time = { version = "0.3.49", features = ["serde", "formatting"] }
 
 [dev-dependencies]
 tempfile = "3"
+
+[lints]
+workspace = true

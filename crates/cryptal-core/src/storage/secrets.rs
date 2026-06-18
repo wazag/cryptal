@@ -13,7 +13,6 @@ const PERSONAL_TYPE: &str = "personal";
 
 impl Storage {
     /// Upsert: create if absent, otherwise bump version + update value.
-    #[allow(clippy::too_many_arguments)]
     pub fn put_secret(
         &self,
         project_slug: &str,
@@ -218,7 +217,6 @@ impl Storage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn list_secrets(
         &self,
         project_slug: &str,
@@ -453,7 +451,6 @@ impl Storage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn restore_version(
         &self,
         project_slug: &str,
@@ -869,7 +866,6 @@ impl Storage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn delete_personal_secret(
         &self,
         project_slug: &str,

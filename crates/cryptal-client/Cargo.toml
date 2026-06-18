@@ -31,3 +31,6 @@ tokio = { version = "1", features = ["full"] }
 assert_cmd = "2"
 rusqlite = { version = "0.39", features = ["bundled"] }
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+
+[lints]
+workspace = true

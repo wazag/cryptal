@@ -394,7 +394,6 @@ impl Client {
     }
 
     // ---- Secrets ----
-    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, value, comment=None))]
     fn put_secret(
         &self,
@@ -424,7 +423,6 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, include_tags=false, include_imports=false))]
     fn get_secret(
         &self,
@@ -565,7 +563,6 @@ impl Client {
     }
 
     // ---- Personal Secrets ----
-    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, value, comment=None))]
     fn put_personal_secret(
         &self,
@@ -662,7 +659,6 @@ impl Client {
         .map_err(map_err)
     }
 
-    #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, version, comment=None))]
     fn restore_personal_version(
         &self,

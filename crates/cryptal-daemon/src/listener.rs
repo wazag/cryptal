@@ -1,3 +1,5 @@
+// SAFETY: libc::getuid() is always safe to call — it has no preconditions.
+#![allow(unsafe_code)]
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use tokio::net::UnixListener;
