@@ -6,9 +6,10 @@ use cryptal_proto::{
     ListFolderImportsResponse, ListFoldersResponse, ListIdentitiesResponse,
     ListIdentityKindsResponse, ListProjectsResponse, ListSecretVersionsResponse,
     ListSecretsResponse, ListTagsResponse, MintTokenRequest, ProblemDetails, ProjectDto,
-    PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
-    UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest,
-    UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    PruneVersionsRequest, PruneVersionsResponse, PutSecretRequest, RestoreVersionRequest,
+    SecretVersionWithValueDto, SecretWithValueDto, TagDto, UpdateEnvironmentRequest,
+    UpdateFolderImportRequest, UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest,
+    UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -671,6 +672,26 @@ impl Client {
                 version,
                 comment: comment.map(|s| s.to_string()),
             },
+        )
+        .await
+    }
+
+    pub async fn prune_versions(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        keep_last: i64,
+        older_than: Option<i64>,
+    ) -> Result<PruneVersionsResponse> {
+        let escaped = urlencoding::encode(path);
+        self.send_json(
+            Method::POST,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune?path={escaped}"
+            ),
+            &PruneVersionsRequest { keep_last, older_than },
         )
         .await
     }
