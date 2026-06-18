@@ -38,6 +38,19 @@ fn to_dto(f: cryptal_core::Folder) -> FolderDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/environments/{env}/folders",
+    tag = "Folders",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    request_body = CreateFolderRequest,
+    responses(
+        (status = 200, description = "Folder created", body = FolderDto),
+    )
+)]
 async fn create(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -51,6 +64,19 @@ async fn create(
     )?)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/folders",
+    tag = "Folders",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("path" = Option<String>, Query, description = "Folder path (default: /)"),
+    ),
+    responses(
+        (status = 200, description = "List of folders", body = ListFoldersResponse),
+    )
+)]
 async fn list(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
@@ -67,6 +93,19 @@ async fn list(
     }))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/projects/{project}/environments/{env}/folders",
+    tag = "Folders",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    request_body = UpdateFolderRequest,
+    responses(
+        (status = 200, description = "Updated folder", body = FolderDto),
+    )
+)]
 async fn update(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -89,6 +128,19 @@ async fn update(
     )?)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/environments/{env}/folders",
+    tag = "Folders",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("path" = String, Query, description = "Folder path to delete"),
+    ),
+    responses(
+        (status = 204, description = "Folder deleted"),
+    )
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

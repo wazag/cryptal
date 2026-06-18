@@ -27,6 +27,15 @@ fn to_dto(p: cryptal_core::Project) -> ProjectDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects",
+    tag = "Projects",
+    request_body = CreateProjectRequest,
+    responses(
+        (status = 200, description = "Project created", body = ProjectDto),
+    )
+)]
 async fn create(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -37,11 +46,30 @@ async fn create(
     Ok(Json(to_dto(p)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects",
+    tag = "Projects",
+    responses(
+        (status = 200, description = "List of projects", body = ListProjectsResponse),
+    )
+)]
 async fn list(State(s): State<AppState>) -> Result<Json<ListProjectsResponse>, ApiError> {
     let projects = s.storage.list_projects()?.into_iter().map(to_dto).collect();
     Ok(Json(ListProjectsResponse { projects }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{slug}",
+    tag = "Projects",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+    ),
+    responses(
+        (status = 200, description = "Project details", body = ProjectDto),
+    )
+)]
 async fn get_one(
     State(s): State<AppState>,
     Path(slug): Path<String>,
@@ -49,6 +77,18 @@ async fn get_one(
     Ok(Json(to_dto(s.storage.get_project(&slug)?)))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/projects/{slug}",
+    tag = "Projects",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+    ),
+    request_body = UpdateProjectRequest,
+    responses(
+        (status = 200, description = "Updated project", body = ProjectDto),
+    )
+)]
 async fn update(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -63,6 +103,17 @@ async fn update(
     Ok(Json(to_dto(p)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{slug}",
+    tag = "Projects",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+    ),
+    responses(
+        (status = 204, description = "Project deleted"),
+    )
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

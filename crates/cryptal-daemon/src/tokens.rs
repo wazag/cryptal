@@ -42,6 +42,19 @@ fn meta_to_dto(m: cryptal_core::AccessTokenMeta) -> AccessTokenMetaDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/identities/{id}/tokens",
+    tag = "Tokens",
+    params(
+        ("id" = String, Path, description = "Identity ID"),
+    ),
+    request_body = MintTokenRequest,
+    responses(
+        (status = 200, description = "Minted token (plaintext shown once)", body = AccessTokenMintResponse),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn mint(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -63,6 +76,17 @@ async fn mint(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/identities/{id}/tokens",
+    tag = "Tokens",
+    params(
+        ("id" = String, Path, description = "Identity ID"),
+    ),
+    responses(
+        (status = 200, description = "List of tokens for identity", body = ListAccessTokensResponse),
+    )
+)]
 async fn list(
     State(s): State<AppState>,
     Path(identity_id): Path<String>,
@@ -79,6 +103,18 @@ async fn list(
     }))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/tokens/{id}",
+    tag = "Tokens",
+    params(
+        ("id" = String, Path, description = "Token ID"),
+    ),
+    responses(
+        (status = 204, description = "Token revoked"),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn revoke(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

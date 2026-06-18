@@ -19,6 +19,7 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 axum = "0.8"
+utoipa = { version = "5", features = ["axum_extras"] }
 axum-extra = { version = "0.10", features = ["query"] }
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "5"

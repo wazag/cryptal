@@ -35,6 +35,23 @@ fn event_to_dto(e: cryptal_core::AuditEvent) -> AuditEventDto {
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/audit",
+    tag = "Audit",
+    params(
+        ("project" = Option<String>, Query, description = "Filter by project ID"),
+        ("actor" = Option<String>, Query, description = "Filter by actor identity ID"),
+        ("action" = Option<String>, Query, description = "Filter by action name"),
+        ("since" = Option<i64>, Query, description = "Filter events after this timestamp (ms)"),
+        ("until" = Option<i64>, Query, description = "Filter events before this timestamp (ms)"),
+        ("limit" = Option<i64>, Query, description = "Max events to return (default 100, max 1000)"),
+        ("offset" = Option<i64>, Query, description = "Pagination offset"),
+    ),
+    responses(
+        (status = 200, description = "Audit event list", body = ListAuditEventsResponse),
+    )
+)]
 async fn list_events(
     State(s): State<AppState>,
     Query(q): Query<AuditQuery>,

@@ -26,6 +26,18 @@ fn to_dto(t: cryptal_core::Tag) -> TagDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/tags",
+    tag = "Tags",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+    ),
+    request_body = CreateTagRequest,
+    responses(
+        (status = 200, description = "Tag created", body = TagDto),
+    )
+)]
 async fn create(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -41,6 +53,17 @@ async fn create(
     )?)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/tags",
+    tag = "Tags",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+    ),
+    responses(
+        (status = 200, description = "List of tags", body = ListTagsResponse),
+    )
+)]
 async fn list(
     State(s): State<AppState>,
     Path(project): Path<String>,
@@ -55,6 +78,18 @@ async fn list(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/tags/{tag}",
+    tag = "Tags",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("tag" = String, Path, description = "Tag slug"),
+    ),
+    responses(
+        (status = 200, description = "Tag details", body = TagDto),
+    )
+)]
 async fn get_one(
     State(s): State<AppState>,
     Path((project, tag)): Path<(String, String)>,
@@ -62,6 +97,19 @@ async fn get_one(
     Ok(Json(to_dto(s.storage.get_tag(&project, &tag)?)))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/projects/{project}/tags/{tag}",
+    tag = "Tags",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("tag" = String, Path, description = "Tag slug"),
+    ),
+    request_body = UpdateTagRequest,
+    responses(
+        (status = 200, description = "Updated tag", body = TagDto),
+    )
+)]
 async fn update(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -78,6 +126,18 @@ async fn update(
     )?)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/tags/{tag}",
+    tag = "Tags",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("tag" = String, Path, description = "Tag slug"),
+    ),
+    responses(
+        (status = 204, description = "Tag deleted"),
+    )
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

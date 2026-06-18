@@ -64,6 +64,15 @@ fn now_ms() -> i64 {
 ///
 /// Lagged messages (consumer too slow) are silently skipped; the stream ends
 /// only when the `Sender` is dropped (daemon shutdown).
+#[utoipa::path(
+    get,
+    path = "/v1/events",
+    tag = "Events",
+    responses(
+        (status = 200, description = "Server-Sent Events stream of secret mutations",
+         content_type = "text/event-stream"),
+    )
+)]
 pub async fn stream_events(
     axum::extract::State(state): axum::extract::State<AppState>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
