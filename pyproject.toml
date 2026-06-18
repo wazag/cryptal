@@ -19,7 +19,7 @@ classifiers = [
 
 [project.optional-dependencies]
 docs = [
-    "mkdocs>=1.6",
+    "mkdocs>=1.6.1",
     "mkdocs-material>=9.5",
 ]
 
