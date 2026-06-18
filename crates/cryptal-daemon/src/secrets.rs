@@ -8,8 +8,9 @@ use axum::{
 use axum_extra::extract::Query as ExtraQuery;
 use cryptal_core::{FolderPath, Identity};
 use cryptal_proto::{
-    ListSecretVersionsResponse, ListSecretsResponse, PutSecretRequest, RestoreVersionRequest,
-    SecretVersionMetaDto, SecretVersionWithValueDto, SecretWithValueDto,
+    ListSecretVersionsResponse, ListSecretsResponse, PruneVersionsRequest, PruneVersionsResponse,
+    PutSecretRequest, RestoreVersionRequest, SecretVersionMetaDto, SecretVersionWithValueDto,
+    SecretWithValueDto,
 };
 use serde::Deserialize;
 
@@ -63,6 +64,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/v1/projects/{project}/environments/{env}/secrets/{name}/restore",
             post(restore_version),
+        )
+        .route(
+            "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune",
+            post(prune_versions),
         )
         .route(
             "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}",
@@ -275,6 +280,27 @@ async fn restore_version(
         .storage
         .get_secret(&project, &env, &path, &name, false, false)?;
     Ok(Json(to_dto(full, false)))
+}
+
+async fn prune_versions(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env, name)): Path<(String, String, String)>,
+    Query(q): Query<GetQuery>,
+    Json(req): Json<PruneVersionsRequest>,
+) -> Result<Json<PruneVersionsResponse>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    let path = FolderPath::parse(&q.path)?;
+    let deleted = s.storage.prune_versions(
+        &project,
+        &env,
+        &path,
+        &name,
+        req.keep_last,
+        req.older_than,
+        actor_id,
+    )?;
+    Ok(Json(PruneVersionsResponse { deleted }))
 }
 
 async fn attach_tag(

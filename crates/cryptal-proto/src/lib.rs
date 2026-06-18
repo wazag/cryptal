@@ -208,6 +208,18 @@ pub struct RestoreVersionRequest {
     pub comment: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PruneVersionsRequest {
+    pub keep_last: i64,
+    #[serde(default)]
+    pub older_than: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PruneVersionsResponse {
+    pub deleted: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TagDto {
     pub id: String,
