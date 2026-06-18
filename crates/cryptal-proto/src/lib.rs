@@ -371,6 +371,25 @@ pub struct ListAccessTokensResponse {
     pub tokens: Vec<AccessTokenMetaDto>,
 }
 
+// ---- Audit ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AuditEventDto {
+    pub id: String,
+    pub ts: i64,
+    pub actor_id: Option<String>,
+    pub action: String,
+    pub project_id: Option<String>,
+    pub environment_id: Option<String>,
+    pub resource_path: Option<String>,
+    pub metadata_json: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListAuditEventsResponse {
+    pub events: Vec<AuditEventDto>,
+}
+
 #[cfg(test)]
 mod identity_dto_tests {
     use super::*;
