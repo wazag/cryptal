@@ -22,7 +22,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
+#[cfg(unix)]
+use tokio::net::UnixStream;
 use tokio_rustls::TlsConnector;
 use url::Url;
 
@@ -80,16 +82,60 @@ impl Client {
     async fn raw(&self, method: Method, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>> {
         match self {
             Client::Uds { socket_path } => {
-                let stream = UnixStream::connect(socket_path).await?;
-                Self::send_over_io(
-                    TokioIo::new(stream),
-                    method,
-                    "cryptal.local",
-                    path,
-                    body,
-                    None,
-                )
-                .await
+                #[cfg(unix)]
+                {
+                    let stream = UnixStream::connect(socket_path).await?;
+                    Self::send_over_io(
+                        TokioIo::new(stream),
+                        method,
+                        "cryptal.local",
+                        path,
+                        body,
+                        None,
+                    )
+                    .await
+                }
+                #[cfg(windows)]
+                {
+                    use tokio::net::windows::named_pipe::ClientOptions;
+                    // ERROR_PIPE_BUSY (os error 231): the server has no free
+                    // instances right now — the client should wait and retry.
+                    // Per tokio docs, back off briefly and try again.
+                    const ERROR_PIPE_BUSY: i32 = 231;
+                    let pipe_name = socket_path.to_string_lossy();
+                    let client = {
+                        let mut retries = 0u32;
+                        loop {
+                            match ClientOptions::new().open(pipe_name.as_ref()) {
+                                Ok(c) => break c,
+                                Err(e)
+                                    if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                                        && retries < 10 =>
+                                {
+                                    retries += 1;
+                                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                }
+                                Err(e) => return Err(ClientError::Io(e)),
+                            }
+                        }
+                    };
+                    Self::send_over_io(
+                        TokioIo::new(client),
+                        method,
+                        "cryptal.local",
+                        path,
+                        body,
+                        None,
+                    )
+                    .await
+                }
+                #[cfg(not(any(unix, windows)))]
+                {
+                    let _ = (socket_path, method, path, body);
+                    Err(ClientError::Io(std::io::Error::other(
+                        "UDS/named-pipe transport not supported on this platform",
+                    )))
+                }
             }
             Client::Tcp {
                 url,
