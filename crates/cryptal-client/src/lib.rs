@@ -2,12 +2,13 @@ use cryptal_proto::{
     AccessTokenMintResponse, CreateEnvironmentRequest, CreateFolderImportRequest,
     CreateFolderRequest, CreateIdentityKindRequest, CreateIdentityRequest, CreateProjectRequest,
     CreateTagRequest, EnvironmentDto, FolderDto, FolderImportDto, IdentityDto, IdentityKindDto,
-    ListAccessTokensResponse, ListEnvironmentsResponse, ListFolderImportsResponse,
-    ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListProjectsResponse,
-    ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, MintTokenRequest,
-    ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto,
-    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
-    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    ListAccessTokensResponse, ListAuditEventsResponse, ListEnvironmentsResponse,
+    ListFolderImportsResponse, ListFoldersResponse, ListIdentitiesResponse,
+    ListIdentityKindsResponse, ListProjectsResponse, ListSecretVersionsResponse,
+    ListSecretsResponse, ListTagsResponse, MintTokenRequest, ProblemDetails, ProjectDto,
+    PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
+    UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest,
+    UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -1065,5 +1066,45 @@ impl Client {
             .send_empty_allow_empty(Method::DELETE, &format!("/v1/tokens/{token_id}"))
             .await?;
         Ok(())
+    }
+
+    pub async fn list_audit_events(
+        &self,
+        project: Option<&str>,
+        actor: Option<&str>,
+        action: Option<&str>,
+        since: Option<i64>,
+        until: Option<i64>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<ListAuditEventsResponse> {
+        let mut params: Vec<String> = Vec::new();
+        if let Some(v) = project {
+            params.push(format!("project={}", urlencoding::encode(v)));
+        }
+        if let Some(v) = actor {
+            params.push(format!("actor={}", urlencoding::encode(v)));
+        }
+        if let Some(v) = action {
+            params.push(format!("action={}", urlencoding::encode(v)));
+        }
+        if let Some(v) = since {
+            params.push(format!("since={v}"));
+        }
+        if let Some(v) = until {
+            params.push(format!("until={v}"));
+        }
+        if let Some(v) = limit {
+            params.push(format!("limit={v}"));
+        }
+        if let Some(v) = offset {
+            params.push(format!("offset={v}"));
+        }
+        let url = if params.is_empty() {
+            "/v1/audit".to_string()
+        } else {
+            format!("/v1/audit?{}", params.join("&"))
+        };
+        self.send_empty(Method::GET, &url).await
     }
 }
