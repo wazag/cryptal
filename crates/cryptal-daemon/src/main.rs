@@ -33,7 +33,9 @@ struct Args {
     /// Data directory (db lives here). Default: per-user data dir.
     #[arg(long)]
     data_dir: Option<PathBuf>,
-    /// Socket path. Default: $XDG_RUNTIME_DIR/cryptal.sock or $TMPDIR fallback.
+    /// Socket path / pipe name. Default: platform-specific per-user path.
+    /// On Windows, the value is used as a named-pipe name (e.g. \\.\pipe\my-pipe).
+    /// On unix, the value is a filesystem socket path.
     #[arg(long)]
     socket: Option<PathBuf>,
     /// Optional TCP listen address (e.g. 127.0.0.1:8443).
@@ -103,6 +105,8 @@ async fn main() -> anyhow::Result<()> {
     // Single-instance lock: prevents two daemons from racing the socket
     // bind or writing the DB concurrently. Held for the lifetime of the
     // process; OS releases it on exit (clean or crash).
+    // On Windows the named-pipe first_pipe_instance flag is the primary
+    // singleton guard; the lock file is a secondary belt-and-suspenders.
     let lock_path = socket_path.with_extension("lock");
     let _lock = lock::acquire(&lock_path).map_err(|e| {
         anyhow::anyhow!("cannot start cryptal-daemon: {e}. Another instance may be running.")
@@ -131,20 +135,53 @@ async fn main() -> anyhow::Result<()> {
         .merge(audit::router())
         .merge(events::router());
 
-    // ---- UDS ----
-    let uds_app: Router = public_router
-        .clone()
-        .merge(protected_router.clone())
-        .with_state(state.clone());
+    // ---- UDS (unix only) ----
+    #[cfg(unix)]
+    let uds_handle = {
+        let uds_app: Router = public_router
+            .clone()
+            .merge(protected_router.clone())
+            .with_state(state.clone());
+        let unix_listener = listener::bind_unix(&socket_path)?;
+        tracing::info!(socket=?socket_path, "cryptal-daemon UDS listener");
+        tokio::spawn(async move {
+            let _ = axum::serve(unix_listener, uds_app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await;
+        })
+    };
 
-    let unix_listener = listener::bind_unix(&socket_path)?;
-    tracing::info!(socket=?socket_path, "cryptal-daemon UDS listener");
-
-    let uds_handle = tokio::spawn(async move {
-        let _ = axum::serve(unix_listener, uds_app)
-            .with_graceful_shutdown(shutdown_signal())
-            .await;
-    });
+    // ---- Named pipe (windows only) ----
+    // The singleton guard is enforced by ServerOptions::first_pipe_instance(true)
+    // inside serve_named_pipe: if another daemon already owns the pipe that call
+    // returns ERROR_ACCESS_DENIED and we bail out here via `?`.
+    #[cfg(windows)]
+    let pipe_handle = {
+        let pipe_app: Router = public_router
+            .clone()
+            .merge(protected_router.clone())
+            .with_state(state.clone());
+        let pipe_name = listener::pipe_name(&socket_path);
+        tracing::info!(pipe=%pipe_name, "cryptal-daemon named-pipe listener");
+        // Eagerly bind (and singleton-check) before entering the background task.
+        // We call serve_named_pipe synchronously for the first create() so any
+        // ERROR_ACCESS_DENIED surfaces immediately and propagates through `?`.
+        // The actual accept loop then runs on the spawned task.
+        use tokio::net::windows::named_pipe::ServerOptions;
+        // Bind now (first_pipe_instance guard fires here if another daemon runs).
+        let first_server = ServerOptions::new()
+            .first_pipe_instance(true)
+            .create(&pipe_name)
+            .map_err(|e| anyhow::anyhow!("cannot bind named pipe {pipe_name}: {e}"))?;
+        let pipe_name_clone = pipe_name.clone();
+        tokio::spawn(async move {
+            if let Err(e) =
+                listener::serve_named_pipe_from(first_server, &pipe_name_clone, pipe_app).await
+            {
+                tracing::error!("named pipe listener error: {e}");
+            }
+        })
+    };
 
     // ---- TCP (optional) ----
     let tcp_handle = if let Some(tcp_addr_str) = args.listen_tcp {
@@ -211,13 +248,18 @@ async fn main() -> anyhow::Result<()> {
         None
     };
 
+    #[cfg(unix)]
     uds_handle.await.ok();
+    #[cfg(windows)]
+    pipe_handle.await.ok();
     if let Some(h) = tcp_handle {
         h.await.ok();
     }
     Ok(())
 }
 
+/// Unix shutdown: SIGTERM or SIGINT.
+#[cfg(unix)]
 async fn shutdown_signal() {
     use tokio::signal::unix::{SignalKind, signal};
     let mut sigterm = signal(SignalKind::terminate()).expect("install SIGTERM handler");
@@ -226,4 +268,11 @@ async fn shutdown_signal() {
         _ = sigterm.recv() => tracing::info!("SIGTERM received, shutting down"),
         _ = sigint.recv()  => tracing::info!("SIGINT received, shutting down"),
     }
+}
+
+/// Windows shutdown: Ctrl+C.
+#[cfg(windows)]
+async fn shutdown_signal() {
+    tokio::signal::ctrl_c().await.ok();
+    tracing::info!("Ctrl+C received, shutting down");
 }
