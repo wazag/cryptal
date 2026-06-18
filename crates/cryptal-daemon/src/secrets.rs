@@ -1,4 +1,4 @@
-use crate::{error::ApiError, state::AppState};
+use crate::{error::ApiError, events::ServerEvent, state::AppState};
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -143,6 +143,7 @@ async fn put_one(
     let full = s
         .storage
         .get_secret(&project, &env, &path, &req.name, false, false)?;
+    emit(&s, "secret.put", &project, &env, &path, &req.name);
     Ok(Json(to_dto(full, false)))
 }
 
@@ -207,6 +208,7 @@ async fn destroy(
     let path = FolderPath::parse(&q.path)?;
     s.storage
         .delete_secret(&project, &env, &path, &name, actor_id)?;
+    emit(&s, "secret.delete", &project, &env, &path, &name);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -279,6 +281,7 @@ async fn restore_version(
     let full = s
         .storage
         .get_secret(&project, &env, &path, &name, false, false)?;
+    emit(&s, "secret.restore", &project, &env, &path, &name);
     Ok(Json(to_dto(full, false)))
 }
 
@@ -350,6 +353,7 @@ async fn put_personal(
     let full = s
         .storage
         .get_personal_secret(&project, &env, &path, &req.name, owner)?;
+    emit(&s, "personal_secret.put", &project, &env, &path, &req.name);
     Ok(Json(to_dto(full, true)))
 }
 
@@ -395,6 +399,7 @@ async fn destroy_personal(
     let path = FolderPath::parse(&q.path)?;
     s.storage
         .delete_personal_secret(&project, &env, &path, &name, owner, Some(owner))?;
+    emit(&s, "personal_secret.delete", &project, &env, &path, &name);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -420,5 +425,12 @@ async fn restore_personal(
     let full = s
         .storage
         .get_personal_secret(&project, &env, &path, &name, owner)?;
+    emit(&s, "personal_secret.restore", &project, &env, &path, &name);
     Ok(Json(to_dto(full, true)))
+}
+
+/// Fire-and-forget helper: builds a `ServerEvent` and publishes it.
+/// Never fails — `AppState::publish` discards send errors silently.
+fn emit(state: &AppState, kind: &str, project: &str, env: &str, path: &FolderPath, name: &str) {
+    state.publish(ServerEvent::new(kind, project, env, path.as_str(), name));
 }
