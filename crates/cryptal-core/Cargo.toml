@@ -20,7 +20,7 @@ zeroize = { version = "1", features = ["zeroize_derive"] }
 subtle = "2"
 base64 = "0.22"
 dirs = "5"
-lru = "0.13"
+lru = "0.18"
 time = { version = "0.3.49", features = ["serde", "formatting"] }
 
 [dev-dependencies]
