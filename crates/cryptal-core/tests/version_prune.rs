@@ -105,6 +105,24 @@ fn prune_older_than_filter_respected() {
         .unwrap();
     assert_eq!(deleted_all, 2);
 
+    // Verify the audit events include the correct older_than values.
+    let events = s
+        .list_audit_events(None, None, Some("secret_version:prune"), None, None, 10, 0)
+        .unwrap();
+    // There are now 2 prune events: one with older_than=0 (deleted 0) and
+    // one with older_than=far_future (deleted 2). Find the far_future one.
+    let far_future_ev = events
+        .iter()
+        .find(|ev| {
+            let m: serde_json::Value =
+                serde_json::from_str(ev.metadata_json.as_deref().unwrap_or("{}")).unwrap();
+            m["older_than"] == serde_json::json!(far_future)
+        })
+        .expect("audit event with far_future older_than not found");
+    let meta: serde_json::Value =
+        serde_json::from_str(far_future_ev.metadata_json.as_deref().unwrap_or("{}")).unwrap();
+    assert_eq!(meta["older_than"], serde_json::json!(far_future));
+
     let versions = s.list_versions("myapp", "dev", &p("/db"), "host").unwrap();
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].version, 3);
@@ -145,6 +163,7 @@ fn prune_audit_event_recorded() {
         serde_json::from_str(ev.metadata_json.as_deref().unwrap_or("{}")).unwrap();
     assert_eq!(meta["deleted"], 2);
     assert_eq!(meta["keep_last"], 1);
+    assert_eq!(meta["older_than"], serde_json::Value::Null);
 }
 
 #[test]
