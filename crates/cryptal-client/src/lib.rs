@@ -334,9 +334,11 @@ fn build_client_config(trust: TlsTrust) -> Result<rustls::ClientConfig> {
     match trust {
         TlsTrust::SystemRoots => {
             let mut roots = rustls::RootCertStore::empty();
-            let native = rustls_native_certs::load_native_certs()
-                .map_err(|e| ClientError::Tls(format!("load OS certs: {e}")))?;
-            for c in native {
+            let result = rustls_native_certs::load_native_certs();
+            for e in &result.errors {
+                tracing::warn!("native cert load error (ignored): {e:?}");
+            }
+            for c in result.certs {
                 let _ = roots.add(c);
             }
             Ok(rustls::ClientConfig::builder()
