@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -449,8 +451,6 @@ class Client:
         trust_fingerprint: str | None = None,
         trust_system_roots: bool = False,
     ) -> None:
-        import os
-
         url = url or os.environ.get("CRYPTAL_URL")
         token = token or os.environ.get("CRYPTAL_TOKEN")
         trust_cert_path = trust_cert_path or os.environ.get("CRYPTAL_TRUST_CERT")
@@ -493,3 +493,31 @@ class Client:
         self.identities = IdentitiesAPI(self.native)
         self.tokens = TokensAPI(self.native)
         self.audit = AuditAPI(self.native)
+
+    def inject_env(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str = "/",
+        prefix: str = "",
+        override: bool = False,
+        into: MutableMapping[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Fetch secrets under `path` and inject them as environment variables.
+
+        Returns the dict of {VAR_NAME: value} entries that were actually
+        injected.  By default writes into ``os.environ``; pass ``into``
+        (any ``MutableMapping[str, str]``) to target a different dict.
+        Existing keys are preserved unless ``override=True``.
+        """
+        target: MutableMapping[str, str] = into if into is not None else os.environ
+        raw = self.secrets.list(project, env, path=path)
+        injected: dict[str, str] = {}
+        for secret in raw:
+            key = prefix + secret["name"]
+            value = str(secret["value"])
+            if key not in target or override:
+                target[key] = value
+                injected[key] = value
+        return injected
