@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.7,<2.0"]
+requires = ["maturin>=1.14.0,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -19,8 +19,8 @@ classifiers = [
 
 [project.optional-dependencies]
 docs = [
-    "mkdocs>=1.6",
-    "mkdocs-material>=9.5",
+    "mkdocs>=1.6.1",
+    "mkdocs-material>=9.7.6",
 ]
 
 [tool.maturin]
@@ -33,7 +33,7 @@ include = [
 ]
 
 [dependency-groups]
-dev = ["ruff>=0.6", "ty", "pytest>=8", "maturin>=1.7,<2.0"]
+dev = ["ruff>=0.15.18", "ty", "pytest>=9.1.0", "maturin>=1.14.0,<2.0"]
 
 [tool.ruff]
 line-length = 100

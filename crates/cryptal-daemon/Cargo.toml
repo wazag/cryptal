@@ -20,12 +20,12 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 axum = "0.8"
 utoipa = { version = "5", features = ["axum_extras"] }
-axum-extra = { version = "0.10", features = ["query"] }
+axum-extra = { version = "0.12", features = ["query"] }
 clap = { version = "4", features = ["derive", "env"] }
-dirs = "5"
+dirs = "6"
 anyhow = "1"
 axum-server = { version = "0.8", features = ["tls-rustls"] }
-rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 rustls = "0.23"
 rustls-pki-types = { version = "1", features = ["std"] }
 sha2 = "0.10"
