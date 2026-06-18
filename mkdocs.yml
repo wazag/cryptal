@@ -1,0 +1,43 @@
+site_name: cryptal
+site_description: Local, infrastructure-free secrets manager — Rust core + Python SDK
+docs_dir: docs
+
+theme:
+  name: material
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+  features:
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+    - content.code.copy
+
+nav:
+  - Overview: index.md
+  - Architecture: architecture.md
+  - HTTP API: http-api.md
+  - Python SDK: python-sdk.md
+  - Security Model: security-model.md
+  - Operations: operations.md
+  - Roadmap: roadmap.md
+  - Original design: 2026-04-22-cryptal-design.md
+  - Delivery plan: 2026-06-01-cryptal-delivery-plan.md
+  - Historical docs: history/README.md
+
+markdown_extensions:
+  - tables
+  - fenced_code
+  - codehilite
+  - toc:
+      permalink: true

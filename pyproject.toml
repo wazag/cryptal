@@ -16,6 +16,13 @@ classifiers = [
     "Programming Language :: Rust",
 ]
 
+
+[project.optional-dependencies]
+docs = [
+    "mkdocs>=1.6",
+    "mkdocs-material>=9.5",
+]
+
 [tool.maturin]
 manifest-path = "crates/cryptal-py/Cargo.toml"
 python-source = "python"

@@ -1,0 +1,134 @@
+# Architecture
+
+## Crates
+
+| Crate | Responsibility |
+|---|---|
+| `cryptal-core` | SQLite storage layer, all crypto primitives, domain structs, schema migrations via Refinery |
+| `cryptal-daemon` | Axum HTTP server. Registers routes, middleware, UDS + optional TCP/TLS listeners, single-instance lock |
+| `cryptal-client` | Async Hyper-based HTTP client. Supports both Unix-domain socket and TCP/TLS connections. Used by the Python binding |
+| `cryptal-proto` | Shared serde-annotated request/response DTOs, no logic |
+| `cryptal-py` | PyO3 extension module (`cryptal.cryptal_rust`). Bridges `cryptal-client` into Python |
+
+The Python package (`python/cryptal/`) wraps `cryptal-py` with thin API classes (`ProjectsAPI`, `SecretsAPI`, …) and the `auto_daemon` module that transparently launches the daemon binary if it is not already running.
+
+## Data model
+
+```
+project
+  └─ environment (ordered by position)
+       └─ folder (hierarchical, slash-separated path)
+            ├─ secret (type=shared)  ← shared secrets
+            │    └─ secret_version   ← version history
+            └─ secret (type=personal, owner_identity_id=X)  ← personal secrets
+                 └─ secret_version
+
+project
+  └─ tag  ← project-scoped labels; attached to secrets via secret_tag
+
+project
+  └─ environment
+       └─ folder
+            └─ folder_import  ← points to another (env, path) within the same project
+
+identity_kind  ← user-defined categories (e.g. "human", "ci-bot")
+identity       ← named principal with a kind
+  └─ access_token  ← bearer token (argon2id hash stored); carries scope list
+
+kms_key       ← single-row table; wrapped KMS key
+audit_log     ← append-only event log
+```
+
+### IDs
+
+All domain object IDs are ULIDs (monotonic, lexicographically sortable, URL-safe). Timestamps are Unix milliseconds (`INTEGER`).
+
+## Crypto hierarchy
+
+cryptal uses three key layers. Every encryption operation uses AES-256-GCM with a unique random nonce. The AAD (Additional Authenticated Data) binds each ciphertext to its structural position, preventing swapping or transplantation attacks.
+
+```
+Root Key (RK)
+  │  32 random bytes, stored as base64 in root.key (mode 0600)
+  │  Loaded at daemon start. Env override: CRYPTAL_ROOT_KEY
+  │
+  ├─► KMS Key (KK) — encrypted under RK
+  │     AAD: "cryptal:v1:kms-key"
+  │     Stored as nonce||ciphertext in kms_key table (single row)
+  │
+  └─► Project DEK (PDK) — encrypted under KK, one per project
+        AAD: "cryptal:v1:project-dek:<project_id>"
+        Stored as dek_wrapped BLOB on the project row
+        Cached in memory (PdkCache) after first use
+              │
+              └─► Secret value — encrypted under PDK
+                    AAD: "cryptal:v1:secret:<secret_id>:v<version>"
+                    Stored as (value_ct, value_nonce) on secret and secret_version rows
+```
+
+The version number in the secret-value AAD means that restoring a version re-encrypts it under a new nonce but the AAD still binds to the original version number, preventing version-swap attacks.
+
+### Token hashing
+
+Access token plaintexts are `cryp_` + base64url-no-pad(32 random bytes) — 48 characters, 256 bits of entropy. Only the argon2id PHC hash is stored in the database (`access_token.token_hash`). The plaintext is shown once at mint time and never stored.
+
+## Transports
+
+### Unix-domain socket (always active)
+
+The daemon binds a Unix-domain socket at startup. Default paths:
+
+| Platform | Default path |
+|---|---|
+| Linux | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) |
+| macOS | `$TMPDIR/cryptal-<uid>.sock` |
+
+UDS connections are considered locally trusted. **No authentication middleware is applied on the UDS path.** All protected routes are reachable without a bearer token over UDS.
+
+Override with `--socket <path>` or `CRYPTAL_SOCKET`.
+
+### TCP + TLS (optional)
+
+Enabled with `--listen-tcp <addr:port>` or `CRYPTAL_LISTEN_TCP`. TLS is required for non-loopback binds; `--no-tls` is accepted only for loopback addresses.
+
+On the TCP path, all protected routes are wrapped in `auth::layer` middleware that:
+1. Extracts the `Authorization: Bearer <token>` header.
+2. Verifies the token against the argon2id hash in the database.
+3. Checks the token's scope list against the required `(domain, action)` for the route.
+4. Records the auth outcome in `audit_log`.
+
+TLS certificate material:
+- User-supplied: `--tls-cert <path> --tls-key <path>` (PEM).
+- Auto-generated: self-signed ECDSA cert persisted at `<config_dir>/tls/server.cert.pem`. SANs include `127.0.0.1`, `::1`, `localhost`, and the bind IP if non-loopback.
+
+Clients pin the server using either the certificate file path or the SHA-256 fingerprint printed at daemon startup.
+
+## Auth and capability model
+
+Capabilities follow the format `<domain>:<resource>:<action>`. Each segment is `[a-z0-9_*-]+`, max 64 chars. Wildcards (`*`) are allowed in any segment:
+
+```
+secrets:*:read       — read any secret
+projects:myapp:write — write to project myapp
+*:*:*                — full access
+```
+
+**Domains:** `projects`, `environments`, `folders`, `secrets`, `tags`, `imports`, `identity-kinds`, `identities`, `tokens`, `audit`.
+
+**Actions:** `read`, `write`, `delete`, `admin`.
+
+Route → required action mapping:
+- `GET`, `HEAD` → `read`
+- `POST`, `PUT`, `PATCH` → `write`
+- `DELETE` → `delete`
+- Certain sensitive routes override the default: `POST /v1/identities`, `PATCH /v1/identities/{id}`, `DELETE /v1/identities/{id}`, `POST /v1/identity-kinds`, `DELETE /v1/identity-kinds/{slug}`, `POST /v1/identities/{id}/tokens`, `DELETE /v1/tokens/{id}` all require `admin`.
+
+The resource segment of a capability is **not enforced** at the route level (coarse enforcement). Fine-grained per-resource scoping is a planned Phase 2 feature.
+
+### Personal secrets
+
+Personal secrets are owned by the authenticated identity (`owner_identity_id`) and are isolated at the storage level. On TCP, personal-secret routes require a valid bearer token so the daemon knows who the owner is. On UDS the actor identity is determined by the token in the request body where present, otherwise nil (personal-secret routes that require ownership return **HTTP 400 Bad Request** on UDS without a token, because the daemon cannot determine the owner).
+
+## Single-instance lock
+
+The daemon acquires an advisory file lock (`<socket-path>.lock`) on startup. A second daemon instance attempting to start on the same socket will fail with a clear error. The OS releases the lock on process exit (clean or crash).
