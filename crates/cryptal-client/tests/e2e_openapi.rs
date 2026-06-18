@@ -70,14 +70,9 @@ async fn openapi_spec_is_complete() {
     );
 
     // Collect the full body.
-    let body_bytes: Bytes = response
-        .into_body()
-        .collect()
-        .await
-        .unwrap()
-        .to_bytes();
-    let spec: serde_json::Value = serde_json::from_slice(&body_bytes)
-        .expect("response body must be valid JSON");
+    let body_bytes: Bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let spec: serde_json::Value =
+        serde_json::from_slice(&body_bytes).expect("response body must be valid JSON");
 
     // --- Top-level structure ---
     let openapi_ver = spec["openapi"]
