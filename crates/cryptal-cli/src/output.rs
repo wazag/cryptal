@@ -17,8 +17,6 @@ pub enum CliError {
     #[error("{0}")]
     NotFound(String),
     /// Conflict — e.g. duplicate env-var name on `--recursive` (exit 5).
-    /// Used by `run` and `export` (added in later tasks).
-    #[allow(dead_code)]
     #[error("{0}")]
     Conflict(String),
     /// Any other error (exit 1).
