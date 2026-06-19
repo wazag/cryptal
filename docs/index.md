@@ -27,6 +27,7 @@ Full feature and delivery details: [delivery plan](2026-06-01-cryptal-delivery-p
 | [architecture.md](architecture.md) | Crate layout, data model, 3-layer crypto hierarchy, transports, auth |
 | [http-api.md](http-api.md) | Every registered HTTP route with method, path, auth requirement |
 | [python-sdk.md](python-sdk.md) | Install, quick-start, full API reference, env-var config |
+| [cli.md](cli.md) | `cryptal` CLI reference: install, connection model, all commands and flags |
 | [security-model.md](security-model.md) | Threat model, key hierarchy, token hashing, audit, TLS pinning |
 | [operations.md](operations.md) | File locations, daemon lifecycle, backup, troubleshooting |
 | [roadmap.md](roadmap.md) | Phase history and forward plan |

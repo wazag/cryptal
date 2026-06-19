@@ -28,6 +28,7 @@ nav:
   - Architecture: architecture.md
   - HTTP API: http-api.md
   - Python SDK: python-sdk.md
+  - CLI: cli.md
   - Security Model: security-model.md
   - Operations: operations.md
   - Roadmap: roadmap.md
