@@ -1,8 +1,8 @@
 # cryptal
 
-Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK.
+Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK, and a native `cryptal` CLI.
 
-**Status:** Phase 1 complete (1.A through 1.E). Phase 1.E added the audit read API, version pruning, SSE events, the OpenAPI spec, `inject_env`, and a provisional Windows named-pipe transport, on top of the earlier engineering hardening (CVE-free deps, linters, supply-chain policy). Phase 1.E is in final review. There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
+**Status:** Phase 1 complete (1.A through 1.E). Phase 2.D adds the `cryptal` CLI (status/login/logout/init, secrets get/set/list/delete, run, export). There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
 
 Full documentation in `docs/` — see [docs/index.md](docs/index.md).
 
@@ -59,7 +59,8 @@ Step 3 is destructive: once the root key is deleted, the database is unrecoverab
 
 ## Documentation
 
-See [docs/index.md](docs/index.md) for the full documentation set.
+See [docs/index.md](docs/index.md) for the full documentation set, including
+the [CLI reference](docs/cli.md).
 The original design document is at [docs/2026-04-22-cryptal-design.md](docs/2026-04-22-cryptal-design.md).
 
 ## License

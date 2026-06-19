@@ -36,11 +36,15 @@ Phase 1 is now feature-complete. All items below have been implemented and are p
 
 See [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) for detailed workstreams, sequencing, and acceptance criteria.
 
-## Phase 2 — CLI + RBAC (planned)
+## Phase 2 — CLI + RBAC
 
-- `cryptal` CLI (shell completions, `inject` command)
-- Reference and import resolution in the CLI
-- Fine-grained per-resource RBAC (resource segment of capability enforced)
+| Sub-phase | Deliverable | Status |
+|---|---|---|
+| 2.A | Import resolution | Done (shipped as 1.C3); personal overrides through imports pending (#39) |
+| 2.D | `cryptal` CLI (MVP): status/login/logout/init, secrets get\|set\|list\|delete, run, export | Done |
+| 2.B | References (secret value referencing other secrets) | Planned |
+| 2.C | Fine-grained per-resource RBAC (resource segment of capability enforced) | Planned |
+| CLI cut 2 | Full management surface: project/env/folder/tag/identity/token CRUD in the CLI | Planned |
 
 ## Phase 3 — Web UI (planned)
 

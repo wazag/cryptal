@@ -1,0 +1,36 @@
+[package]
+name = "cryptal-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "cryptal"
+path = "src/main.rs"
+
+[dependencies]
+cryptal-client = { path = "../cryptal-client" }
+cryptal-proto = { path = "../cryptal-proto" }
+clap = { version = "4", features = ["derive", "env"] }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+toml = "1"
+dirs = "6"
+anyhow = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+assert_cmd = "2"
+tempfile = "3"
+predicates = "3"
+cryptal-core = { path = "../cryptal-core" }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+
+[lints]
+workspace = true
