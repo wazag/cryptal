@@ -348,34 +348,30 @@ async fn dispatch_secrets(
     project: Option<&str>,
     env: Option<&str>,
     path: Option<&str>,
-    _json: bool,
+    json: bool,
 ) -> Result<(), CliError> {
-    let proj = project.unwrap_or("");
-    let env_ = env.unwrap_or("");
-    let path_ = path.unwrap_or("/");
-
     match cmd {
         SecretsCmd::List(args) => {
             commands::secrets::list(
-                proj,
-                env_,
-                path_,
+                project,
+                env,
+                path,
                 args.recursive,
                 args.reveal,
                 &args.tags,
                 args.imports,
-                _json,
+                json,
             )
             .await
         }
         SecretsCmd::Get(args) => {
-            commands::secrets::get(proj, env_, path_, &args.name, args.imports, _json).await
+            commands::secrets::get(project, env, path, &args.name, args.imports, json).await
         }
         SecretsCmd::Set(args) => {
             commands::secrets::set(
-                proj,
-                env_,
-                path_,
+                project,
+                env,
+                path,
                 &args.name,
                 args.value.as_deref(),
                 args.stdin,
@@ -384,7 +380,7 @@ async fn dispatch_secrets(
             .await
         }
         SecretsCmd::Delete(args) => {
-            commands::secrets::delete(proj, env_, path_, &args.name, args.yes).await
+            commands::secrets::delete(project, env, path, &args.name, args.yes).await
         }
     }
 }

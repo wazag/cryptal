@@ -1,6 +1,4 @@
 //! Error types, exit codes, and output rendering (human tables + JSON).
-// Output helpers are consumed by command handlers added in later tasks; suppress
-// dead-code lint until the full command surface lands.
 
 use cryptal_client::ClientError;
 use serde::Serialize;
@@ -148,9 +146,7 @@ pub fn print_json<T: Serialize>(value: &T) -> Result<(), CliError> {
 /// Print a raw secret value (no trailing newline beyond what `println!` adds).
 ///
 /// This is the correct output for `secrets get` so that
-/// `X=$(cryptal secrets get X)` captures exactly the value.
-/// Used by the `secrets get` command (added in a later task).
-#[allow(dead_code)]
+/// `X=$(cryptal secrets get NAME)` captures exactly the value.
 pub fn println_value(value: &str) {
     println!("{value}");
 }

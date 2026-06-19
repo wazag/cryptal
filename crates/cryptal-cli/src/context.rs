@@ -1,8 +1,4 @@
 //! Project / environment / path context resolution.
-// `resolve`, `Context`, and `ContextSources` are consumed by command handlers
-// added in later tasks (`secrets`, `run`, `export`); suppress dead-code lint
-// until that full command surface lands.
-#![allow(dead_code)]
 //!
 //! Precedence (per field): flag > env > `.cryptal` file > default.
 //! Missing `project` or `env` (after all sources are exhausted) is a hard
