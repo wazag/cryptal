@@ -230,6 +230,7 @@ pub async fn set(
     value: Option<&str>,
     stdin: bool,
     comment: Option<&str>,
+    quiet: bool,
 ) -> Result<(), CliError> {
     // Validate: exactly one of positional value or --stdin.
     let resolved_value = match (value, stdin) {
@@ -274,7 +275,9 @@ pub async fn set(
         )
         .await?;
 
-    eprintln!("set {name} (v{})", secret.current_version);
+    if !quiet {
+        eprintln!("set {name} (v{})", secret.current_version);
+    }
     Ok(())
 }
 
@@ -288,6 +291,7 @@ pub async fn delete(
     path: Option<&str>,
     name: &str,
     yes: bool,
+    quiet: bool,
 ) -> Result<(), CliError> {
     // Confirmation handling.
     if !yes {
@@ -316,7 +320,9 @@ pub async fn delete(
         .delete_secret(&ctx.project, &ctx.env, &ctx.path, name)
         .await?;
 
-    eprintln!("deleted {name}");
+    if !quiet {
+        eprintln!("deleted {name}");
+    }
     Ok(())
 }
 

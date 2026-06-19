@@ -19,6 +19,7 @@ pub async fn login(
     trust_cert: Option<&str>,
     trust_fingerprint: Option<&str>,
     trust_system: bool,
+    quiet: bool,
 ) -> Result<(), CliError> {
     // Validate: exactly one trust option.
     let trust_count =
@@ -71,17 +72,21 @@ pub async fn login(
     };
     config::save(&cfg)?;
 
-    println!("logged in to {url}");
+    if !quiet {
+        println!("logged in to {url}");
+    }
     Ok(())
 }
 
 /// Remove saved remote credentials from `cli.toml`.
 ///
 /// Idempotent — no error if already logged out.
-pub async fn logout() -> Result<(), CliError> {
+pub async fn logout(quiet: bool) -> Result<(), CliError> {
     let mut cfg = config::load()?;
     cfg.remote = None;
     config::save(&cfg)?;
-    println!("logged out");
+    if !quiet {
+        println!("logged out");
+    }
     Ok(())
 }

@@ -297,11 +297,12 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 args.trust_cert.as_ref().and_then(|p| p.to_str()),
                 args.trust_fingerprint.as_deref(),
                 args.trust_system,
+                cli.quiet,
             )
             .await
         }
 
-        Command::Logout => commands::auth::logout().await,
+        Command::Logout => commands::auth::logout(cli.quiet).await,
 
         Command::Init(args) => {
             commands::init::run(&args.project, &args.env, &args.path, args.force).await
@@ -314,6 +315,7 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 cli.env.as_deref(),
                 cli.path.as_deref(),
                 cli.json,
+                cli.quiet,
             )
             .await
         }
@@ -350,6 +352,7 @@ async fn dispatch_secrets(
     env: Option<&str>,
     path: Option<&str>,
     json: bool,
+    quiet: bool,
 ) -> Result<(), CliError> {
     match cmd {
         SecretsCmd::List(args) => {
@@ -377,11 +380,12 @@ async fn dispatch_secrets(
                 args.value.as_deref(),
                 args.stdin,
                 args.comment.as_deref(),
+                quiet,
             )
             .await
         }
         SecretsCmd::Delete(args) => {
-            commands::secrets::delete(project, env, path, &args.name, args.yes).await
+            commands::secrets::delete(project, env, path, &args.name, args.yes, quiet).await
         }
     }
 }
