@@ -7,6 +7,7 @@ mod context;
 mod output;
 
 use clap::{Parser, Subcommand};
+use commands::export::ExportFormat;
 use output::CliError;
 use std::path::PathBuf;
 
@@ -257,9 +258,9 @@ struct ExportArgs {
     #[arg(long)]
     imports: bool,
 
-    /// Output format: dotenv (default), json, or shell.
-    #[arg(long, default_value = "dotenv")]
-    format: String,
+    /// Output format.
+    #[arg(long, default_value = "dotenv", value_enum)]
+    format: ExportFormat,
 }
 
 // ---------------------------------------------------------------------------
@@ -336,7 +337,7 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 cli.path.as_deref().unwrap_or("/"),
                 args.recursive,
                 args.imports,
-                &args.format,
+                args.format,
             )
             .await
         }
