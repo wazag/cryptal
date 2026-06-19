@@ -15,6 +15,7 @@ use std::path::PathBuf;
 // ---------------------------------------------------------------------------
 
 #[derive(Parser)]
+#[allow(clippy::struct_excessive_bools)]
 #[command(
     name = "cryptal",
     version,
@@ -22,35 +23,35 @@ use std::path::PathBuf;
     long_about = "Manage secrets with the Cryptal daemon. Local-first over a Unix \
                   domain socket; remote via `cryptal login`."
 )]
-struct Cli {
+pub(crate) struct Cli {
     // ---- connection flags (global) ----
     /// Project slug.
     #[arg(short = 'p', long, env = "CRYPTAL_PROJECT", global = true)]
-    project: Option<String>,
+    pub(crate) project: Option<String>,
 
     /// Environment slug.
     #[arg(short = 'e', long, env = "CRYPTAL_ENV", global = true)]
-    env: Option<String>,
+    pub(crate) env: Option<String>,
 
     /// Secret path prefix (default `/`).
     #[arg(long, env = "CRYPTAL_PATH", global = true)]
-    path: Option<String>,
+    pub(crate) path: Option<String>,
 
     /// Unix domain socket path (local connection).
     #[arg(long, env = "CRYPTAL_SOCKET", global = true)]
-    socket: Option<String>,
+    pub(crate) socket: Option<String>,
 
     /// Remote daemon URL (e.g. `https://host:8443`).
     #[arg(long, env = "CRYPTAL_URL", global = true)]
-    url: Option<String>,
+    pub(crate) url: Option<String>,
 
     /// Bearer token for the remote daemon.
     #[arg(long, env = "CRYPTAL_TOKEN", global = true)]
-    token: Option<String>,
+    pub(crate) token: Option<String>,
 
     /// Trust the given CA/server certificate file (PEM) for TLS.
     #[arg(long, env = "CRYPTAL_TRUST_CERT", global = true, value_name = "PATH")]
-    trust_cert: Option<PathBuf>,
+    pub(crate) trust_cert: Option<PathBuf>,
 
     /// Trust a server certificate by its SHA-256 fingerprint (64 hex chars).
     #[arg(
@@ -59,22 +60,22 @@ struct Cli {
         global = true,
         value_name = "HEX"
     )]
-    trust_fingerprint: Option<String>,
+    pub(crate) trust_fingerprint: Option<String>,
 
     /// Trust the OS certificate store for TLS verification.
     #[arg(long, env = "CRYPTAL_TRUST_SYSTEM", global = true)]
-    trust_system: bool,
+    pub(crate) trust_system: bool,
 
     /// Output results as JSON.
     #[arg(long, global = true)]
-    json: bool,
+    pub(crate) json: bool,
 
     /// Suppress non-essential output.
     #[arg(short = 'q', long, global = true)]
-    quiet: bool,
+    pub(crate) quiet: bool,
 
     #[command(subcommand)]
-    command: Command,
+    pub(crate) command: Command,
 }
 
 // ---------------------------------------------------------------------------
@@ -278,8 +279,15 @@ async fn main() {
 }
 
 async fn dispatch(cli: Cli) -> Result<(), CliError> {
+    match &cli.command {
+        Command::Status => commands::status::run(&cli).await,
+        _ => dispatch_owned(cli).await,
+    }
+}
+
+async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
     match cli.command {
-        Command::Status => commands::status::run().await,
+        Command::Status => unreachable!("status handled in dispatch"),
 
         Command::Login(args) => {
             commands::auth::login(

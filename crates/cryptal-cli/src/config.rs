@@ -1,8 +1,5 @@
 //! `cli.toml` load/save — stores the remote connection target (URL, token,
 //! and exactly one trust mode). The file is always written mode 0600.
-// Items here are consumed by `connect.rs` and command handlers added in later
-// tasks; suppress dead-code lint until the full command surface lands.
-#![allow(dead_code)]
 
 use anyhow::Context as _;
 use serde::{Deserialize, Serialize};

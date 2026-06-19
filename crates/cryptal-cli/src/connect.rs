@@ -1,7 +1,4 @@
 //! Connection target resolution and `Client` construction.
-// Items here are consumed by command handlers added in later tasks; suppress
-// dead-code lint until the full command surface lands.
-#![allow(dead_code)]
 //!
 //! Precedence: flags > env vars > `cli.toml` remote > local UDS default.
 //!

@@ -30,6 +30,7 @@ assert_cmd = "2"
 tempfile = "3"
 predicates = "3"
 cryptal-core = { path = "../cryptal-core" }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 
 [lints]
 workspace = true

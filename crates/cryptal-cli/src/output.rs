@@ -1,7 +1,6 @@
 //! Error types, exit codes, and output rendering (human tables + JSON).
 // Output helpers are consumed by command handlers added in later tasks; suppress
 // dead-code lint until the full command surface lands.
-#![allow(dead_code)]
 
 use cryptal_client::ClientError;
 use serde::Serialize;
@@ -20,6 +19,8 @@ pub enum CliError {
     #[error("{0}")]
     NotFound(String),
     /// Conflict — e.g. duplicate env-var name on `--recursive` (exit 5).
+    /// Used by `run` and `export` (added in later tasks).
+    #[allow(dead_code)]
     #[error("{0}")]
     Conflict(String),
     /// Any other error (exit 1).
@@ -148,6 +149,8 @@ pub fn print_json<T: Serialize>(value: &T) -> Result<(), CliError> {
 ///
 /// This is the correct output for `secrets get` so that
 /// `X=$(cryptal secrets get X)` captures exactly the value.
+/// Used by the `secrets get` command (added in a later task).
+#[allow(dead_code)]
 pub fn println_value(value: &str) {
     println!("{value}");
 }
