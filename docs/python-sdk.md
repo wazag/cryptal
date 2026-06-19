@@ -27,7 +27,7 @@ Socket / pipe path resolution (unless `CRYPTAL_SOCKET` is set):
 |---|---|
 | Linux | `$XDG_RUNTIME_DIR/cryptal.sock` (UDS) |
 | macOS / other unix | `/tmp/cryptal-<uid>.sock` (UDS) |
-| Windows | `\\.\pipe\cryptal-<USERNAME>` (named pipe; validated in CI) |
+| Windows | `\\.\pipe\cryptal-<USERNAME>` (named pipe; **provisional — implemented but not yet validated; no CI / Windows runner**) |
 
 ## Environment variables
 

@@ -2,7 +2,7 @@
 
 Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK.
 
-**Status:** Phase 1 complete (1.A through 1.E). Phase 1.E added audit read API, version pruning, SSE events, OpenAPI spec, `inject_env`, Windows named-pipe transport, and CI hardening. Phase 1.E is in final review.
+**Status:** Phase 1 complete (1.A through 1.E). Phase 1.E added the audit read API, version pruning, SSE events, the OpenAPI spec, `inject_env`, and a provisional Windows named-pipe transport, on top of the earlier engineering hardening (CVE-free deps, linters, supply-chain policy). Phase 1.E is in final review. There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
 
 Full documentation in `docs/` — see [docs/index.md](docs/index.md).
 

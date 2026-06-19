@@ -134,20 +134,18 @@ Examples:
 
 1. Fork the repository and create a branch from `main`.
 2. Make your changes. Add tests for new behaviour.
-3. Run `just lint` and `just test` locally — CI will enforce the same checks.
-4. Open a pull request against `main`. Fill in the PR template.
+3. Run the full local check suite before pushing — there is **no hosted CI**, so this is the gate:
+   - `cargo fmt --all -- --check`
+   - `cargo clippy --workspace --all-targets -- -D warnings`
+   - `cargo test --workspace --exclude cryptal-py` (then `just test-py` for the Python extension)
+   - `cargo deny check` and `cargo audit`
+   - `ruff check` + `ruff format --check`, and `ty check`
+   - `pytest tests/python`
 
-CI checks on every PR:
-- `cargo fmt --all -- --check`
-- `cargo clippy --workspace --all-targets -- -D warnings`
-- `cargo test --workspace`
-- `cargo deny check`
-- `cargo audit`
-- `ruff check` + `ruff format --check`
-- `ty check`
-- `pytest`
+   `just lint` and `just test` run most of these for you.
+4. Open a pull request against `main`. Fill in the PR template and state which checks you ran locally.
 
-PRs must be green before merging.
+Reviewers rely on your local results — keep them green.
 
 ## Security Issues
 

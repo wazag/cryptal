@@ -90,7 +90,7 @@ The daemon binds a Unix-domain socket (Linux/macOS) or a Windows named pipe at s
 |---|---|
 | Linux | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) |
 | macOS | `$TMPDIR/cryptal-<uid>.sock` |
-| Windows | `\\.\pipe\cryptal-<USERNAME>` (named pipe; validated in CI) |
+| Windows | `\\.\pipe\cryptal-<USERNAME>` (named pipe; **provisional — implemented but not yet validated; no CI / Windows runner**) |
 
 UDS/named-pipe connections are considered locally trusted. **No authentication middleware is applied on the UDS/pipe path.** All protected routes are reachable without a bearer token over these local transports.
 
