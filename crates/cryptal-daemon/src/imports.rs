@@ -41,6 +41,20 @@ fn to_dto(imp: cryptal_core::FolderImport) -> FolderImportDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/environments/{env}/folders/imports",
+    tag = "Imports",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("path" = String, Query, description = "Folder path to attach the import to"),
+    ),
+    request_body = CreateFolderImportRequest,
+    responses(
+        (status = 200, description = "Import created", body = FolderImportDto),
+    )
+)]
 async fn create(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
@@ -63,6 +77,19 @@ async fn create(
     )?)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/folders/imports",
+    tag = "Imports",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 200, description = "List of imports", body = ListFolderImportsResponse),
+    )
+)]
 async fn list(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
@@ -79,6 +106,20 @@ async fn list(
     }))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/projects/{project}/environments/{env}/folders/imports/{id}",
+    tag = "Imports",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("id" = String, Path, description = "Import ID"),
+    ),
+    request_body = UpdateFolderImportRequest,
+    responses(
+        (status = 200, description = "Updated import", body = FolderImportDto),
+    )
+)]
 async fn update(
     State(s): State<AppState>,
     Path((project, env, id)): Path<(String, String, String)>,
@@ -102,6 +143,19 @@ async fn update(
     )?)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/environments/{env}/folders/imports/{id}",
+    tag = "Imports",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("id" = String, Path, description = "Import ID"),
+    ),
+    responses(
+        (status = 204, description = "Import deleted"),
+    )
+)]
 async fn destroy(
     State(s): State<AppState>,
     Path((project, env, id)): Path<(String, String, String)>,

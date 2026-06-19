@@ -74,16 +74,27 @@ Access token plaintexts are `cryp_` + base64url-no-pad(32 random bytes) — 48 c
 
 ## Transports
 
+### Event bus
+
+The daemon maintains a `tokio::sync::broadcast` channel (capacity 256) shared via `AppState`. After every successful secret mutation (put, delete, restore — shared and personal), the handler publishes a `ServerEvent { kind, project, env, path, name, ts }` on this bus. `GET /v1/events` subscribes to the channel and streams events to the client as Server-Sent Events. Consumers that fall more than 256 events behind receive a `Lagged` skip but remain connected.
+
+### OpenAPI spec
+
+`GET /v1/openapi.json` (no auth) serves the utoipa-generated OpenAPI 3.x document at runtime. The spec is registered on the public router alongside `/v1/health`.
+
 ### Unix-domain socket (always active)
 
-The daemon binds a Unix-domain socket at startup. Default paths:
+The daemon binds a Unix-domain socket (Linux/macOS) or a Windows named pipe at startup. Default paths:
 
 | Platform | Default path |
 |---|---|
 | Linux | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) |
 | macOS | `$TMPDIR/cryptal-<uid>.sock` |
+| Windows | `\\.\pipe\cryptal-<USERNAME>` (named pipe; **provisional — implemented but not yet validated; no CI / Windows runner**) |
 
-UDS connections are considered locally trusted. **No authentication middleware is applied on the UDS path.** All protected routes are reachable without a bearer token over UDS.
+UDS/named-pipe connections are considered locally trusted. **No authentication middleware is applied on the UDS/pipe path.** All protected routes are reachable without a bearer token over these local transports.
+
+The singleton guarantee on Windows is enforced by `ServerOptions::first_pipe_instance(true)` instead of the advisory lock file used on Unix.
 
 Override with `--socket <path>` or `CRYPTAL_SOCKET`.
 

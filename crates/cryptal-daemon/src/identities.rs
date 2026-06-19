@@ -50,6 +50,16 @@ fn to_dto(i: cryptal_core::Identity) -> IdentityDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/identities",
+    tag = "Identities",
+    request_body = CreateIdentityRequest,
+    responses(
+        (status = 200, description = "Identity created", body = IdentityDto),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn create(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -61,6 +71,14 @@ async fn create(
     )))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/identities",
+    tag = "Identities",
+    responses(
+        (status = 200, description = "List of identities", body = ListIdentitiesResponse),
+    )
+)]
 async fn list(State(s): State<AppState>) -> Result<Json<ListIdentitiesResponse>, ApiError> {
     Ok(Json(ListIdentitiesResponse {
         identities: s
@@ -72,6 +90,17 @@ async fn list(State(s): State<AppState>) -> Result<Json<ListIdentitiesResponse>,
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/identities/{id}",
+    tag = "Identities",
+    params(
+        ("id" = String, Path, description = "Identity ID"),
+    ),
+    responses(
+        (status = 200, description = "Identity details", body = IdentityDto),
+    )
+)]
 async fn get_one(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -79,6 +108,19 @@ async fn get_one(
     Ok(Json(to_dto(s.storage.get_identity(&id)?)))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/identities/{id}",
+    tag = "Identities",
+    params(
+        ("id" = String, Path, description = "Identity ID"),
+    ),
+    request_body = UpdateIdentityRequest,
+    responses(
+        (status = 200, description = "Updated identity", body = IdentityDto),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn update(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -94,6 +136,18 @@ async fn update(
     )?)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/identities/{id}",
+    tag = "Identities",
+    params(
+        ("id" = String, Path, description = "Identity ID"),
+    ),
+    responses(
+        (status = 204, description = "Identity deleted"),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

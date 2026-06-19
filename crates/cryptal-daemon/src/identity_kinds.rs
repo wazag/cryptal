@@ -37,6 +37,16 @@ fn to_dto(k: cryptal_core::IdentityKind) -> IdentityKindDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/identity-kinds",
+    tag = "IdentityKinds",
+    request_body = CreateIdentityKindRequest,
+    responses(
+        (status = 200, description = "Identity kind created", body = IdentityKindDto),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn create(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -50,6 +60,14 @@ async fn create(
     )?)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/identity-kinds",
+    tag = "IdentityKinds",
+    responses(
+        (status = 200, description = "List of identity kinds", body = ListIdentityKindsResponse),
+    )
+)]
 async fn list(State(s): State<AppState>) -> Result<Json<ListIdentityKindsResponse>, ApiError> {
     Ok(Json(ListIdentityKindsResponse {
         identity_kinds: s
@@ -61,6 +79,18 @@ async fn list(State(s): State<AppState>) -> Result<Json<ListIdentityKindsRespons
     }))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/identity-kinds/{slug}",
+    tag = "IdentityKinds",
+    params(
+        ("slug" = String, Path, description = "Identity kind slug"),
+    ),
+    responses(
+        (status = 204, description = "Identity kind deleted"),
+    ),
+    security(("bearer_token" = []))
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

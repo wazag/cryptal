@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -9,7 +11,7 @@ from typing import Any
 from .auto_daemon import ensure_daemon
 from .cryptal_rust import Client as NativeClient
 
-__all__ = ["AccessTokenMint", "Client", "ensure_daemon"]
+__all__ = ["AccessTokenMint", "AuditAPI", "Client", "ensure_daemon"]
 
 # `Seq` is a module-level alias for the builtin `list` used in method return
 # annotations.  Several API classes define a method named `list`, which causes
@@ -192,6 +194,18 @@ class SecretsAPI:
         comment: str | None = None,
     ) -> dict[str, Any]:
         return self.native.restore_secret_version(project, env, path, name, version, comment)
+
+    def prune_versions(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str,
+        name: str,
+        keep_last: int,
+        older_than: int | None = None,
+    ) -> dict[str, Any]:
+        return self.native.prune_versions(project, env, path, name, keep_last, older_than)
 
 
 class PersonalSecretsAPI:
@@ -407,6 +421,24 @@ class TokensAPI:
         self.native.revoke_token(token_id)
 
 
+class AuditAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def list(
+        self,
+        *,
+        project: str | None = None,
+        actor: str | None = None,
+        action: str | None = None,
+        since: int | None = None,
+        until: int | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> Seq[dict[str, Any]]:
+        return self.native.list_audit_events(project, actor, action, since, until, limit, offset)
+
+
 class Client:
     def __init__(
         self,
@@ -419,8 +451,6 @@ class Client:
         trust_fingerprint: str | None = None,
         trust_system_roots: bool = False,
     ) -> None:
-        import os
-
         url = url or os.environ.get("CRYPTAL_URL")
         token = token or os.environ.get("CRYPTAL_TOKEN")
         trust_cert_path = trust_cert_path or os.environ.get("CRYPTAL_TRUST_CERT")
@@ -462,3 +492,32 @@ class Client:
         self.identity_kinds = IdentityKindsAPI(self.native)
         self.identities = IdentitiesAPI(self.native)
         self.tokens = TokensAPI(self.native)
+        self.audit = AuditAPI(self.native)
+
+    def inject_env(
+        self,
+        project: str,
+        env: str,
+        *,
+        path: str = "/",
+        prefix: str = "",
+        override: bool = False,
+        into: MutableMapping[str, str] | None = None,
+    ) -> dict[str, str]:
+        """Fetch secrets under `path` and inject them as environment variables.
+
+        Returns the dict of {VAR_NAME: value} entries that were actually
+        injected.  By default writes into ``os.environ``; pass ``into``
+        (any ``MutableMapping[str, str]``) to target a different dict.
+        Existing keys are preserved unless ``override=True``.
+        """
+        target: MutableMapping[str, str] = into if into is not None else os.environ
+        raw = self.secrets.list(project, env, path=path)
+        injected: dict[str, str] = {}
+        for secret in raw:
+            key = prefix + secret["name"]
+            value = str(secret["value"])
+            if key not in target or override:
+                target[key] = value
+                injected[key] = value
+        return injected

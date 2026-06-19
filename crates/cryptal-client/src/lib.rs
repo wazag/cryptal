@@ -2,12 +2,14 @@ use cryptal_proto::{
     AccessTokenMintResponse, CreateEnvironmentRequest, CreateFolderImportRequest,
     CreateFolderRequest, CreateIdentityKindRequest, CreateIdentityRequest, CreateProjectRequest,
     CreateTagRequest, EnvironmentDto, FolderDto, FolderImportDto, IdentityDto, IdentityKindDto,
-    ListAccessTokensResponse, ListEnvironmentsResponse, ListFolderImportsResponse,
-    ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListProjectsResponse,
-    ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, MintTokenRequest,
-    ProblemDetails, ProjectDto, PutSecretRequest, RestoreVersionRequest, SecretVersionWithValueDto,
-    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
-    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    ListAccessTokensResponse, ListAuditEventsResponse, ListEnvironmentsResponse,
+    ListFolderImportsResponse, ListFoldersResponse, ListIdentitiesResponse,
+    ListIdentityKindsResponse, ListProjectsResponse, ListSecretVersionsResponse,
+    ListSecretsResponse, ListTagsResponse, MintTokenRequest, ProblemDetails, ProjectDto,
+    PruneVersionsRequest, PruneVersionsResponse, PutSecretRequest, RestoreVersionRequest,
+    SecretVersionWithValueDto, SecretWithValueDto, TagDto, UpdateEnvironmentRequest,
+    UpdateFolderImportRequest, UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest,
+    UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -20,7 +22,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
-use tokio::net::{TcpStream, UnixStream};
+use tokio::net::TcpStream;
+#[cfg(unix)]
+use tokio::net::UnixStream;
 use tokio_rustls::TlsConnector;
 use url::Url;
 
@@ -78,16 +82,60 @@ impl Client {
     async fn raw(&self, method: Method, path: &str, body: Option<Vec<u8>>) -> Result<Vec<u8>> {
         match self {
             Client::Uds { socket_path } => {
-                let stream = UnixStream::connect(socket_path).await?;
-                Self::send_over_io(
-                    TokioIo::new(stream),
-                    method,
-                    "cryptal.local",
-                    path,
-                    body,
-                    None,
-                )
-                .await
+                #[cfg(unix)]
+                {
+                    let stream = UnixStream::connect(socket_path).await?;
+                    Self::send_over_io(
+                        TokioIo::new(stream),
+                        method,
+                        "cryptal.local",
+                        path,
+                        body,
+                        None,
+                    )
+                    .await
+                }
+                #[cfg(windows)]
+                {
+                    use tokio::net::windows::named_pipe::ClientOptions;
+                    // ERROR_PIPE_BUSY (os error 231): the server has no free
+                    // instances right now — the client should wait and retry.
+                    // Per tokio docs, back off briefly and try again.
+                    const ERROR_PIPE_BUSY: i32 = 231;
+                    let pipe_name = socket_path.to_string_lossy();
+                    let client = {
+                        let mut retries = 0u32;
+                        loop {
+                            match ClientOptions::new().open(pipe_name.as_ref()) {
+                                Ok(c) => break c,
+                                Err(e)
+                                    if e.raw_os_error() == Some(ERROR_PIPE_BUSY)
+                                        && retries < 10 =>
+                                {
+                                    retries += 1;
+                                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                                }
+                                Err(e) => return Err(ClientError::Io(e)),
+                            }
+                        }
+                    };
+                    Self::send_over_io(
+                        TokioIo::new(client),
+                        method,
+                        "cryptal.local",
+                        path,
+                        body,
+                        None,
+                    )
+                    .await
+                }
+                #[cfg(not(any(unix, windows)))]
+                {
+                    let _ = (socket_path, method, path, body);
+                    Err(ClientError::Io(std::io::Error::other(
+                        "UDS/named-pipe transport not supported on this platform",
+                    )))
+                }
             }
             Client::Tcp {
                 url,
@@ -674,6 +722,26 @@ impl Client {
         .await
     }
 
+    pub async fn prune_versions(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        keep_last: i64,
+        older_than: Option<i64>,
+    ) -> Result<PruneVersionsResponse> {
+        let escaped = urlencoding::encode(path);
+        self.send_json(
+            Method::POST,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune?path={escaped}"
+            ),
+            &PruneVersionsRequest { keep_last, older_than },
+        )
+        .await
+    }
+
     // ---- Personal Secrets ----
     pub async fn put_personal_secret(
         &self,
@@ -1065,5 +1133,45 @@ impl Client {
             .send_empty_allow_empty(Method::DELETE, &format!("/v1/tokens/{token_id}"))
             .await?;
         Ok(())
+    }
+
+    pub async fn list_audit_events(
+        &self,
+        project: Option<&str>,
+        actor: Option<&str>,
+        action: Option<&str>,
+        since: Option<i64>,
+        until: Option<i64>,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<ListAuditEventsResponse> {
+        let mut params: Vec<String> = Vec::new();
+        if let Some(v) = project {
+            params.push(format!("project={}", urlencoding::encode(v)));
+        }
+        if let Some(v) = actor {
+            params.push(format!("actor={}", urlencoding::encode(v)));
+        }
+        if let Some(v) = action {
+            params.push(format!("action={}", urlencoding::encode(v)));
+        }
+        if let Some(v) = since {
+            params.push(format!("since={v}"));
+        }
+        if let Some(v) = until {
+            params.push(format!("until={v}"));
+        }
+        if let Some(v) = limit {
+            params.push(format!("limit={v}"));
+        }
+        if let Some(v) = offset {
+            params.push(format!("offset={v}"));
+        }
+        let url = if params.is_empty() {
+            "/v1/audit".to_string()
+        } else {
+            format!("/v1/audit?{}", params.join("&"))
+        };
+        self.send_empty(Method::GET, &url).await
     }
 }

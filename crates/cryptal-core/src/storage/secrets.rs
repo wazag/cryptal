@@ -990,6 +990,95 @@ impl Storage {
             })
         })
     }
+
+    /// Delete old versions, keeping the `keep_last` most-recent (always including current).
+    /// `older_than`: if Some(t), only delete prune candidates with `created_at < t`.
+    /// Returns the number of versions deleted.
+    pub fn prune_versions(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        keep_last: i64,
+        older_than: Option<i64>,
+        actor_id: Option<&str>,
+    ) -> Result<u64> {
+        let keep_last = keep_last.max(1);
+        let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+        let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+        let path_string = path.as_str().to_string();
+
+        self.with_tx(|c| {
+            // 1. Resolve secret_id; 404 if absent.
+            let secret_id: String = c
+                .query_row(
+                    "SELECT id FROM secret
+                       WHERE folder_id = ?1 AND name = ?2 AND type = ?3
+                         AND owner_identity_id IS NULL",
+                    params![folder_id, name, SECRET_TYPE],
+                    |r| r.get(0),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => {
+                        CoreError::NotFound(format!("secret:{}/{}", path_string, name))
+                    }
+                    other => CoreError::Storage(other),
+                })?;
+
+            // 2. Delete prune candidates = all EXCEPT the newest keep_last by version DESC.
+            //    The inner SELECT picks the `keep_last` row IDs to KEEP (sorted newest-first);
+            //    we delete everything NOT in that set. Apply `older_than` if present.
+            let deleted: u64 = if let Some(cutoff) = older_than {
+                let n = c.execute(
+                    "DELETE FROM secret_version
+                      WHERE secret_id = ?1
+                        AND id NOT IN (
+                            SELECT id FROM secret_version
+                             WHERE secret_id = ?1
+                             ORDER BY version DESC
+                             LIMIT ?2
+                        )
+                        AND created_at < ?3",
+                    params![secret_id, keep_last, cutoff],
+                )?;
+                n as u64
+            } else {
+                let n = c.execute(
+                    "DELETE FROM secret_version
+                      WHERE secret_id = ?1
+                        AND id NOT IN (
+                            SELECT id FROM secret_version
+                             WHERE secret_id = ?1
+                             ORDER BY version DESC
+                             LIMIT ?2
+                        )",
+                    params![secret_id, keep_last],
+                )?;
+                n as u64
+            };
+
+            // 3. Emit audit event (even if deleted == 0).
+            self.record_event(
+                c,
+                actor_id,
+                "secret_version:prune",
+                Some(&project_id),
+                Some(&env_id),
+                &format!(
+                    "projects/{project_slug}/environments/{env_slug}/secrets{}/{name}",
+                    path.as_str()
+                ),
+                serde_json::json!({
+                    "deleted": deleted,
+                    "keep_last": keep_last,
+                    "older_than": older_than,
+                }),
+            )?;
+
+            Ok(deleted)
+        })
+    }
 }
 
 fn fetch_tags_for_secret(

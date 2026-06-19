@@ -14,10 +14,12 @@ path = "src/main.rs"
 cryptal-core = { path = "../cryptal-core" }
 cryptal-proto = { path = "../cryptal-proto" }
 serde.workspace = true
+futures-util = "0.3"
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 axum = "0.8"
+utoipa = { version = "5", features = ["axum_extras"] }
 axum-extra = { version = "0.12", features = ["query"] }
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
@@ -34,6 +36,10 @@ tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+hyper = { version = "1", features = ["http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 
 [lints]
 workspace = true

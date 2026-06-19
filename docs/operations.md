@@ -11,8 +11,8 @@ cryptal uses two per-user directories resolved via the `dirs` crate. No system-w
 | `root.key` | `~/Library/Application Support/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key. **Losing this file = permanent data loss** |
 | `tls/server.cert.pem` | same config dir as root.key | same | same | Auto-generated TLS certificate (mode 0644). Created on first TCP start |
 | `tls/server.key.pem` | same config dir as root.key | same | same | Auto-generated TLS private key (mode 0600) |
-| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | Windows: planned Phase 1.E | Unix-domain socket. Re-created on each daemon start |
-| `cryptal.sock.lock` | same dir as socket | same | — | Advisory lock file. Prevents two daemon instances from racing the socket bind |
+| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | `\\.\pipe\cryptal-<USERNAME>` (named pipe; no filesystem entry) | IPC socket / named pipe. Re-created on each daemon start |
+| `cryptal.sock.lock` | same dir as socket | same | `%LOCALAPPDATA%\cryptal\cryptal.lock` (opened on start; singleton enforced by named-pipe `first_pipe_instance`) | Advisory lock file. Prevents two daemon instances from racing the socket bind |
 
 Override locations with CLI flags:
 ```bash
@@ -29,6 +29,12 @@ CRYPTAL_TLS_CERT=/path/to/cert.pem
 CRYPTAL_TLS_KEY=/path/to/key.pem
 CRYPTAL_NO_TLS=1  # loopback only
 ```
+
+The daemon always serves two unauthenticated endpoints regardless of transport:
+- `GET /v1/health` — liveness probe.
+- `GET /v1/openapi.json` — auto-generated OpenAPI 3.x spec (utoipa).
+
+The SSE event stream `GET /v1/events` is available on all transports and requires `secrets:*:read` scope on the TCP path.
 
 ---
 
@@ -57,11 +63,18 @@ and exit. The OS releases the lock automatically on clean or unclean exit.
 
 ### Stopping
 
-The daemon listens for `SIGTERM` and `SIGINT` and shuts down gracefully:
+The daemon listens for `SIGTERM` and `SIGINT` (Linux/macOS) or `Ctrl+C` (Windows) and shuts down gracefully:
+
 ```bash
+# Linux / macOS
 pkill -f cryptal-daemon
 # or
-kill $(lsof -t -U /tmp/cryptal-$(id -u).sock)  # macOS/Linux
+kill $(lsof -t -U /tmp/cryptal-$(id -u).sock)
+```
+
+```powershell
+# Windows (PowerShell)
+Stop-Process -Name cryptal-daemon
 ```
 
 ### Checking if running

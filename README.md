@@ -2,7 +2,7 @@
 
 Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK.
 
-**Status:** Phase 1 nearly complete (through Phase 1.D5 — personal secrets). Phase 1.E (engineering foundation, docs, audit API, OpenAPI, CI) in progress.
+**Status:** Phase 1 complete (1.A through 1.E). Phase 1.E added the audit read API, version pruning, SSE events, the OpenAPI spec, `inject_env`, and a provisional Windows named-pipe transport, on top of the earlier engineering hardening (CVE-free deps, linters, supply-chain policy). Phase 1.E is in final review. There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
 
 Full documentation in `docs/` — see [docs/index.md](docs/index.md).
 
@@ -26,7 +26,7 @@ cryptal stores everything under two per-user directories (resolved via the `dirs
 | `cryptal.db` | `~/Library/Application Support/cryptal/` | `$XDG_DATA_HOME/cryptal/` (default `~/.local/share/cryptal/`) | `%LOCALAPPDATA%\cryptal\` | SQLite database: all secrets, environments, tokens, audit log |
 | `cryptal.db-wal`, `cryptal.db-shm` | same as `cryptal.db` | same | same | SQLite WAL journal + shared-memory index. Auto-managed; safe to leave in place. Deleting them while the daemon is stopped is harmless |
 | `root.key` | `~/Library/Application Support/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key in the hierarchy. **Losing this file = losing all encrypted data** |
-| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | planned Phase 1.E | Unix-domain socket the daemon listens on. Auto-recreated on each daemon start |
+| `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | `\\.\pipe\cryptal-<USERNAME>` (named pipe) | Unix-domain socket / named pipe the daemon listens on. Auto-recreated on each daemon start |
 
 Override locations with `cryptal-daemon --data-dir <path> --socket <path>` or the `CRYPTAL_SOCKET` / `CRYPTAL_ROOT_KEY` env vars.
 

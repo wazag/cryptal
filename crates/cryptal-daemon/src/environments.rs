@@ -34,6 +34,18 @@ fn to_dto(e: cryptal_core::Environment) -> EnvironmentDto {
     }
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/environments",
+    tag = "Environments",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+    ),
+    request_body = CreateEnvironmentRequest,
+    responses(
+        (status = 200, description = "Environment created", body = EnvironmentDto),
+    )
+)]
 async fn create(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -50,6 +62,17 @@ async fn create(
     )?)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments",
+    tag = "Environments",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+    ),
+    responses(
+        (status = 200, description = "List of environments", body = ListEnvironmentsResponse),
+    )
+)]
 async fn list(
     State(s): State<AppState>,
     Path(project): Path<String>,
@@ -64,6 +87,18 @@ async fn list(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}",
+    tag = "Environments",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    responses(
+        (status = 200, description = "Environment details", body = EnvironmentDto),
+    )
+)]
 async fn get_one(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
@@ -71,6 +106,19 @@ async fn get_one(
     Ok(Json(to_dto(s.storage.get_environment(&project, &env)?)))
 }
 
+#[utoipa::path(
+    patch,
+    path = "/v1/projects/{project}/environments/{env}",
+    tag = "Environments",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    request_body = UpdateEnvironmentRequest,
+    responses(
+        (status = 200, description = "Updated environment", body = EnvironmentDto),
+    )
+)]
 async fn update(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -87,6 +135,18 @@ async fn update(
     )?)))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/environments/{env}",
+    tag = "Environments",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    responses(
+        (status = 204, description = "Environment deleted"),
+    )
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,

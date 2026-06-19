@@ -1,4 +1,4 @@
-use crate::{error::ApiError, state::AppState};
+use crate::{error::ApiError, events::ServerEvent, state::AppState};
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -8,8 +8,9 @@ use axum::{
 use axum_extra::extract::Query as ExtraQuery;
 use cryptal_core::{FolderPath, Identity};
 use cryptal_proto::{
-    ListSecretVersionsResponse, ListSecretsResponse, PutSecretRequest, RestoreVersionRequest,
-    SecretVersionMetaDto, SecretVersionWithValueDto, SecretWithValueDto,
+    ListSecretVersionsResponse, ListSecretsResponse, PruneVersionsRequest, PruneVersionsResponse,
+    PutSecretRequest, RestoreVersionRequest, SecretVersionMetaDto, SecretVersionWithValueDto,
+    SecretWithValueDto,
 };
 use serde::Deserialize;
 
@@ -65,6 +66,10 @@ pub fn router() -> Router<AppState> {
             post(restore_version),
         )
         .route(
+            "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune",
+            post(prune_versions),
+        )
+        .route(
             "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}",
             put(attach_tag).delete(detach_tag),
         )
@@ -118,6 +123,19 @@ fn require_identity(identity: &Option<Extension<Identity>>) -> Result<&str, ApiE
     })
 }
 
+#[utoipa::path(
+    put,
+    path = "/v1/projects/{project}/environments/{env}/secrets",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    request_body = PutSecretRequest,
+    responses(
+        (status = 200, description = "Secret upserted", body = SecretWithValueDto),
+    )
+)]
 async fn put_one(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -138,9 +156,27 @@ async fn put_one(
     let full = s
         .storage
         .get_secret(&project, &env, &path, &req.name, false, false)?;
+    emit(&s, "secret.put", &project, &env, &path, &req.name);
     Ok(Json(to_dto(full, false)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+        ("include_tags" = Option<bool>, Query, description = "Include tag data"),
+        ("include_imports" = Option<bool>, Query, description = "Include import metadata"),
+        ("resolve" = Option<bool>, Query, description = "Resolve personal shadow if present"),
+    ),
+    responses(
+        (status = 200, description = "Secret with value", body = SecretWithValueDto),
+    )
+)]
 async fn get_one(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -168,6 +204,23 @@ async fn get_one(
     )))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/secrets",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("path" = Option<String>, Query, description = "Folder path (default: /)"),
+        ("recursive" = Option<bool>, Query, description = "Include sub-folders"),
+        ("include_tags" = Option<bool>, Query, description = "Include tag data"),
+        ("tag" = Option<Vec<String>>, Query, description = "Filter by tag slugs"),
+        ("include_imports" = Option<bool>, Query, description = "Include imported secrets"),
+    ),
+    responses(
+        (status = 200, description = "List of secrets", body = ListSecretsResponse),
+    )
+)]
 async fn list(
     State(s): State<AppState>,
     Path((project, env)): Path<(String, String)>,
@@ -192,6 +245,20 @@ async fn list(
     }))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 204, description = "Secret deleted"),
+    )
+)]
 async fn destroy(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -202,6 +269,7 @@ async fn destroy(
     let path = FolderPath::parse(&q.path)?;
     s.storage
         .delete_secret(&project, &env, &path, &name, actor_id)?;
+    emit(&s, "secret.delete", &project, &env, &path, &name);
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -224,6 +292,20 @@ fn version_value_to_dto(v: cryptal_core::SecretVersionWithValue) -> SecretVersio
     }
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}/versions",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 200, description = "Version history", body = ListSecretVersionsResponse),
+    )
+)]
 async fn list_versions(
     State(s): State<AppState>,
     Path((project, env, name)): Path<(String, String, String)>,
@@ -240,6 +322,21 @@ async fn list_versions(
     }))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/{version}",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("version" = i64, Path, description = "Version number"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 200, description = "Secret version with value", body = SecretVersionWithValueDto),
+    )
+)]
 async fn get_version(
     State(s): State<AppState>,
     Path((project, env, name, version)): Path<(String, String, String, i64)>,
@@ -252,6 +349,21 @@ async fn get_version(
     )))
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}/restore",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    request_body = RestoreVersionRequest,
+    responses(
+        (status = 200, description = "Restored secret", body = SecretWithValueDto),
+    )
+)]
 async fn restore_version(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -274,9 +386,61 @@ async fn restore_version(
     let full = s
         .storage
         .get_secret(&project, &env, &path, &name, false, false)?;
+    emit(&s, "secret.restore", &project, &env, &path, &name);
     Ok(Json(to_dto(full, false)))
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}/versions/prune",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    request_body = PruneVersionsRequest,
+    responses(
+        (status = 200, description = "Pruned version count", body = PruneVersionsResponse),
+    )
+)]
+async fn prune_versions(
+    State(s): State<AppState>,
+    identity: Option<Extension<Identity>>,
+    Path((project, env, name)): Path<(String, String, String)>,
+    Query(q): Query<GetQuery>,
+    Json(req): Json<PruneVersionsRequest>,
+) -> Result<Json<PruneVersionsResponse>, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    let path = FolderPath::parse(&q.path)?;
+    let deleted = s.storage.prune_versions(
+        &project,
+        &env,
+        &path,
+        &name,
+        req.keep_last,
+        req.older_than,
+        actor_id,
+    )?;
+    Ok(Json(PruneVersionsResponse { deleted }))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("tag" = String, Path, description = "Tag slug"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 204, description = "Tag attached"),
+    )
+)]
 async fn attach_tag(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -290,6 +454,21 @@ async fn attach_tag(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/environments/{env}/secrets/{name}/tags/{tag}",
+    tag = "Secrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("tag" = String, Path, description = "Tag slug"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 204, description = "Tag detached"),
+    )
+)]
 async fn detach_tag(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -303,6 +482,19 @@ async fn detach_tag(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    put,
+    path = "/v1/projects/{project}/environments/{env}/personal-secrets",
+    tag = "PersonalSecrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+    ),
+    request_body = PutSecretRequest,
+    responses(
+        (status = 200, description = "Personal secret upserted", body = SecretWithValueDto),
+    )
+)]
 async fn put_personal(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -324,9 +516,24 @@ async fn put_personal(
     let full = s
         .storage
         .get_personal_secret(&project, &env, &path, &req.name, owner)?;
+    emit(&s, "personal_secret.put", &project, &env, &path, &req.name);
     Ok(Json(to_dto(full, true)))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/personal-secrets/{name}",
+    tag = "PersonalSecrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 200, description = "Personal secret with value", body = SecretWithValueDto),
+    )
+)]
 async fn get_personal(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -342,6 +549,19 @@ async fn get_personal(
     )))
 }
 
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{project}/environments/{env}/personal-secrets",
+    tag = "PersonalSecrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("path" = Option<String>, Query, description = "Folder path (default: /)"),
+    ),
+    responses(
+        (status = 200, description = "List of personal secrets", body = ListSecretsResponse),
+    )
+)]
 async fn list_personal(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -359,6 +579,20 @@ async fn list_personal(
     Ok(Json(ListSecretsResponse { secrets }))
 }
 
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{project}/environments/{env}/personal-secrets/{name}",
+    tag = "PersonalSecrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    responses(
+        (status = 204, description = "Personal secret deleted"),
+    )
+)]
 async fn destroy_personal(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -369,9 +603,25 @@ async fn destroy_personal(
     let path = FolderPath::parse(&q.path)?;
     s.storage
         .delete_personal_secret(&project, &env, &path, &name, owner, Some(owner))?;
+    emit(&s, "personal_secret.delete", &project, &env, &path, &name);
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{project}/environments/{env}/personal-secrets/{name}/restore",
+    tag = "PersonalSecrets",
+    params(
+        ("project" = String, Path, description = "Project slug"),
+        ("env" = String, Path, description = "Environment slug"),
+        ("name" = String, Path, description = "Secret name"),
+        ("path" = String, Query, description = "Folder path"),
+    ),
+    request_body = RestoreVersionRequest,
+    responses(
+        (status = 200, description = "Restored personal secret", body = SecretWithValueDto),
+    )
+)]
 async fn restore_personal(
     State(s): State<AppState>,
     identity: Option<Extension<Identity>>,
@@ -394,5 +644,12 @@ async fn restore_personal(
     let full = s
         .storage
         .get_personal_secret(&project, &env, &path, &name, owner)?;
+    emit(&s, "personal_secret.restore", &project, &env, &path, &name);
     Ok(Json(to_dto(full, true)))
+}
+
+/// Fire-and-forget helper: builds a `ServerEvent` and publishes it.
+/// Never fails — `AppState::publish` discards send errors silently.
+fn emit(state: &AppState, kind: &str, project: &str, env: &str, path: &FolderPath, name: &str) {
+    state.publish(ServerEvent::new(kind, project, env, path.as_str(), name));
 }

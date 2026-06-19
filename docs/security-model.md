@@ -95,7 +95,7 @@ Auth events are written **before** the response is sent and are non-skippable: i
 
 Mutation events are written **inside** the storage transaction for the operation. If the transaction rolls back (e.g. constraint violation), the audit row rolls back too — no phantom audit entries.
 
-There is no HTTP endpoint yet to query the audit log. A read API is planned for Phase 1.E.
+The audit log is queryable via `GET /v1/audit` (see [http-api.md](http-api.md#audit)). Requires `audit:*:read` scope on TCP.
 
 ---
 
