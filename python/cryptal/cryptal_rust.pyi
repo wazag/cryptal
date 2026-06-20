@@ -214,3 +214,18 @@ class Client:
         limit: int | None = None,
         offset: int | None = None,
     ) -> list[dict[str, Any]]: ...
+
+    # Members
+    def assign_member(
+        self,
+        identity_id: str,
+        role: str,
+        project: str | None = None,
+    ) -> dict[str, Any]: ...
+    def list_members(self, project: str | None = None) -> list[dict[str, Any]]: ...
+    def remove_member(
+        self,
+        identity_id: str,
+        project: str | None = None,
+        role: str | None = None,
+    ) -> None: ...

@@ -1231,6 +1231,72 @@ impl Client {
             .map(|e| audit_event_dto_to_dict(py, e))
             .collect()
     }
+
+    // ---- Members ----
+
+    #[pyo3(signature = (identity_id, role, project=None))]
+    fn assign_member(
+        &self,
+        py: Python<'_>,
+        identity_id: &str,
+        role: &str,
+        project: Option<&str>,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let identity_id = identity_id.to_string();
+        let role = role.to_string();
+        let project = project.map(|s| s.to_string());
+        let dto = py
+            .detach(|| {
+                self.runtime.block_on(async move {
+                    c.assign_member(project.as_deref(), &identity_id, &role)
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        role_assignment_dto_to_dict(py, &dto)
+    }
+
+    #[pyo3(signature = (project=None))]
+    fn list_members(
+        &self,
+        py: Python<'_>,
+        project: Option<&str>,
+    ) -> PyResult<Vec<Py<PyDict>>> {
+        let c = self.inner.clone();
+        let project = project.map(|s| s.to_string());
+        let resp = py
+            .detach(|| {
+                self.runtime
+                    .block_on(async move { c.list_members(project.as_deref()).await })
+            })
+            .map_err(map_err)?;
+        resp.members
+            .iter()
+            .map(|d| role_assignment_dto_to_dict(py, d))
+            .collect()
+    }
+
+    #[pyo3(signature = (identity_id, project=None, role=None))]
+    fn remove_member(
+        &self,
+        py: Python<'_>,
+        identity_id: &str,
+        project: Option<&str>,
+        role: Option<&str>,
+    ) -> PyResult<()> {
+        let c = self.inner.clone();
+        let identity_id = identity_id.to_string();
+        let project = project.map(|s| s.to_string());
+        let role = role.map(|s| s.to_string());
+        py.detach(|| {
+            self.runtime.block_on(async move {
+                c.remove_member(project.as_deref(), &identity_id, role.as_deref())
+                    .await
+            })
+        })
+        .map_err(map_err)
+    }
 }
 
 fn dto_to_dict(py: Python<'_>, d: &cryptal_proto::ProjectDto) -> PyResult<Py<PyDict>> {
@@ -1416,6 +1482,25 @@ fn audit_event_dto_to_dict(
     dict.set_item("resource_path", &e.resource_path)?;
     dict.set_item("metadata_json", &e.metadata_json)?;
     Ok(dict.into())
+}
+
+fn role_assignment_dto_to_dict(
+    py: Python<'_>,
+    dto: &cryptal_proto::RoleAssignmentDto,
+) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("id", &dto.id)?;
+    dict.set_item("identity_id", &dto.identity_id)?;
+    dict.set_item(
+        "project",
+        match dto.project.as_deref() {
+            Some(s) => s.into_pyobject(py)?.into_any().unbind(),
+            None => py.None(),
+        },
+    )?;
+    dict.set_item("role", &dto.role)?;
+    dict.set_item("created_at", dto.created_at)?;
+    Ok(dict.unbind())
 }
 
 #[pymodule]
