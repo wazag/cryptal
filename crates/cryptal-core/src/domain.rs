@@ -274,6 +274,17 @@ pub struct AuditEvent {
     pub metadata_json: Option<String>,
 }
 
+/// A single role assignment: an identity holds a role, either instance-wide
+/// (`project_id` is `None`) or for a specific project.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RoleAssignment {
+    pub id: String,
+    pub identity_id: String,
+    pub project_id: Option<String>,
+    pub role: String,
+    pub created_at: i64,
+}
+
 #[cfg(test)]
 mod identity_types_tests {
     use super::*;
