@@ -9,6 +9,7 @@ pub mod identities;
 pub mod identity_kinds;
 pub mod imports;
 pub mod init;
+pub mod members;
 pub mod projects;
 pub mod run;
 pub mod secrets;
