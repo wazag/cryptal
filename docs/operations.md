@@ -161,3 +161,69 @@ Confirm the socket path matches. The Python SDK resolves the socket path from `C
 ### TCP: TLS handshake failure
 
 Verify the certificate fingerprint or path matches what the daemon printed at startup. Fingerprints are printed in `aa:bb:cc:...` colon-separated form; strip colons when passing to `trust_fingerprint`.
+
+---
+
+## Key Rotation
+
+### Background
+
+Cryptal uses a three-level key hierarchy:
+
+1. **Root Key (RK)** — a 32-byte random key that protects everything else. Stored in `root.key` (file-backed) or `CRYPTAL_ROOT_KEY` (env-backed). Losing it means permanent data loss.
+2. **KMS Key (KK)** — an intermediate key wrapped under the RK. Unwrapped in memory at startup. Wraps each project's DEK.
+3. **Per-project Data Encryption Key (DEK)** — wraps secret values. Stored wrapped in the database.
+
+Secret *values* are never re-encrypted during rotation — only the key-wrapping layers above them change.
+
+### When to rotate
+
+| Event | Rotation type |
+|---|---|
+| RK exposure (file or env leaked) | `rotate-root-key` |
+| KK exposure (memory dump, internal breach) | `rotate-kms-key` |
+| Scheduled key hygiene | Both |
+
+### Rotate the KMS key (internal — no operator action needed)
+
+Re-wraps all project DEKs under a fresh KMS key. Secrets stay online and readable throughout.
+
+```bash
+cryptal admin rotate-kms-key
+```
+
+Output: `re-wrapped N project DEKs`. The database is updated atomically.
+
+### Rotate the root key
+
+```bash
+cryptal admin rotate-root-key [--new-key <base64>]
+```
+
+**File-backed daemon** (`root.key` on disk):
+
+The daemon overwrites `root.key` with the new key at mode `0600`. No operator action required beyond the command.
+
+```
+root key rotated and persisted to root.key
+```
+
+**Env-backed daemon** (`CRYPTAL_ROOT_KEY` environment variable):
+
+The daemon cannot mutate its process environment, so the new key is returned to stdout **once** and must be saved immediately:
+
+```
+<base64-key>
+
+╔══════════════════════════════════════════════════════════════╗
+║  SAVE THIS KEY — it will not be shown again.                ║
+║  Set CRYPTAL_ROOT_KEY=<key> and restart the daemon.         ║
+╚══════════════════════════════════════════════════════════════╝
+  set CRYPTAL_ROOT_KEY=<base64-key>
+```
+
+Update your deployment configuration and restart the daemon before the old key is needed again.
+
+### Authorization
+
+Both rotation commands require the `owner` role (or a token with `*:*:*` scope). Over TCP, any identity without owner-level capabilities receives `403 Forbidden`. Over UDS the local trust model applies (always allowed).
