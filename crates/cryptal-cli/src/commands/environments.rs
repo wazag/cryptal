@@ -132,6 +132,9 @@ pub async fn delete(
     yes: bool,
     quiet: bool,
 ) -> Result<(), CliError> {
+    // Resolve context and connect first — surface errors before prompting.
+    let (client, project) = resolve_project_and_client(flag_project).await?;
+
     if !yes {
         if !output::is_tty() {
             return Err(CliError::Usage(
@@ -150,7 +153,6 @@ pub async fn delete(
         }
     }
 
-    let (client, project) = resolve_project_and_client(flag_project).await?;
     client.delete_environment(&project, slug).await?;
     if !quiet {
         eprintln!("deleted environment {slug}");
