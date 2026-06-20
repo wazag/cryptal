@@ -1324,9 +1324,7 @@ async fn dispatch_members(cmd: MembersCmd, json: bool, quiet: bool) -> Result<()
 
 async fn dispatch_admin(cmd: AdminCmd, json: bool, quiet: bool) -> Result<(), CliError> {
     match cmd {
-        AdminCmd::RotateKmsKey(a) => {
-            commands::admin::rotate_kms_key(a.yes, json, quiet).await
-        }
+        AdminCmd::RotateKmsKey(a) => commands::admin::rotate_kms_key(a.yes, json, quiet).await,
         AdminCmd::RotateRootKey(a) => {
             commands::admin::rotate_root_key(a.new_key.as_deref(), a.yes, json, quiet).await
         }

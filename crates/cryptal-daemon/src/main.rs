@@ -120,8 +120,7 @@ async fn main() -> anyhow::Result<()> {
         state::RootKeySource::File(config_dir.join("root.key"))
     };
     let root_key = load_root_key(&config_dir)?;
-    let state =
-        state::AppState::new(data_dir.join("cryptal.db"), root_key, root_key_source)?;
+    let state = state::AppState::new(data_dir.join("cryptal.db"), root_key, root_key_source)?;
 
     // Build sub-routers. `public` has no auth middleware; `protected` has it
     // applied only on the TCP path. Each route module that needs explicit

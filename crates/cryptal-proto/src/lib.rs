@@ -512,8 +512,14 @@ mod identity_dto_tests {
             new_root_key: Some("base64keymaterial==".to_string()),
         };
         let dbg = format!("{r:?}");
-        assert!(!dbg.contains("base64keymaterial"), "key must not appear in debug: {dbg}");
-        assert!(dbg.contains("redacted"), "must contain redacted marker: {dbg}");
+        assert!(
+            !dbg.contains("base64keymaterial"),
+            "key must not appear in debug: {dbg}"
+        );
+        assert!(
+            dbg.contains("redacted"),
+            "must contain redacted marker: {dbg}"
+        );
     }
 
     #[test]

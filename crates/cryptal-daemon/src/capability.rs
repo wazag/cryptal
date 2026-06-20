@@ -399,8 +399,7 @@ mod tests {
     #[test]
     fn admin_domain_action_post_is_write() {
         let t = RouteCapabilityTable::new();
-        let resolved =
-            required_cap_for(&t, &Method::POST, "/v1/admin/rotate-kms-key").unwrap();
+        let resolved = required_cap_for(&t, &Method::POST, "/v1/admin/rotate-kms-key").unwrap();
         assert_eq!(resolved, (Domain::Admin, Action::Write));
     }
 
@@ -415,10 +414,7 @@ mod tests {
         ));
 
         // admin role has explicit domains but NOT admin:*
-        let admin_scopes = vec![
-            cap("secrets:*:read"),
-            cap("members:*:*"),
-        ];
+        let admin_scopes = vec![cap("secrets:*:read"), cap("members:*:*")];
         assert!(!token_scope_allows(
             &admin_scopes,
             Domain::Admin,

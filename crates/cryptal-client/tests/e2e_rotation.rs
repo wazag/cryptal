@@ -153,7 +153,9 @@ async fn uds_rotate_kms_key_succeeds_secrets_still_readable() {
     let uds = Client::unix(&h.uds_socket);
 
     // Set up project / env / secret via the trusted UDS client.
-    uds.create_project("rot-test", "Rotation Test").await.unwrap();
+    uds.create_project("rot-test", "Rotation Test")
+        .await
+        .unwrap();
     uds.create_folder("rot-test", "dev", "/", "svc")
         .await
         .unwrap();
@@ -188,7 +190,10 @@ async fn uds_rotate_root_key_env_backed_returns_new_key() {
 
     // Request root key rotation; daemon is env-backed so it cannot persist.
     let resp = uds.rotate_root_key(None).await.unwrap();
-    assert!(!resp.persisted, "env-backed daemon must not persist to disk");
+    assert!(
+        !resp.persisted,
+        "env-backed daemon must not persist to disk"
+    );
 
     // The daemon must return the new key so the operator can save it.
     let new_key_b64 = resp
@@ -221,10 +226,7 @@ async fn tcp_non_owner_rotate_kms_key_is_403() {
     let mint = uds
         .mint_token(
             &ident.id,
-            &[
-                "secrets:*:read".to_string(),
-                "secrets:*:write".to_string(),
-            ],
+            &["secrets:*:read".to_string(), "secrets:*:write".to_string()],
             None,
         )
         .await

@@ -25,10 +25,7 @@ async fn rotate_kms_key(
 ) -> Result<(StatusCode, Json<RotateKmsResponse>), ApiError> {
     let actor = identity.as_ref().map(|e| e.0.id.as_str());
     let rotated_projects = state.storage.rotate_kms_key(actor)?;
-    Ok((
-        StatusCode::OK,
-        Json(RotateKmsResponse { rotated_projects }),
-    ))
+    Ok((StatusCode::OK, Json(RotateKmsResponse { rotated_projects })))
 }
 
 async fn rotate_root_key(
@@ -53,11 +50,8 @@ async fn rotate_root_key(
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(
-                    path,
-                    std::fs::Permissions::from_mode(0o600),
-                )
-                .map_err(|e| ApiError::Core(cryptal_core::CoreError::Io(e)))?;
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+                    .map_err(|e| ApiError::Core(cryptal_core::CoreError::Io(e)))?;
             }
             RotateRootKeyResponse {
                 persisted: true,
