@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **`cryptal` CLI (MVP)** — `status`, `login`, `logout`, `init`, `secrets get|set|list|delete`, `run`, `export`. Local-first (zero-config over UDS with daemon auto-spawn); `cryptal login` for remote TCP targets. See [docs/cli.md](docs/cli.md).
+- **cryptal CLI management subcommands (cut 2)** — `projects`, `environments` (alias `env`), `folders`, `tags`, `imports`, `audit`, `identities`, `identity-kinds`, `tokens`. Together with the MVP, the CLI is now self-sufficient for all day-to-day secret and resource management tasks. See [docs/cli.md](docs/cli.md).
 
 ### Added (Phase 1.E)
 
