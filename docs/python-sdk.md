@@ -129,7 +129,7 @@ Specify either `socket` (UDS) or `url`+`token` (TCP), not both. All parameters f
 | Method | Signature | Returns | Description |
 |---|---|---|---|
 | `put` | `(project, env, *, path, name, value, comment=None)` | `dict` | Upsert secret (creates or bumps version) |
-| `get` | `(project, env, *, path, name, include_tags=False, include_imports=False, resolve=False)` | `dict` | Get secret. With `resolve=True` applies personal-shadow and import resolution |
+| `get` | `(project, env, *, path, name, include_tags=False, include_imports=False, resolve=False, expand=False)` | `dict` | Get secret. `expand=True` expands `${...}` references (see [References](references.md)); `resolve=True` applies personal-shadow resolution; both can compose |
 | `list` | `(project, env, *, path="/", recursive=False, include_tags=False, include_imports=False, tags=None)` | `list[dict]` | List secrets in folder |
 | `delete` | `(project, env, *, path, name)` | `None` | Delete secret and all versions |
 | `list_versions` | `(project, env, *, path, name)` | `list[dict]` | List version metadata (no values) |
