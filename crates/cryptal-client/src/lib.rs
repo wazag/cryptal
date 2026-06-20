@@ -856,6 +856,24 @@ impl Client {
         .await
     }
 
+    pub async fn get_secret_expanded(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+        resolve: bool,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}&expand=true&resolve={resolve}"
+            ),
+        )
+        .await
+    }
+
     // ---- Tags ----
     pub async fn create_tag(
         &self,
