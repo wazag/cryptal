@@ -1,3 +1,4 @@
+mod admin;
 mod audit;
 mod auth;
 mod capability;
@@ -113,8 +114,13 @@ async fn main() -> anyhow::Result<()> {
         anyhow::anyhow!("cannot start cryptal-daemon: {e}. Another instance may be running.")
     })?;
 
+    let root_key_source = if std::env::var("CRYPTAL_ROOT_KEY").is_ok() {
+        state::RootKeySource::Env
+    } else {
+        state::RootKeySource::File(config_dir.join("root.key"))
+    };
     let root_key = load_root_key(&config_dir)?;
-    let state = state::AppState::new(data_dir.join("cryptal.db"), root_key)?;
+    let state = state::AppState::new(data_dir.join("cryptal.db"), root_key, root_key_source)?;
 
     // Build sub-routers. `public` has no auth middleware; `protected` has it
     // applied only on the TCP path. Each route module that needs explicit
@@ -135,7 +141,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(tokens::router(&state.cap_table))
         .merge(audit::router())
         .merge(members::router(&state.cap_table))
-        .merge(events::router());
+        .merge(events::router())
+        .merge(admin::router());
 
     // ---- UDS (unix only) ----
     #[cfg(unix)]

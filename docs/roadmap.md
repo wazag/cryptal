@@ -56,7 +56,9 @@ Phase 2 is complete. All items have been shipped.
 
 - Local browser-based management UI
 
-## Phase 4 — Rotation + dynamic secrets (planned)
+## Phase 4 — Rotation + dynamic secrets
 
-- Automatic secret rotation
-- Dynamic secret generation (short-lived credentials)
+| Sub-phase | Deliverable | Status |
+|---|---|---|
+| 4.A | Key rotation (RK + KK) — daemon admin routes, client, CLI, runbook | Done |
+| 4.B | Dynamic secret generation (short-lived credentials) | Planned |

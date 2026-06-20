@@ -17,7 +17,8 @@ impl Storage {
         let id = Ulid::new().to_string();
         let now = now_ms();
         let dek = Key32::random();
-        let wrapped = wrap_key(self.kms_key(), &dek, &aad_project_dek(&id))?;
+        let kms = self.kms_key();
+        let wrapped = wrap_key(&kms, &dek, &aad_project_dek(&id))?;
         self.with_tx(|c| {
             c.execute(
                 "INSERT INTO project (id, slug, name, dek_wrapped, created_at, updated_at)

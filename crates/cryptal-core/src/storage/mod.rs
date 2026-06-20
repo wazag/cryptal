@@ -12,19 +12,21 @@ mod tags;
 mod tokens;
 
 use crate::Result;
-use crate::crypto::{AAD_KMS_KEY, Key32, unwrap_key, wrap_key};
+use crate::crypto::{AAD_KMS_KEY, Key32, aad_project_dek, unwrap_key, wrap_key};
 use pdk_cache::PdkCache;
 use rusqlite::{Connection, OpenFlags, params};
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 
 pub struct Storage {
     conn: Mutex<Connection>,
-    #[allow(dead_code)]
-    kms_key: Key32,
-    #[allow(dead_code)]
-    root_key: Key32,
+    /// Interior-mutable so that `rotate_kms_key` can swap it after committing
+    /// the re-wrap transaction.  All accesses clone out of the lock; the write
+    /// lock is held only in the rotate methods.
+    kms_key: RwLock<Key32>,
+    /// Interior-mutable for `rotate_root_key`.
+    root_key: RwLock<Key32>,
     #[allow(dead_code)]
     db_path: PathBuf,
     pdk_cache: PdkCache,
@@ -56,8 +58,8 @@ impl Storage {
         let kms_key = load_or_create_kms_key(&conn, &root_key)?;
         Ok(Self {
             conn: Mutex::new(conn),
-            kms_key,
-            root_key,
+            kms_key: RwLock::new(kms_key),
+            root_key: RwLock::new(root_key),
             db_path,
             pdk_cache: PdkCache::new(),
         })
@@ -76,12 +78,129 @@ impl Storage {
         Ok(out)
     }
 
-    pub(crate) fn kms_key(&self) -> &Key32 {
-        &self.kms_key
+    /// Returns a clone of the current KMS key.  The read-lock is scoped to
+    /// this call; callers must NOT hold it across a `with_tx` to avoid
+    /// deadlocking against `rotate_kms_key`.
+    pub(crate) fn kms_key(&self) -> Key32 {
+        self.kms_key
+            .read()
+            .expect("kms_key RwLock poisoned")
+            .clone()
     }
 
     pub(crate) fn pdk_cache(&self) -> &PdkCache {
         &self.pdk_cache
+    }
+
+    // ── Key rotation ─────────────────────────────────────────────────────────
+
+    /// Rotate the KMS key: generate a new KK, re-wrap every project DEK under
+    /// it, and persist the new KK under the existing root key — all in a single
+    /// transaction (atomic; any failure rolls back).
+    ///
+    /// Returns the number of projects whose `dek_wrapped` was updated.
+    ///
+    /// After the transaction commits the in-memory `kms_key` is swapped and the
+    /// PDK cache is cleared so that subsequent DEK lookups use the new KK.
+    pub fn rotate_kms_key(&self, actor_id: Option<&str>) -> Result<u64> {
+        // Clone the keys we need BEFORE taking the DB lock so that
+        // we never hold both the RwLock read-guard and the Mutex simultaneously.
+        let old_kk = self.kms_key();
+        let rk = self
+            .root_key
+            .read()
+            .expect("root_key RwLock poisoned")
+            .clone();
+
+        let (new_kk, n) = self.with_tx(|c| {
+            let new_kk = Key32::random();
+
+            // 1. Re-wrap every project DEK.
+            let projects: Vec<(String, Vec<u8>)> = {
+                let mut stmt = c.prepare("SELECT id, dek_wrapped FROM project ORDER BY id")?;
+                stmt.query_map([], |r| {
+                    Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?
+            };
+
+            let now = now_ms();
+            let n = projects.len() as u64;
+            for (id, dek_wrapped) in projects {
+                let aad = aad_project_dek(&id);
+                let dek = unwrap_key(&old_kk, &dek_wrapped, &aad)?;
+                let new_wrapped = wrap_key(&new_kk, &dek, &aad)?;
+                c.execute(
+                    "UPDATE project SET dek_wrapped = ?1, updated_at = ?2 WHERE id = ?3",
+                    params![new_wrapped, now, id],
+                )?;
+            }
+
+            // 2. Persist the new KK row (re-wrapped under the root key).
+            let new_kk_wrapped = wrap_key(&rk, &new_kk, AAD_KMS_KEY)?;
+            c.execute(
+                "UPDATE kms_key SET key_wrapped = ?1, created_at = ?2 WHERE id = 1",
+                params![new_kk_wrapped, now],
+            )?;
+
+            // 3. Audit (no key material — only counts).
+            self.record_event(
+                c,
+                actor_id,
+                "key:rotate-kms",
+                None,
+                None,
+                "admin/rotate-kms-key",
+                serde_json::json!({"rotated_projects": n}),
+            )?;
+
+            Ok((new_kk, n))
+        })?;
+
+        // Transaction committed — swap the in-memory KMS key and flush the PDK cache.
+        *self.kms_key.write().expect("kms_key RwLock poisoned") = new_kk;
+        self.pdk_cache().clear();
+
+        Ok(n)
+    }
+
+    /// Rotate the root key: re-wrap the current KMS key under `new_root_key`
+    /// and update the `kms_key` row — all in a single transaction (atomic).
+    ///
+    /// The KMS key, all DEKs, and all secret values are untouched.
+    /// After commit the in-memory `root_key` is swapped.
+    ///
+    /// The caller is responsible for persisting `new_root_key` so that the next
+    /// `Storage::open` can successfully unwrap the KMS key.
+    pub fn rotate_root_key(&self, new_root_key: Key32, actor_id: Option<&str>) -> Result<()> {
+        // Clone the current KMS key before touching the DB lock.
+        let kk = self.kms_key();
+
+        self.with_tx(|c| {
+            let new_kk_wrapped = wrap_key(&new_root_key, &kk, AAD_KMS_KEY)?;
+            let now = now_ms();
+            c.execute(
+                "UPDATE kms_key SET key_wrapped = ?1, created_at = ?2 WHERE id = 1",
+                params![new_kk_wrapped, now],
+            )?;
+
+            self.record_event(
+                c,
+                actor_id,
+                "key:rotate-root",
+                None,
+                None,
+                "admin/rotate-root-key",
+                serde_json::json!({}),
+            )?;
+
+            Ok(())
+        })?;
+
+        // Transaction committed — swap the in-memory root key.
+        *self.root_key.write().expect("root_key RwLock poisoned") = new_root_key;
+
+        Ok(())
     }
 }
 

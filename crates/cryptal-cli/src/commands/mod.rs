@@ -1,5 +1,6 @@
 //! Command-handler stubs — each group is filled in by later tasks.
 
+pub mod admin;
 pub mod audit;
 pub mod auth;
 pub mod environments;

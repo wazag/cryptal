@@ -427,6 +427,58 @@ pub struct ListMembersResponse {
     pub members: Vec<RoleAssignmentDto>,
 }
 
+// ---- Key rotation ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct RotateKmsResponse {
+    pub rotated_projects: u64,
+}
+
+/// The `new_root_key` field holds operator-supplied key material. Manual
+/// `Debug` impl redacts it so accidental logging cannot leak key material.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct RotateRootKeyRequest {
+    /// Base64-encoded new root key. If absent the daemon generates one.
+    pub new_root_key: Option<String>,
+}
+
+impl fmt::Debug for RotateRootKeyRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RotateRootKeyRequest")
+            .field(
+                "new_root_key",
+                &self.new_root_key.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
+}
+
+/// The `new_root_key` field is sensitive (only present when the daemon cannot
+/// persist it to disk). Manual `Debug` impl redacts it so accident logging
+/// cannot leak key material.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+pub struct RotateRootKeyResponse {
+    /// `true` when the daemon wrote the new key to `root.key`; `false` when
+    /// the root key is sourced from `CRYPTAL_ROOT_KEY` env and the operator
+    /// must update that variable.
+    pub persisted: bool,
+    /// Present **only** when `persisted = false`. The operator must save this
+    /// value and restart with `CRYPTAL_ROOT_KEY=<value>`.
+    pub new_root_key: Option<String>,
+}
+
+impl fmt::Debug for RotateRootKeyResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RotateRootKeyResponse")
+            .field("persisted", &self.persisted)
+            .field(
+                "new_root_key",
+                &self.new_root_key.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod identity_dto_tests {
     use super::*;
@@ -464,6 +516,36 @@ mod identity_dto_tests {
             !dto.is_personal,
             "is_personal must default to false when absent"
         );
+    }
+
+    #[test]
+    fn rotate_root_key_response_debug_redacts_key() {
+        let r = RotateRootKeyResponse {
+            persisted: false,
+            new_root_key: Some("base64keymaterial==".to_string()),
+        };
+        let dbg = format!("{r:?}");
+        assert!(
+            !dbg.contains("base64keymaterial"),
+            "key must not appear in debug: {dbg}"
+        );
+        assert!(
+            dbg.contains("redacted"),
+            "must contain redacted marker: {dbg}"
+        );
+    }
+
+    #[test]
+    fn rotate_root_key_request_debug_redacts_key() {
+        let r = RotateRootKeyRequest {
+            new_root_key: Some("mysupersecretkey==".to_string()),
+        };
+        let dbg = format!("{r:?}");
+        assert!(
+            !dbg.contains("mysupersecretkey"),
+            "key must not appear: {dbg}"
+        );
+        assert!(dbg.contains("redacted"), "must have redacted marker: {dbg}");
     }
 
     #[test]
