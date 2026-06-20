@@ -856,6 +856,25 @@ impl Client {
         .await
     }
 
+    /// Resolved read with import walk: personal-shadows-shared composed through imports.
+    /// Equivalent to `?resolve=true&include_imports=true`.
+    pub async fn get_secret_resolved_through_imports(
+        &self,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> Result<SecretWithValueDto> {
+        let escaped = urlencoding::encode(path);
+        self.send_empty(
+            Method::GET,
+            &format!(
+                "/v1/projects/{project}/environments/{env}/secrets/{name}?path={escaped}&resolve=true&include_imports=true"
+            ),
+        )
+        .await
+    }
+
     pub async fn get_secret_expanded(
         &self,
         project: &str,
