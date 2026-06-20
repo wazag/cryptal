@@ -140,6 +140,25 @@ enum Command {
         subcommand: ImportsCmd,
     },
 
+    /// Manage identities.
+    Identities {
+        #[command(subcommand)]
+        subcommand: IdentitiesCmd,
+    },
+
+    /// Manage identity kinds.
+    #[command(name = "identity-kinds")]
+    IdentityKinds {
+        #[command(subcommand)]
+        subcommand: IdentityKindsCmd,
+    },
+
+    /// Manage access tokens.
+    Tokens {
+        #[command(subcommand)]
+        subcommand: TokensCmd,
+    },
+
     /// Query the audit log.
     Audit {
         #[command(subcommand)]
@@ -593,6 +612,130 @@ struct ImportsDeleteArgs {
     yes: bool,
 }
 
+// ---- Identities ----
+
+#[derive(Subcommand)]
+enum IdentitiesCmd {
+    /// List all identities.
+    List,
+    /// Create a new identity.
+    Create(IdentitiesCreateArgs),
+    /// Show an identity.
+    Get(IdentitiesGetArgs),
+    /// Update an identity.
+    Update(IdentitiesUpdateArgs),
+    /// Delete an identity.
+    Delete(IdentitiesDeleteArgs),
+}
+
+#[derive(Parser)]
+struct IdentitiesCreateArgs {
+    /// Display name.
+    #[arg(long)]
+    name: String,
+    /// Identity kind slug.
+    #[arg(long)]
+    kind: String,
+}
+
+#[derive(Parser)]
+struct IdentitiesGetArgs {
+    /// Identity ID.
+    id: String,
+}
+
+#[derive(Parser)]
+struct IdentitiesUpdateArgs {
+    /// Identity ID.
+    id: String,
+    /// New display name.
+    #[arg(long)]
+    name: Option<String>,
+    /// New identity kind slug.
+    #[arg(long)]
+    kind: Option<String>,
+}
+
+#[derive(Parser)]
+struct IdentitiesDeleteArgs {
+    /// Identity ID.
+    id: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+// ---- Identity kinds ----
+
+#[derive(Subcommand)]
+enum IdentityKindsCmd {
+    /// List all identity kinds.
+    List,
+    /// Create a new identity kind.
+    Create(IdentityKindsCreateArgs),
+    /// Delete an identity kind.
+    Delete(IdentityKindsDeleteArgs),
+}
+
+#[derive(Parser)]
+struct IdentityKindsCreateArgs {
+    /// Kind slug.
+    slug: String,
+    /// Optional description.
+    #[arg(long)]
+    description: Option<String>,
+}
+
+#[derive(Parser)]
+struct IdentityKindsDeleteArgs {
+    /// Kind slug.
+    slug: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+// ---- Tokens ----
+
+#[derive(Subcommand)]
+enum TokensCmd {
+    /// List access tokens for an identity.
+    List(TokensListArgs),
+    /// Mint a new access token.
+    Mint(TokensMintArgs),
+    /// Revoke an access token.
+    Revoke(TokensRevokeArgs),
+}
+
+#[derive(Parser)]
+struct TokensListArgs {
+    /// Identity ID whose tokens to list.
+    #[arg(long)]
+    identity: String,
+}
+
+#[derive(Parser)]
+struct TokensMintArgs {
+    /// Identity ID to mint for.
+    #[arg(long)]
+    identity: String,
+    /// Comma-separated capability scopes (e.g. `secrets:*:read,projects:*:read`).
+    #[arg(long, value_delimiter = ',', required = true)]
+    scope: Vec<String>,
+    /// Token lifetime (e.g. `30d`, `12h`, `90m`, `3600s`). Omit for no expiry.
+    #[arg(long)]
+    expires_in: Option<String>,
+}
+
+#[derive(Parser)]
+struct TokensRevokeArgs {
+    /// Token ID to revoke.
+    token_id: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
 // ---- Audit ----
 
 #[derive(Subcommand)]
@@ -647,6 +790,9 @@ async fn dispatch(cli: Cli) -> Result<(), CliError> {
         | Command::Folders { .. }
         | Command::Tags { .. }
         | Command::Imports { .. }
+        | Command::Identities { .. }
+        | Command::IdentityKinds { .. }
+        | Command::Tokens { .. }
         | Command::Audit { .. }
         | Command::Login(_)
         | Command::Logout
@@ -758,6 +904,16 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
             )
             .await
         }
+
+        Command::Identities { subcommand } => {
+            dispatch_identities(subcommand, cli.json, cli.quiet).await
+        }
+
+        Command::IdentityKinds { subcommand } => {
+            dispatch_identity_kinds(subcommand, cli.json, cli.quiet).await
+        }
+
+        Command::Tokens { subcommand } => dispatch_tokens(subcommand, cli.json, cli.quiet).await,
 
         Command::Audit { subcommand } => {
             dispatch_audit(subcommand, cli.project.as_deref(), cli.json).await
@@ -964,6 +1120,44 @@ async fn dispatch_imports(
         ImportsCmd::Delete(a) => {
             commands::imports::delete(project, env, path, &a.id, a.yes, quiet).await
         }
+    }
+}
+
+async fn dispatch_identities(cmd: IdentitiesCmd, json: bool, quiet: bool) -> Result<(), CliError> {
+    match cmd {
+        IdentitiesCmd::List => commands::identities::list(json).await,
+        IdentitiesCmd::Create(a) => commands::identities::create(&a.name, &a.kind, quiet).await,
+        IdentitiesCmd::Get(a) => commands::identities::get(&a.id, json).await,
+        IdentitiesCmd::Update(a) => {
+            commands::identities::update(&a.id, a.name.as_deref(), a.kind.as_deref(), quiet).await
+        }
+        IdentitiesCmd::Delete(a) => commands::identities::delete(&a.id, a.yes, quiet).await,
+    }
+}
+
+async fn dispatch_identity_kinds(
+    cmd: IdentityKindsCmd,
+    json: bool,
+    quiet: bool,
+) -> Result<(), CliError> {
+    match cmd {
+        IdentityKindsCmd::List => commands::identity_kinds::list(json).await,
+        IdentityKindsCmd::Create(a) => {
+            commands::identity_kinds::create(&a.slug, a.description.as_deref(), quiet).await
+        }
+        IdentityKindsCmd::Delete(a) => {
+            commands::identity_kinds::delete(&a.slug, a.yes, quiet).await
+        }
+    }
+}
+
+async fn dispatch_tokens(cmd: TokensCmd, json: bool, quiet: bool) -> Result<(), CliError> {
+    match cmd {
+        TokensCmd::List(a) => commands::tokens::list(&a.identity, json).await,
+        TokensCmd::Mint(a) => {
+            commands::tokens::mint(&a.identity, &a.scope, a.expires_in.as_deref(), quiet).await
+        }
+        TokensCmd::Revoke(a) => commands::tokens::revoke(&a.token_id, a.yes, quiet).await,
     }
 }
 
