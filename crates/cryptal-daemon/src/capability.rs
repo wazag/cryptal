@@ -19,6 +19,7 @@ pub enum Domain {
     Tokens,
     Audit,
     Members,
+    Admin,
 }
 
 impl Domain {
@@ -35,6 +36,7 @@ impl Domain {
             Domain::Tokens => "tokens",
             Domain::Audit => "audit",
             Domain::Members => "members",
+            Domain::Admin => "admin",
         }
     }
 }
@@ -55,6 +57,9 @@ pub fn default_action_for_method(method: &Method) -> Option<Action> {
 /// Returns `None` only for paths the daemon does not serve at all
 /// (e.g. /v1/health).
 pub fn infer_domain(path: &str) -> Option<Domain> {
+    if path.starts_with("/v1/admin") {
+        return Some(Domain::Admin);
+    }
     if path.contains("/folders/imports") {
         return Some(Domain::Imports);
     }
@@ -377,5 +382,55 @@ mod tests {
             infer_domain("/v1/projects/p/members"),
             Some(Domain::Members),
         );
+    }
+
+    #[test]
+    fn admin_domain_inferred_from_v1_admin_path() {
+        assert_eq!(
+            infer_domain("/v1/admin/rotate-kms-key"),
+            Some(Domain::Admin),
+        );
+        assert_eq!(
+            infer_domain("/v1/admin/rotate-root-key"),
+            Some(Domain::Admin),
+        );
+    }
+
+    #[test]
+    fn admin_domain_action_post_is_write() {
+        let t = RouteCapabilityTable::new();
+        let resolved =
+            required_cap_for(&t, &Method::POST, "/v1/admin/rotate-kms-key").unwrap();
+        assert_eq!(resolved, (Domain::Admin, Action::Write));
+    }
+
+    #[test]
+    fn admin_scope_allows_owner_only() {
+        // owner has *:*:* → allows admin:*:write
+        let owner_scopes = vec![cap("*:*:*")];
+        assert!(token_scope_allows(
+            &owner_scopes,
+            Domain::Admin,
+            Action::Write
+        ));
+
+        // admin role has explicit domains but NOT admin:*
+        let admin_scopes = vec![
+            cap("secrets:*:read"),
+            cap("members:*:*"),
+        ];
+        assert!(!token_scope_allows(
+            &admin_scopes,
+            Domain::Admin,
+            Action::Write
+        ));
+
+        // member/viewer: also denied
+        let member_scopes = vec![cap("secrets:*:read"), cap("secrets:*:write")];
+        assert!(!token_scope_allows(
+            &member_scopes,
+            Domain::Admin,
+            Action::Write
+        ));
     }
 }
