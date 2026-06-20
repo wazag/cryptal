@@ -1208,10 +1208,7 @@ impl Client {
     ///
     /// - `project = None` → instance-scope assignments only.
     /// - `project = Some(slug)` → project-scope assignments.
-    pub async fn list_members(
-        &self,
-        project: Option<&str>,
-    ) -> Result<ListMembersResponse> {
+    pub async fn list_members(&self, project: Option<&str>) -> Result<ListMembersResponse> {
         let path = match project {
             Some(p) => format!("/v1/projects/{}/members", urlencoding::encode(p)),
             None => "/v1/members".to_string(),
@@ -1243,9 +1240,7 @@ impl Client {
         } else {
             base
         };
-        let _resp: serde_json::Value = self
-            .send_empty_allow_empty(Method::DELETE, &path)
-            .await?;
+        let _resp: serde_json::Value = self.send_empty_allow_empty(Method::DELETE, &path).await?;
         Ok(())
     }
 }

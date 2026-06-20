@@ -975,9 +975,7 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
             dispatch_audit(subcommand, cli.project.as_deref(), cli.json).await
         }
 
-        Command::Members { subcommand } => {
-            dispatch_members(subcommand, cli.json, cli.quiet).await
-        }
+        Command::Members { subcommand } => dispatch_members(subcommand, cli.json, cli.quiet).await,
     }
 }
 

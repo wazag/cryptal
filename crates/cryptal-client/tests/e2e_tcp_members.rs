@@ -197,10 +197,11 @@ async fn project_admin_can_assign_member_via_tcp() {
 
     // GET /v1/projects/proj-admin/members → 200.
     let resp = client.list_members(Some("proj-admin")).await.unwrap();
-    assert!(resp
-        .members
-        .iter()
-        .any(|m| m.identity_id == target_ident.id));
+    assert!(
+        resp.members
+            .iter()
+            .any(|m| m.identity_id == target_ident.id)
+    );
 }
 
 /// Member identity (Role::Member) is denied POST and GET on members routes → 403.
@@ -231,12 +232,7 @@ async fn member_role_cannot_manage_members() {
 
     // Assign Member role (no members:*:admin capability).
     open_storage(&h)
-        .assign_role(
-            &member_ident.id,
-            Some("proj-member"),
-            Role::Member,
-            None,
-        )
+        .assign_role(&member_ident.id, Some("proj-member"), Role::Member, None)
         .expect("assign member role");
 
     // A second identity to try to assign.
@@ -255,9 +251,6 @@ async fn member_role_cannot_manage_members() {
     assert_403(err);
 
     // GET members → 403.
-    let err = client
-        .list_members(Some("proj-member"))
-        .await
-        .unwrap_err();
+    let err = client.list_members(Some("proj-member")).await.unwrap_err();
     assert_403(err);
 }

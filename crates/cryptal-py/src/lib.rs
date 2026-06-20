@@ -1258,11 +1258,7 @@ impl Client {
     }
 
     #[pyo3(signature = (project=None))]
-    fn list_members(
-        &self,
-        py: Python<'_>,
-        project: Option<&str>,
-    ) -> PyResult<Vec<Py<PyDict>>> {
+    fn list_members(&self, py: Python<'_>, project: Option<&str>) -> PyResult<Vec<Py<PyDict>>> {
         let c = self.inner.clone();
         let project = project.map(|s| s.to_string());
         let resp = py

@@ -122,6 +122,9 @@ def tcp_daemon(tmp_path):
             wait_tcp(port)
             uds_client = cryptal.Client(socket=uds, auto_spawn=False)
             ident = uds_client.identities.create(name="ci-root", kind="service-account")
+            # Assign owner role so RBAC enforcement on the TCP path allows
+            # any operation (projects:write etc.) the test exercises.
+            uds_client.members.assign(identity_id=ident["id"], role="owner")
             mint = uds_client.tokens.mint(identity_id=ident["id"], scope=["*:*:*"])
             yield {
                 "port": port,
