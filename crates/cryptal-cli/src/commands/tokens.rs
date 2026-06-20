@@ -160,6 +160,9 @@ pub async fn mint(
 // ---------------------------------------------------------------------------
 
 pub async fn revoke(token_id: &str, yes: bool, quiet: bool) -> Result<(), CliError> {
+    // Resolve the connection before prompting, so a connection error surfaces
+    // before the user is asked to confirm (not after).
+    let client = build_global_client().await?;
     if !yes {
         if !output::is_tty() {
             return Err(CliError::Usage(
@@ -178,7 +181,6 @@ pub async fn revoke(token_id: &str, yes: bool, quiet: bool) -> Result<(), CliErr
         }
     }
 
-    let client = build_global_client().await?;
     client.revoke_token(token_id).await?;
     if !quiet {
         eprintln!("revoked token {token_id}");

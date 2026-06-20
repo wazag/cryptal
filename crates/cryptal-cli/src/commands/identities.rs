@@ -111,6 +111,9 @@ pub async fn update(
 // ---------------------------------------------------------------------------
 
 pub async fn delete(id: &str, yes: bool, quiet: bool) -> Result<(), CliError> {
+    // Resolve the connection before prompting, so a connection error surfaces
+    // before the user is asked to confirm (not after).
+    let client = build_global_client().await?;
     if !yes {
         if !output::is_tty() {
             return Err(CliError::Usage(
@@ -129,7 +132,6 @@ pub async fn delete(id: &str, yes: bool, quiet: bool) -> Result<(), CliError> {
         }
     }
 
-    let client = build_global_client().await?;
     client.delete_identity(id).await?;
     if !quiet {
         eprintln!("deleted identity {id}");
