@@ -248,4 +248,23 @@ impl Storage {
         }
         Ok(caps)
     }
+
+    /// Reverse-lookup: project internal id → project slug.
+    /// Used by handlers that need to convert stored project_id to a
+    /// user-visible slug for the DTO.
+    pub fn lookup_project_slug(&self, project_id: &str) -> Result<String> {
+        self.with_conn(|c| {
+            c.query_row(
+                "SELECT slug FROM project WHERE id = ?1",
+                rusqlite::params![project_id],
+                |r| r.get::<_, String>(0),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    crate::error::CoreError::NotFound(format!("project-id:{project_id}"))
+                }
+                other => crate::error::CoreError::Storage(other),
+            })
+        })
+    }
 }
