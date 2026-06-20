@@ -106,13 +106,12 @@ pub async fn rotate_root_key(
             .expect("env-backed response must include new_root_key");
         // Key to stdout only — machine-parsable, one line.
         println!("{key}");
-        // Warning to stderr only.
+        // Warning to stderr only — never print the key here.
         eprintln!();
         eprintln!("╔══════════════════════════════════════════════════════════════╗");
         eprintln!("║  SAVE THIS KEY — it will not be shown again.                ║");
-        eprintln!("║  Set CRYPTAL_ROOT_KEY=<key> and restart the daemon.         ║");
+        eprintln!("║  Set CRYPTAL_ROOT_KEY=<value from stdout> and restart.      ║");
         eprintln!("╚══════════════════════════════════════════════════════════════╝");
-        eprintln!("  set CRYPTAL_ROOT_KEY={key}");
         eprintln!();
     }
     Ok(())

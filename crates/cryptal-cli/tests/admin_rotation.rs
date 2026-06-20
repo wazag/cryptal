@@ -113,10 +113,14 @@ async fn cli_rotate_root_key_yes_flag_env_backed_prints_key_to_stdout() {
     // Must be a valid Key32 base64.
     Key32::from_base64(key_line).expect("stdout must be a valid Key32 base64");
 
-    // Warning must appear on stderr.
+    // Warning must appear on stderr (key itself must not appear there).
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("SAVE THIS KEY") || stderr.contains("CRYPTAL_ROOT_KEY"),
-        "expected warning in stderr: {stderr}"
+        stderr.contains("SAVE THIS KEY"),
+        "expected 'SAVE THIS KEY' warning in stderr: {stderr}"
+    );
+    assert!(
+        !stderr.contains(key_line),
+        "key must not appear in stderr: {stderr}"
     );
 }
