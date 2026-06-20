@@ -796,6 +796,34 @@ cryptal audit list --actor a1b2c3d4 --since 1750000000
 
 ---
 
+### members
+
+Manage RBAC role assignments. `--project` is optional — omit for instance scope.
+
+```bash
+# Assign a viewer role on a project
+cryptal members assign --identity <id> --role viewer --project myapp
+
+# Assign an instance-scoped owner (no --project)
+cryptal members assign --identity <id> --role owner
+
+# List project members
+cryptal members list --project myapp
+
+# List instance-scope roles
+cryptal members list
+
+# Remove all roles for an identity in a project (prompts unless --yes)
+cryptal members remove --identity <id> --project myapp --yes
+
+# Remove a specific role
+cryptal members remove --identity <id> --role viewer --project myapp --yes
+```
+
+Roles: `owner` | `admin` | `member` | `viewer`. See [RBAC](rbac.md) for the capability matrix.
+
+---
+
 ## Exit codes
 
 | Code | Meaning |

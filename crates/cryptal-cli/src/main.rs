@@ -164,6 +164,13 @@ enum Command {
         #[command(subcommand)]
         subcommand: AuditCmd,
     },
+
+    /// Manage RBAC role assignments.
+    #[command(name = "members")]
+    Members {
+        #[command(subcommand)]
+        subcommand: MembersCmd,
+    },
 }
 
 // ---- Login ----
@@ -766,6 +773,54 @@ struct AuditListArgs {
     offset: Option<i64>,
 }
 
+// ---- Members ----
+
+#[derive(Subcommand)]
+enum MembersCmd {
+    /// Assign a role to an identity.
+    Assign(MembersAssignArgs),
+    /// List role assignments.
+    List(MembersListArgs),
+    /// Remove role assignment(s) from an identity.
+    Remove(MembersRemoveArgs),
+}
+
+#[derive(Parser)]
+struct MembersAssignArgs {
+    /// Identity ID.
+    #[arg(long)]
+    identity: String,
+    /// Role to assign (owner|admin|member|viewer).
+    #[arg(long)]
+    role: String,
+    /// Project slug (omit for instance scope).
+    #[arg(long)]
+    project: Option<String>,
+}
+
+#[derive(Parser)]
+struct MembersListArgs {
+    /// Project slug (omit for instance scope).
+    #[arg(long)]
+    project: Option<String>,
+}
+
+#[derive(Parser)]
+struct MembersRemoveArgs {
+    /// Identity ID.
+    #[arg(long)]
+    identity: String,
+    /// Specific role to remove (omit to remove all roles in scope).
+    #[arg(long)]
+    role: Option<String>,
+    /// Project slug (omit for instance scope).
+    #[arg(long)]
+    project: Option<String>,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -794,6 +849,7 @@ async fn dispatch(cli: Cli) -> Result<(), CliError> {
         | Command::IdentityKinds { .. }
         | Command::Tokens { .. }
         | Command::Audit { .. }
+        | Command::Members { .. }
         | Command::Login(_)
         | Command::Logout
         | Command::Init(_)
@@ -918,6 +974,8 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
         Command::Audit { subcommand } => {
             dispatch_audit(subcommand, cli.project.as_deref(), cli.json).await
         }
+
+        Command::Members { subcommand } => dispatch_members(subcommand, cli.json, cli.quiet).await,
     }
 }
 
@@ -1173,6 +1231,25 @@ async fn dispatch_audit(cmd: AuditCmd, project: Option<&str>, json: bool) -> Res
                 a.limit,
                 a.offset,
                 json,
+            )
+            .await
+        }
+    }
+}
+
+async fn dispatch_members(cmd: MembersCmd, json: bool, quiet: bool) -> Result<(), CliError> {
+    match cmd {
+        MembersCmd::Assign(a) => {
+            commands::members::assign(&a.identity, &a.role, a.project.as_deref(), quiet).await
+        }
+        MembersCmd::List(a) => commands::members::list(a.project.as_deref(), json).await,
+        MembersCmd::Remove(a) => {
+            commands::members::remove(
+                &a.identity,
+                a.role.as_deref(),
+                a.project.as_deref(),
+                a.yes,
+                quiet,
             )
             .await
         }

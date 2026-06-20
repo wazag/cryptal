@@ -404,6 +404,29 @@ pub struct ListAuditEventsResponse {
     pub events: Vec<AuditEventDto>,
 }
 
+// ---- Members (RBAC role assignments) ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AssignRoleRequest {
+    pub identity_id: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+pub struct RoleAssignmentDto {
+    pub id: String,
+    pub identity_id: String,
+    /// Project slug, or `None` for instance-scope assignments.
+    pub project: Option<String>,
+    pub role: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ListMembersResponse {
+    pub members: Vec<RoleAssignmentDto>,
+}
+
 #[cfg(test)]
 mod identity_dto_tests {
     use super::*;

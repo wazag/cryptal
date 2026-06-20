@@ -6,6 +6,7 @@ mod identity_kinds;
 mod imports;
 mod pdk_cache;
 mod projects;
+mod roles;
 mod secrets;
 mod tags;
 mod tokens;

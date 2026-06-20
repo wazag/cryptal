@@ -18,6 +18,7 @@ pub enum Domain {
     Identities,
     Tokens,
     Audit,
+    Members,
 }
 
 impl Domain {
@@ -33,6 +34,7 @@ impl Domain {
             Domain::Identities => "identities",
             Domain::Tokens => "tokens",
             Domain::Audit => "audit",
+            Domain::Members => "members",
         }
     }
 }
@@ -56,6 +58,11 @@ pub fn infer_domain(path: &str) -> Option<Domain> {
     if path.contains("/folders/imports") {
         return Some(Domain::Imports);
     }
+    // personal-secrets: must be checked before /environments because
+    // `/environments/{env}/personal-secrets` matches `/environments` first.
+    if path.contains("/personal-secrets") {
+        return Some(Domain::Secrets);
+    }
     if path.contains("/secrets") {
         return Some(Domain::Secrets);
     }
@@ -70,6 +77,9 @@ pub fn infer_domain(path: &str) -> Option<Domain> {
     }
     if path.starts_with("/v1/events") {
         return Some(Domain::Secrets);
+    }
+    if path.contains("/members") {
+        return Some(Domain::Members);
     }
     if path.starts_with("/v1/projects") {
         return Some(Domain::Projects);
@@ -333,5 +343,39 @@ mod tests {
     fn cap_table_returns_none_for_public_path() {
         let t = RouteCapabilityTable::new();
         assert_eq!(required_cap_for(&t, &Method::GET, "/v1/health"), None);
+    }
+
+    #[test]
+    fn personal_secrets_maps_to_secrets_domain() {
+        assert_eq!(
+            infer_domain("/v1/projects/p/environments/dev/personal-secrets"),
+            Some(Domain::Secrets),
+        );
+        assert_eq!(
+            infer_domain("/v1/projects/p/environments/dev/personal-secrets/host"),
+            Some(Domain::Secrets),
+        );
+    }
+
+    #[test]
+    fn members_domain_project_scoped() {
+        assert_eq!(
+            infer_domain("/v1/projects/myapp/members"),
+            Some(Domain::Members),
+        );
+    }
+
+    #[test]
+    fn members_domain_instance_scoped() {
+        assert_eq!(infer_domain("/v1/members"), Some(Domain::Members));
+    }
+
+    #[test]
+    fn members_domain_wins_over_projects_prefix() {
+        // The /members arm must be placed before the /v1/projects prefix check.
+        assert_eq!(
+            infer_domain("/v1/projects/p/members"),
+            Some(Domain::Members),
+        );
     }
 }

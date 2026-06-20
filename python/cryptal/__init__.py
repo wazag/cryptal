@@ -11,7 +11,7 @@ from typing import Any
 from .auto_daemon import ensure_daemon
 from .cryptal_rust import Client as NativeClient
 
-__all__ = ["AccessTokenMint", "AuditAPI", "Client", "ensure_daemon"]
+__all__ = ["AccessTokenMint", "AuditAPI", "Client", "MembersAPI", "ensure_daemon"]
 
 # `Seq` is a module-level alias for the builtin `list` used in method return
 # annotations.  Several API classes define a method named `list`, which causes
@@ -439,6 +439,35 @@ class AuditAPI:
         return self.native.list_audit_events(project, actor, action, since, until, limit, offset)
 
 
+class MembersAPI:
+    def __init__(self, native: NativeClient) -> None:
+        self.native = native
+
+    def assign(
+        self,
+        *,
+        identity_id: str,
+        role: str,
+        project: str | None = None,
+    ) -> dict[str, Any]:
+        """Assign a role to an identity (project-scoped or instance-scoped)."""
+        return self.native.assign_member(identity_id, role, project)
+
+    def list(self, *, project: str | None = None) -> Seq[dict[str, Any]]:
+        """List role assignments."""
+        return self.native.list_members(project)
+
+    def remove(
+        self,
+        *,
+        identity_id: str,
+        role: str | None = None,
+        project: str | None = None,
+    ) -> None:
+        """Remove role assignment(s)."""
+        self.native.remove_member(identity_id, project, role)
+
+
 class Client:
     def __init__(
         self,
@@ -493,6 +522,7 @@ class Client:
         self.identities = IdentitiesAPI(self.native)
         self.tokens = TokensAPI(self.native)
         self.audit = AuditAPI(self.native)
+        self.members = MembersAPI(self.native)
 
     def inject_env(
         self,

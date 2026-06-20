@@ -145,6 +145,12 @@ async fn mint_token(h: &DaemonHandle) -> String {
         .create_identity(&name, "service-account")
         .await
         .unwrap();
+    // Assign owner role so RBAC enforcement on the TCP path allows projects:read
+    // (used by `cryptal login` to validate the token).
+    uds_client
+        .assign_member(None, &ident.id, "owner")
+        .await
+        .unwrap();
     let mint = uds_client
         .mint_token(&ident.id, &["*:*:*".to_string()], None)
         .await

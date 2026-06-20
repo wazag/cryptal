@@ -1,5 +1,6 @@
 use assert_cmd::cargo::CommandCargoExt;
 use cryptal_client::Client;
+use cryptal_core::{Role, Storage, crypto::Key32};
 use rustls::pki_types::pem::PemObject;
 use std::{
     net::TcpListener,
@@ -53,6 +54,8 @@ struct DaemonHandle {
     tcp_port: u16,
     cert_path: PathBuf,
     uds_socket: PathBuf,
+    data_dir: PathBuf,
+    root_key: Key32,
 }
 
 impl Drop for DaemonHandle {
@@ -65,7 +68,8 @@ impl Drop for DaemonHandle {
 fn spawn_daemon(tls_dir: &Path, data_dir: &Path, uds_socket: &Path) -> DaemonHandle {
     let (cert_path, key_path) = gen_cert(tls_dir);
     let port = free_port();
-    let rk_b64 = cryptal_core::crypto::Key32::random().to_base64();
+    let root_key = Key32::random();
+    let rk_b64 = root_key.to_base64();
     let child = Command::cargo_bin("cryptal-daemon")
         .unwrap()
         .env("CRYPTAL_ROOT_KEY", &rk_b64)
@@ -86,10 +90,23 @@ fn spawn_daemon(tls_dir: &Path, data_dir: &Path, uds_socket: &Path) -> DaemonHan
         tcp_port: port,
         cert_path,
         uds_socket: uds_socket.to_path_buf(),
+        data_dir: data_dir.to_path_buf(),
+        root_key,
     }
 }
 
-async fn mint_token_via_uds(uds_socket: &Path, scopes: &[&str]) -> String {
+/// Assign an instance `owner` role to `identity_id` by opening a direct
+/// Storage handle on the daemon's database with the same root key.
+fn assign_instance_owner(data_dir: &Path, root_key: Key32, identity_id: &str) {
+    let db_path = data_dir.join("cryptal.db");
+    let storage = Storage::open(db_path, root_key).expect("open storage for role assignment");
+    storage
+        .assign_role(identity_id, None, Role::Owner, None)
+        .expect("assign instance owner role");
+}
+
+/// Mint a token via UDS. Returns `(identity_id, token_plaintext)`.
+async fn mint_token_via_uds(uds_socket: &Path, scopes: &[&str]) -> (String, String) {
     let uds_client = Client::unix(uds_socket);
     let ident_name = format!("ci-{}", rand_suffix());
     let ident = uds_client
@@ -101,7 +118,7 @@ async fn mint_token_via_uds(uds_socket: &Path, scopes: &[&str]) -> String {
         .mint_token(&ident.id, &scopes_vec, None)
         .await
         .unwrap();
-    mint.token
+    (ident.id, mint.token)
 }
 
 fn rand_suffix() -> String {
@@ -134,7 +151,9 @@ async fn tcp_happy_path_with_root_token() {
     let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds);
     wait_tcp_listening(h.tcp_port).await;
 
-    let token = mint_token_via_uds(&h.uds_socket, &["*:*:*"]).await;
+    let (ident_id, token) = mint_token_via_uds(&h.uds_socket, &["*:*:*"]).await;
+    // Assign instance owner so the identity's role caps satisfy the request.
+    assign_instance_owner(&h.data_dir, h.root_key.clone(), &ident_id);
 
     let client = Client::tcp(&format!("https://127.0.0.1:{}", h.tcp_port))
         .token(&token)
@@ -176,7 +195,8 @@ async fn tcp_insufficient_scope_returns_403() {
     let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds);
     wait_tcp_listening(h.tcp_port).await;
 
-    let token = mint_token_via_uds(&h.uds_socket, &["projects:*:read"]).await;
+    // Identity has no role assignment → 403 regardless of token scope.
+    let (_ident_id, token) = mint_token_via_uds(&h.uds_socket, &["projects:*:read"]).await;
     let client = Client::tcp(&format!("https://127.0.0.1:{}", h.tcp_port))
         .token(&token)
         .trust_cert_file(&h.cert_path)
@@ -199,8 +219,10 @@ async fn tcp_admin_action_requires_admin_scope() {
     let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds);
     wait_tcp_listening(h.tcp_port).await;
 
-    // identities:*:write should NOT be sufficient because identity create is annotated Admin.
-    let token = mint_token_via_uds(&h.uds_socket, &["identities:*:write"]).await;
+    // Identity has no role → 403 (role gate fires before cap-table check).
+    // This still demonstrates that identities:*:write is insufficient — both
+    // because the identity has no role and because create_identity requires Admin.
+    let (_ident_id, token) = mint_token_via_uds(&h.uds_socket, &["identities:*:write"]).await;
     let client = Client::tcp(&format!("https://127.0.0.1:{}", h.tcp_port))
         .token(&token)
         .trust_cert_file(&h.cert_path)

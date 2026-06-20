@@ -11,6 +11,7 @@ mod identity_kinds;
 mod imports;
 mod listener;
 mod lock;
+mod members;
 mod openapi;
 mod projects;
 mod secrets;
@@ -133,6 +134,7 @@ async fn main() -> anyhow::Result<()> {
         .merge(identities::router(&state.cap_table))
         .merge(tokens::router(&state.cap_table))
         .merge(audit::router())
+        .merge(members::router(&state.cap_table))
         .merge(events::router());
 
     // ---- UDS (unix only) ----

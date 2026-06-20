@@ -145,6 +145,9 @@ def test_personal_secret_crud_and_resolve(personal_daemon):
     uds.secrets.put("myapp", "dev", path="/db", name="host", value="shared-val")
 
     ident = uds.identities.create(name="alice", kind="service-account")
+    # Assign member role so RBAC enforcement on the TCP path allows
+    # secrets read/write/delete that the test exercises.
+    uds.members.assign(identity_id=ident["id"], role="member", project="myapp")
     mint = uds.tokens.mint(identity_id=ident["id"], scope=["*:*:*"])
 
     alice = cryptal.Client(
