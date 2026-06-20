@@ -5,11 +5,7 @@
 
 use assert_cmd::cargo::CommandCargoExt;
 use cryptal_core::crypto::Key32;
-use std::{
-    path::{Path, PathBuf},
-    process::Command,
-    time::Duration,
-};
+use std::{path::Path, process::Command, time::Duration};
 use tempfile::tempdir;
 
 async fn wait_socket(path: &Path) {
@@ -24,8 +20,6 @@ async fn wait_socket(path: &Path) {
 
 struct DaemonHandle {
     child: std::process::Child,
-    #[allow(dead_code)]
-    uds_socket: PathBuf,
 }
 
 impl Drop for DaemonHandle {
@@ -47,10 +41,7 @@ fn spawn_daemon(data_dir: &Path, uds_socket: &Path) -> DaemonHandle {
         .arg(uds_socket)
         .spawn()
         .unwrap();
-    DaemonHandle {
-        child,
-        uds_socket: uds_socket.to_path_buf(),
-    }
+    DaemonHandle { child }
 }
 
 #[tokio::test]
