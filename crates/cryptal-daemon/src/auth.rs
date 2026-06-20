@@ -11,6 +11,30 @@ use axum::{
 use cryptal_core::{AuthOutcome, Capability};
 use std::net::SocketAddr;
 
+/// Extract the project slug from a request path.
+///
+/// Returns `Some(slug)` when the path begins with `/v1/projects/` and a
+/// non-empty segment follows; returns `None` for all other paths (including
+/// the bare `/v1/projects` list route).
+///
+/// Examples:
+/// - `/v1/projects/myapp/environments/dev/secrets` → `Some("myapp")`
+/// - `/v1/projects/myapp` → `Some("myapp")`
+/// - `/v1/projects` → `None`
+/// - `/v1/identities` → `None`
+/// - `/v1/audit` → `None`
+fn project_slug_from_path(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix("/v1/projects/")?;
+    if rest.is_empty() {
+        return None;
+    }
+    // Trim at the next `/` to isolate the slug segment.
+    Some(match rest.find('/') {
+        Some(idx) => &rest[..idx],
+        None => rest,
+    })
+}
+
 const BEARER_PREFIX: &str = "Bearer ";
 
 pub async fn layer(
@@ -77,12 +101,42 @@ pub async fn layer(
         return Ok(next.run(req).await);
     };
 
-    let scopes: Vec<Capability> = scope_strings
+    // Resolve the identity's effective role capabilities for the target project
+    // (or instance scope when the request is not project-scoped).
+    let project_slug = project_slug_from_path(&path);
+    let role_caps = match state
+        .storage
+        .effective_capabilities(&identity.id, project_slug)
+    {
+        Ok(c) => c,
+        Err(_) => {
+            record(
+                &state,
+                Some(&identity.id),
+                AuthOutcome::Forbidden,
+                &path,
+                remote.as_deref(),
+                &method,
+            );
+            return Err(ApiError::Forbidden {
+                detail: "could not resolve permissions".into(),
+            });
+        }
+    };
+
+    // Parse the token's explicit scope list (empty = inherit full role caps).
+    let token_caps: Vec<Capability> = scope_strings
         .iter()
         .filter_map(|s| Capability::parse(s).ok())
         .collect();
 
-    if !token_scope_allows(&scopes, domain, action) {
+    // Decision: role must allow AND token must allow (intersection).
+    // An empty token scope list means the token inherits the identity's role
+    // caps without further narrowing, so token_ok is trivially true.
+    let role_ok = token_scope_allows(&role_caps, domain, action);
+    let token_ok = token_caps.is_empty() || token_scope_allows(&token_caps, domain, action);
+
+    if !(role_ok && token_ok) {
         record(
             &state,
             Some(&identity.id),
@@ -93,7 +147,7 @@ pub async fn layer(
         );
         return Err(ApiError::Forbidden {
             detail: format!(
-                "token scope does not permit {}:{}",
+                "identity lacks {}:{} on this resource",
                 domain.as_str(),
                 action.as_str()
             ),
@@ -115,4 +169,42 @@ fn record(
     let _ = state
         .storage
         .record_auth_event(actor_id, outcome, path, remote, Some(method.as_str()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slug_from_project_with_sub_path() {
+        assert_eq!(
+            project_slug_from_path("/v1/projects/myapp/environments/dev/secrets"),
+            Some("myapp"),
+        );
+    }
+
+    #[test]
+    fn slug_from_project_resource_only() {
+        assert_eq!(project_slug_from_path("/v1/projects/myapp"), Some("myapp"),);
+    }
+
+    #[test]
+    fn slug_from_bare_projects_list() {
+        assert_eq!(project_slug_from_path("/v1/projects"), None);
+    }
+
+    #[test]
+    fn slug_from_identities_route() {
+        assert_eq!(project_slug_from_path("/v1/identities"), None);
+    }
+
+    #[test]
+    fn slug_from_audit_route() {
+        assert_eq!(project_slug_from_path("/v1/audit"), None);
+    }
+
+    #[test]
+    fn slug_from_members_instance_route() {
+        assert_eq!(project_slug_from_path("/v1/members"), None);
+    }
 }
