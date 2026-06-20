@@ -108,6 +108,25 @@ enum Command {
 
     /// Print secrets in a scriptable format (dotenv / json / shell).
     Export(ExportArgs),
+
+    /// Manage projects.
+    Projects {
+        #[command(subcommand)]
+        subcommand: ProjectsCmd,
+    },
+
+    /// Manage environments (alias: env).
+    #[command(alias = "env")]
+    Environments {
+        #[command(subcommand)]
+        subcommand: EnvironmentsCmd,
+    },
+
+    /// Manage secret folders.
+    Folders {
+        #[command(subcommand)]
+        subcommand: FoldersCmd,
+    },
 }
 
 // ---- Login ----
@@ -263,6 +282,162 @@ struct ExportArgs {
     format: ExportFormat,
 }
 
+// ---- Projects ----
+
+#[derive(Subcommand)]
+enum ProjectsCmd {
+    /// List all projects.
+    List,
+    /// Create a new project.
+    Create(ProjectsCreateArgs),
+    /// Show a project.
+    Get(ProjectsGetArgs),
+    /// Update a project.
+    Update(ProjectsUpdateArgs),
+    /// Delete a project.
+    Delete(ProjectsDeleteArgs),
+}
+
+#[derive(Parser)]
+struct ProjectsCreateArgs {
+    /// Project slug.
+    slug: String,
+    /// Display name.
+    #[arg(long)]
+    name: String,
+}
+
+#[derive(Parser)]
+struct ProjectsGetArgs {
+    /// Project slug.
+    slug: String,
+}
+
+#[derive(Parser)]
+struct ProjectsUpdateArgs {
+    /// Project slug.
+    slug: String,
+    /// New display name.
+    #[arg(long)]
+    name: Option<String>,
+}
+
+#[derive(Parser)]
+struct ProjectsDeleteArgs {
+    /// Project slug.
+    slug: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+// ---- Environments ----
+
+#[derive(Subcommand)]
+enum EnvironmentsCmd {
+    /// List environments in the current project.
+    List,
+    /// Create a new environment.
+    Create(EnvironmentsCreateArgs),
+    /// Show an environment.
+    Get(EnvironmentsGetArgs),
+    /// Update an environment.
+    Update(EnvironmentsUpdateArgs),
+    /// Delete an environment.
+    Delete(EnvironmentsDeleteArgs),
+}
+
+#[derive(Parser)]
+struct EnvironmentsCreateArgs {
+    /// Environment slug.
+    slug: String,
+    /// Display name.
+    #[arg(long)]
+    name: String,
+    /// Sort position (lower = earlier).
+    #[arg(long)]
+    position: Option<i64>,
+}
+
+#[derive(Parser)]
+struct EnvironmentsGetArgs {
+    /// Environment slug.
+    slug: String,
+}
+
+#[derive(Parser)]
+struct EnvironmentsUpdateArgs {
+    /// Environment slug.
+    slug: String,
+    /// New display name.
+    #[arg(long)]
+    name: Option<String>,
+    /// New sort position.
+    #[arg(long)]
+    position: Option<i64>,
+}
+
+#[derive(Parser)]
+struct EnvironmentsDeleteArgs {
+    /// Environment slug.
+    slug: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+// ---- Folders ----
+
+#[derive(Subcommand)]
+enum FoldersCmd {
+    /// List folders at a path.
+    List(FoldersListArgs),
+    /// Create a new folder.
+    Create(FoldersCreateArgs),
+    /// Rename or reparent a folder.
+    Update(FoldersUpdateArgs),
+    /// Delete a folder.
+    Delete(FoldersDeleteArgs),
+}
+
+#[derive(Parser)]
+struct FoldersListArgs {
+    /// Path to list under (overrides context path).
+    #[arg(long)]
+    path: Option<String>,
+}
+
+#[derive(Parser)]
+struct FoldersCreateArgs {
+    /// Parent folder path.
+    #[arg(long)]
+    parent: String,
+    /// Folder name.
+    #[arg(long)]
+    name: String,
+}
+
+#[derive(Parser)]
+struct FoldersUpdateArgs {
+    /// Folder path to update.
+    path: String,
+    /// New name.
+    #[arg(long)]
+    name: Option<String>,
+    /// New parent path.
+    #[arg(long)]
+    parent: Option<String>,
+}
+
+#[derive(Parser)]
+struct FoldersDeleteArgs {
+    /// Folder path to delete.
+    path: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -282,7 +457,15 @@ async fn main() {
 async fn dispatch(cli: Cli) -> Result<(), CliError> {
     match &cli.command {
         Command::Status => commands::status::run(&cli).await,
-        _ => dispatch_owned(cli).await,
+        Command::Projects { .. }
+        | Command::Environments { .. }
+        | Command::Folders { .. }
+        | Command::Login(_)
+        | Command::Logout
+        | Command::Init(_)
+        | Command::Secrets { .. }
+        | Command::Run(_)
+        | Command::Export(_) => dispatch_owned(cli).await,
     }
 }
 
@@ -342,6 +525,93 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 args.format,
             )
             .await
+        }
+
+        Command::Projects { subcommand } => {
+            dispatch_projects(subcommand, cli.json, cli.quiet).await
+        }
+
+        Command::Environments { subcommand } => {
+            dispatch_environments(subcommand, cli.project.as_deref(), cli.json, cli.quiet).await
+        }
+
+        Command::Folders { subcommand } => {
+            dispatch_folders(
+                subcommand,
+                cli.project.as_deref(),
+                cli.env.as_deref(),
+                cli.path.as_deref(),
+                cli.json,
+                cli.quiet,
+            )
+            .await
+        }
+    }
+}
+
+async fn dispatch_projects(cmd: ProjectsCmd, json: bool, quiet: bool) -> Result<(), CliError> {
+    match cmd {
+        ProjectsCmd::List => commands::projects::list(json).await,
+        ProjectsCmd::Create(a) => commands::projects::create(&a.slug, &a.name, quiet).await,
+        ProjectsCmd::Get(a) => commands::projects::get(&a.slug, json).await,
+        ProjectsCmd::Update(a) => {
+            commands::projects::update(&a.slug, a.name.as_deref(), quiet).await
+        }
+        ProjectsCmd::Delete(a) => commands::projects::delete(&a.slug, a.yes, quiet).await,
+    }
+}
+
+async fn dispatch_environments(
+    cmd: EnvironmentsCmd,
+    project: Option<&str>,
+    json: bool,
+    quiet: bool,
+) -> Result<(), CliError> {
+    match cmd {
+        EnvironmentsCmd::List => commands::environments::list(project, json).await,
+        EnvironmentsCmd::Create(a) => {
+            commands::environments::create(project, &a.slug, &a.name, a.position, quiet).await
+        }
+        EnvironmentsCmd::Get(a) => commands::environments::get(project, &a.slug, json).await,
+        EnvironmentsCmd::Update(a) => {
+            commands::environments::update(project, &a.slug, a.name.as_deref(), a.position, quiet)
+                .await
+        }
+        EnvironmentsCmd::Delete(a) => {
+            commands::environments::delete(project, &a.slug, a.yes, quiet).await
+        }
+    }
+}
+
+async fn dispatch_folders(
+    cmd: FoldersCmd,
+    project: Option<&str>,
+    env: Option<&str>,
+    path: Option<&str>,
+    json: bool,
+    quiet: bool,
+) -> Result<(), CliError> {
+    match cmd {
+        FoldersCmd::List(a) => {
+            commands::folders::list(project, env, path, a.path.as_deref(), json).await
+        }
+        FoldersCmd::Create(a) => {
+            commands::folders::create(project, env, path, &a.parent, &a.name, quiet).await
+        }
+        FoldersCmd::Update(a) => {
+            commands::folders::update(
+                project,
+                env,
+                path,
+                &a.path,
+                a.name.as_deref(),
+                a.parent.as_deref(),
+                quiet,
+            )
+            .await
+        }
+        FoldersCmd::Delete(a) => {
+            commands::folders::delete(project, env, path, &a.path, a.yes, quiet).await
         }
     }
 }

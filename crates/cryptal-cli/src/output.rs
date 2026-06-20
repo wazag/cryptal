@@ -149,6 +149,46 @@ pub fn println_value(value: &str) {
     println!("{value}");
 }
 
+/// Format a unix timestamp (epoch-seconds) as `YYYY-MM-DD HH:MM`.
+///
+/// Uses pure arithmetic (no chrono) so it compiles without extra deps.
+pub(crate) fn fmt_timestamp(ts: i64) -> String {
+    let secs = ts.max(0) as u64;
+    let days_since_epoch = secs / 86400;
+    let time_of_day = secs % 86400;
+    let hh = time_of_day / 3600;
+    let mm = (time_of_day % 3600) / 60;
+
+    // Gregorian calendar (Tomohiko Sakamoto algorithm variant).
+    let z = days_since_epoch + 719468;
+    let era = z / 146097;
+    let doe = z % 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+
+    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}")
+}
+
+/// Return `true` when stdin is an interactive terminal.
+pub(crate) fn is_tty() -> bool {
+    #[cfg(unix)]
+    {
+        // SAFETY: isatty() has no preconditions.
+        #[allow(unsafe_code)]
+        let result = unsafe { libc::isatty(libc::STDIN_FILENO) != 0 };
+        result
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
