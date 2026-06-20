@@ -432,6 +432,370 @@ Per-identity personal secret overrides are not applied through imports
 
 ---
 
+## Resource management
+
+The commands in this section manage the structural resources that secrets live
+inside: projects, environments, folders, tags, folder imports, identities,
+identity kinds, and access tokens. An audit-log reader is also included.
+
+**Scope summary:**
+
+| Group | Context required |
+|---|---|
+| `projects` | Global (no `--project`/`--env` needed) |
+| `identities` | Global |
+| `identity-kinds` | Global |
+| `tokens` | Global |
+| `audit` | Global; optional `--project` to filter |
+| `environments` | Requires `--project` (or env/`.cryptal`) |
+| `tags` | Requires `--project` (or env/`.cryptal`) |
+| `folders` | Requires `--project` + `--env` (or env/`.cryptal`) |
+| `imports` | Requires `--project` + `--env` + `--path` (or env/`.cryptal`) |
+
+Destructive subcommands (`delete`, `revoke`) prompt interactively unless
+`--yes` / `-y` is supplied. On a non-interactive terminal (no TTY) `--yes` is
+required; without it the command exits with a usage error.
+
+All subcommands accept `--json` to emit machine-readable output.
+
+---
+
+### `cryptal projects`
+
+Manage projects. Projects are the top-level namespace for environments and
+secrets.
+
+```
+cryptal projects <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list` | List all projects |
+| `create <SLUG> --name <NAME>` | Create a project |
+| `get <SLUG>` | Show a project |
+| `update <SLUG> --name <NAME>` | Rename a project |
+| `delete <SLUG> [--yes]` | Delete a project (destructive, prompts) |
+
+**Example:**
+
+```bash
+# Create a project then inspect it
+cryptal projects create acme --name "Acme Corp"
+cryptal projects get acme
+
+# List all projects as JSON
+cryptal projects list --json
+
+# Delete (non-interactive)
+cryptal projects delete acme --yes
+```
+
+---
+
+### `cryptal environments` (alias: `env`)
+
+Manage environments within a project. The `--project`/`-p` flag (or
+`CRYPTAL_PROJECT` / `.cryptal`) selects which project to act on.
+
+```
+cryptal environments <SUBCOMMAND>
+cryptal env <SUBCOMMAND>   # alias
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list` | List environments in the project |
+| `create <SLUG> --name <NAME> [--position <INT>]` | Create an environment |
+| `get <SLUG>` | Show an environment |
+| `update <SLUG> [--name <NAME>] [--position <INT>]` | Update name and/or position |
+| `delete <SLUG> [--yes]` | Delete an environment (prompts) |
+
+`--position` controls display order (lower = earlier).
+
+**Example:**
+
+```bash
+# Create dev and staging environments for project "acme"
+cryptal -p acme environments create dev --name "Development" --position 1
+cryptal -p acme environments create staging --name "Staging" --position 2
+
+# Update display order
+cryptal -p acme environments update staging --position 10
+
+# Delete using alias
+cryptal -p acme env delete dev --yes
+```
+
+---
+
+### `cryptal folders`
+
+Manage secret folders within a project + environment. Requires `--project`
+(`-p`) and `--env` (`-e`) to be set (or resolved from the environment /
+`.cryptal` file).
+
+```
+cryptal folders <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list [--path <PATH>]` | List direct child folders; `--path` overrides context path |
+| `create --parent <PATH> --name <NAME>` | Create a folder |
+| `update <PATH> [--name <NAME>] [--parent <PATH>]` | Rename and/or reparent a folder |
+| `delete <PATH> [--yes]` | Delete a folder (prompts) |
+
+`folders update` requires at least one of `--name` or `--parent`.
+
+**Example:**
+
+```bash
+# List folders at root in acme/dev
+cryptal -p acme -e dev folders list
+
+# Create a sub-folder
+cryptal -p acme -e dev folders create --parent /backend --name config
+
+# Rename it
+cryptal -p acme -e dev folders update /backend/config --name settings
+
+# Delete
+cryptal -p acme -e dev folders delete /backend/settings --yes
+```
+
+---
+
+### `cryptal tags`
+
+Manage tags in a project, and attach/detach them to individual secrets.
+
+`list`, `create`, `get`, `update`, `delete` require only `--project` (`-p`).
+`attach` and `detach` additionally require `--env` (`-e`) and `--path` to
+identify the secret.
+
+```
+cryptal tags <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list` | List tags in the project |
+| `create <SLUG> [--color <HEX>]` | Create a tag; `--color` e.g. `#ff0000` |
+| `get <SLUG>` | Show a tag |
+| `update <SLUG> [--slug <NEW_SLUG>] [--color <HEX>]` | Rename and/or recolor a tag |
+| `delete <SLUG> [--yes]` | Delete a tag (prompts) |
+| `attach <NAME> --tag <SLUG> [--path <PATH>]` | Attach a tag to a secret |
+| `detach <NAME> --tag <SLUG> [--path <PATH>]` | Detach a tag from a secret |
+
+`tags update` requires at least one of `--slug` or `--color`.
+`attach`/`detach` resolve the path from context but `--path` overrides it.
+
+**Example:**
+
+```bash
+# Create a tag
+cryptal -p acme tags create infra --color "#3b82f6"
+
+# Attach it to a secret in acme/dev at path /
+cryptal -p acme -e dev tags attach DATABASE_URL --tag infra
+
+# Detach
+cryptal -p acme -e dev tags detach DATABASE_URL --tag infra
+
+# Rename the tag slug
+cryptal -p acme tags update infra --slug infrastructure
+```
+
+---
+
+### `cryptal imports`
+
+Manage folder imports at the context path (project + env + path). A folder
+import pulls secrets from a source environment + folder into the destination
+path, optionally recursively.
+
+```
+cryptal imports <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list` | List imports at the context path |
+| `create --source-env <SLUG> --source-path <PATH> [--recursive] [--position <INT>]` | Create an import |
+| `update <ID> [--source-env <SLUG>] [--source-path <PATH>] [--recursive <BOOL>] [--position <INT>]` | Update an import |
+| `delete <ID> [--yes]` | Delete an import (prompts) |
+
+`imports update` requires at least one of `--source-env`, `--source-path`,
+`--recursive`, or `--position`.
+
+**Example:**
+
+```bash
+# Pull /shared/ from staging into the root of acme/dev
+cryptal -p acme -e dev imports create \
+  --source-env staging \
+  --source-path /shared \
+  --recursive
+
+# List the imports just created (ID shown in output)
+cryptal -p acme -e dev imports list
+
+# Update position of import abc123
+cryptal -p acme -e dev imports update abc123 --position 5
+
+# Remove
+cryptal -p acme -e dev imports delete abc123 --yes
+```
+
+---
+
+### `cryptal identities`
+
+Manage identities. Identities are named principals that can hold access tokens
+for TCP authentication. They are global (no project context needed).
+
+```
+cryptal identities <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list` | List all identities |
+| `create --name <NAME> --kind <KIND_SLUG>` | Create an identity |
+| `get <ID>` | Show an identity |
+| `update <ID> [--name <NAME>] [--kind <KIND_SLUG>]` | Update name and/or kind |
+| `delete <ID> [--yes]` | Delete an identity (prompts) |
+
+**Example:**
+
+```bash
+# Create a CI identity of kind "ci"
+cryptal identities create --name "GitHub Actions" --kind ci
+
+# List all identities
+cryptal identities list --json
+
+# Delete (the ID is the UUID printed on create)
+cryptal identities delete a1b2c3d4 --yes
+```
+
+---
+
+### `cryptal identity-kinds`
+
+Manage identity kinds — named categories for grouping identities (e.g. `ci`,
+`human`, `service`). Global, no project context needed.
+
+```
+cryptal identity-kinds <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list` | List all identity kinds |
+| `create <SLUG> [--description <TEXT>]` | Create an identity kind |
+| `delete <SLUG> [--yes]` | Delete an identity kind (prompts) |
+
+**Example:**
+
+```bash
+cryptal identity-kinds create ci --description "Continuous-integration runners"
+cryptal identity-kinds list
+cryptal identity-kinds delete ci --yes
+```
+
+---
+
+### `cryptal tokens`
+
+Manage access tokens for an identity. Tokens carry scoped capabilities for
+authenticating TCP requests.
+
+```
+cryptal tokens <SUBCOMMAND>
+```
+
+| Subcommand | Synopsis |
+|---|---|
+| `list --identity <ID>` | List tokens for an identity |
+| `mint --identity <ID> --scope <CAP,…> [--expires-in <DURATION>]` | Mint a new token |
+| `revoke <TOKEN_ID> [--yes]` | Revoke a token (prompts) |
+
+**`tokens mint` output:**
+
+The plaintext token is printed to **stdout once** and never again — capture it
+immediately. Token metadata (ID, scope, expiry) is printed to **stderr** and
+suppressed by `--quiet`.
+
+```bash
+TOK=$(cryptal tokens mint --identity a1b2c3d4 --scope 'secrets:*:read')
+```
+
+**`--scope`:** Comma-separated capability strings, e.g.
+`secrets:*:read,projects:*:read`. Wildcards are supported (`*:*:*` for full
+access).
+
+**`--expires-in`:** Optional token lifetime in `<int><unit>` format where unit
+is `s` (seconds), `m` (minutes), `h` (hours), or `d` (days). Omit for a
+non-expiring token.
+
+```bash
+# Mint a 30-day read-only token
+TOK=$(cryptal tokens mint \
+        --identity a1b2c3d4 \
+        --scope 'secrets:*:read,projects:*:read' \
+        --expires-in 30d)
+
+# Mint a short-lived admin token for a one-off task
+TOK=$(cryptal tokens mint \
+        --identity a1b2c3d4 \
+        --scope '*:*:*' \
+        --expires-in 1h)
+
+# List tokens and revoke one
+cryptal tokens list --identity a1b2c3d4
+cryptal tokens revoke tok_xyz --yes
+```
+
+---
+
+### `cryptal audit`
+
+Query the server-side audit log. The audit command is global; the optional
+`--project` filter narrows results to events for a specific project.
+
+```
+cryptal audit list [OPTIONS]
+```
+
+| Flag | Description |
+|---|---|
+| `--actor <ID>` | Filter by actor identity ID |
+| `--action <STRING>` | Filter by action (e.g. `secret:put`) |
+| `--since <UNIX_TS>` | Events after this Unix timestamp (seconds) |
+| `--until <UNIX_TS>` | Events before this Unix timestamp (seconds) |
+| `--limit <INT>` | Maximum number of events to return |
+| `--offset <INT>` | Pagination offset |
+| `--json` | Output as a JSON array |
+
+Human output columns: `TS`, `ACTOR`, `ACTION`, `RESOURCE`.
+
+**Example:**
+
+```bash
+# Recent events
+cryptal audit list
+
+# Filtered to a project, last 50, as JSON
+cryptal -p acme audit list --limit 50 --json
+
+# Events by a specific identity since a point in time
+cryptal audit list --actor a1b2c3d4 --since 1750000000
+```
+
+---
+
 ## Exit codes
 
 | Code | Meaning |

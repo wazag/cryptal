@@ -9,7 +9,7 @@ use crate::{
     config,
     connect::{build_client, resolve_target},
     context,
-    output::{CliError, print_json, print_table, println_value},
+    output::{self, CliError, print_json, print_table, println_value},
 };
 
 // ---------------------------------------------------------------------------
@@ -48,34 +48,6 @@ fn to_json_view(dto: &SecretWithValueDto, reveal: bool) -> SecretJson<'_> {
         }),
         is_personal: dto.is_personal,
     }
-}
-
-// ---------------------------------------------------------------------------
-// Format a unix timestamp (seconds) as a compact date string.
-// ---------------------------------------------------------------------------
-
-fn fmt_timestamp(ts: i64) -> String {
-    // Minimal wall-clock renderer: convert epoch-seconds to YYYY-MM-DD HH:MM
-    // without pulling in chrono.  Simple arithmetic only.
-    let secs = ts.max(0) as u64;
-    let days_since_epoch = secs / 86400;
-    let time_of_day = secs % 86400;
-    let hh = time_of_day / 3600;
-    let mm = (time_of_day % 3600) / 60;
-
-    // Gregorian calendar calculation (Tomohiko Sakamoto's algorithm variant).
-    let z = days_since_epoch + 719468;
-    let era = z / 146097;
-    let doe = z % 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-
-    format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}")
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +141,7 @@ pub async fn list(
             let mut row = vec![
                 s.name.clone(),
                 s.current_version.to_string(),
-                fmt_timestamp(s.updated_at),
+                output::fmt_timestamp(s.updated_at),
                 from,
             ];
             if reveal {
@@ -296,7 +268,7 @@ pub async fn delete(
     // Confirmation handling.
     if !yes {
         // If not a tty, refuse.
-        if !is_tty() {
+        if !output::is_tty() {
             return Err(CliError::Usage(
                 "refusing to delete without --yes on a non-interactive terminal".into(),
             ));
@@ -324,22 +296,4 @@ pub async fn delete(
         eprintln!("deleted {name}");
     }
     Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// TTY detection
-// ---------------------------------------------------------------------------
-
-fn is_tty() -> bool {
-    #[cfg(unix)]
-    {
-        // SAFETY: isatty() has no preconditions — safe to call with any fd.
-        #[allow(unsafe_code)]
-        let result = unsafe { libc::isatty(libc::STDIN_FILENO) != 0 };
-        result
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
 }

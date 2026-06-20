@@ -517,6 +517,7 @@ dependencies = [
  "dirs",
  "libc",
  "predicates",
+ "rcgen",
  "serde",
  "serde_json",
  "tempfile",

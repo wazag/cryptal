@@ -42,9 +42,16 @@ See [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) f
 |---|---|---|
 | 2.A | Import resolution | Done (shipped as 1.C3); personal overrides through imports pending (#39) |
 | 2.D | `cryptal` CLI (MVP): status/login/logout/init, secrets get\|set\|list\|delete, run, export | Done |
+| 2.D cut 2 | `cryptal` CLI management surface: projects, environments, folders, tags, imports, audit, identities, identity-kinds, tokens | Done |
 | 2.B | References (secret value referencing other secrets) | Planned |
 | 2.C | Fine-grained per-resource RBAC (resource segment of capability enforced) | Planned |
-| CLI cut 2 | Full management surface: project/env/folder/tag/identity/token CRUD in the CLI | Planned |
+
+The MVP (2.D) and management surface (2.D cut 2) together make the CLI
+self-sufficient: every resource that the daemon exposes can now be managed
+without the Python SDK or direct HTTP calls.
+
+Remaining Phase 2 work: 2.B (references), 2.C (RBAC), and issue #39
+(personal-secret overrides through `run`/`export` import resolution).
 
 ## Phase 3 — Web UI (planned)
 

@@ -2,7 +2,7 @@
 
 Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK, and a native `cryptal` CLI.
 
-**Status:** Phase 1 complete (1.A through 1.E). Phase 2.D adds the `cryptal` CLI (status/login/logout/init, secrets get/set/list/delete, run, export). There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
+**Status:** Phase 1 complete (1.A through 1.E). Phase 2.D adds the `cryptal` CLI: an MVP (status/login/logout/init, secrets get/set/list/delete, run, export) plus a full management surface (projects, environments, folders, tags, imports, identities, identity-kinds, tokens, audit). There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
 
 Full documentation in `docs/` — see [docs/index.md](docs/index.md).
 

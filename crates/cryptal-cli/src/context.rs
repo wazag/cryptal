@@ -154,6 +154,30 @@ pub fn resolve(
     ))
 }
 
+/// Resolve just the project slug from flags, env var, or `.cryptal`.
+///
+/// Does not require an environment to be set — use this for commands that
+/// operate on a project but don't need a specific environment (e.g. `environments list`).
+pub fn resolve_project(
+    flag_project: Option<&str>,
+    env_lookup: impl Fn(&str) -> Option<String>,
+    cwd: &Path,
+) -> Result<String, CliError> {
+    let dot = find_dot_cryptal(cwd).map(|(_, dc)| dc).unwrap_or_default();
+    let env_project = env_lookup("CRYPTAL_PROJECT");
+    let (project, _) = pick(
+        flag_project,
+        env_project.as_deref(),
+        dot.project.as_deref(),
+        None,
+    );
+    project
+        .ok_or_else(|| {
+            CliError::Usage("no project context — pass --project/-p or run `cryptal init`".into())
+        })
+        .map(|s| s.to_string())
+}
+
 /// Pick the highest-precedence non-None value (flag > env > dotfile > default)
 /// and report the source.
 fn pick<'a>(
