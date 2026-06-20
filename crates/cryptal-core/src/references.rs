@@ -197,7 +197,7 @@ impl Storage {
     ) -> crate::Result<SecretWithValue> {
         let folder = FolderPath::parse(path)?;
         let base = if resolve {
-            self.get_secret_resolved(project, env, &folder, name, viewer)?
+            self.get_secret_resolved(project, env, &folder, name, viewer, false)?
                 .0
         } else {
             self.get_secret(project, env, &folder, name, false, false)?

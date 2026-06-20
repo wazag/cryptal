@@ -134,6 +134,30 @@ impl Storage {
         include_tags: bool,
         include_imports: bool,
     ) -> Result<SecretWithValue> {
+        self.get_secret_with_viewer(
+            project_slug,
+            env_slug,
+            path,
+            name,
+            include_tags,
+            include_imports,
+            None,
+        )
+    }
+
+    /// Like `get_secret` but additionally overlays the viewer's personal secrets when
+    /// `include_imports=true`. When `include_imports=false`, the viewer param is ignored
+    /// (use `get_secret_resolved` for the single-secret personal-shadow path).
+    pub fn get_secret_with_viewer(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        name: &str,
+        include_tags: bool,
+        include_imports: bool,
+        viewer: Option<&str>,
+    ) -> Result<SecretWithValue> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let pdk = {
@@ -156,6 +180,7 @@ impl Storage {
                     &path_string,
                     include_tags,
                     &[],
+                    viewer,
                     &mut visited,
                 )?;
                 Ok(all.into_iter().find(|s| s.name == name))
@@ -227,6 +252,32 @@ impl Storage {
         filter_tags: &[String],
         include_imports: bool,
     ) -> Result<Vec<SecretWithValue>> {
+        self.list_secrets_with_viewer(
+            project_slug,
+            env_slug,
+            path,
+            recursive,
+            include_tags,
+            filter_tags,
+            include_imports,
+            None,
+        )
+    }
+
+    /// Like `list_secrets` but additionally overlays the viewer's personal secrets when
+    /// `include_imports=true`. When `include_imports=false`, `viewer` is ignored.
+    #[allow(clippy::too_many_arguments)]
+    pub fn list_secrets_with_viewer(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        path: &FolderPath,
+        recursive: bool,
+        include_tags: bool,
+        filter_tags: &[String],
+        include_imports: bool,
+        viewer: Option<&str>,
+    ) -> Result<Vec<SecretWithValue>> {
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         // Validate path resolves (gives 404 cleanly even when recursive).
         self.resolve_folder_id_for(&env_id, path)?;
@@ -239,7 +290,7 @@ impl Storage {
 
         self.with_conn(|c| {
             if !include_imports {
-                // 1.C2 fast path — unchanged.
+                // Fast path — unchanged, viewer ignored (personal+imports requires both axes).
                 let rows = list_candidate_secrets(c, &env_id, path, recursive, filter_tags)?;
                 let mut out = Vec::with_capacity(rows.len());
                 for (id, folder_id, fpath, name, ct, nonce, version, created_at, updated_at) in rows
@@ -282,6 +333,7 @@ impl Storage {
                         &folder_path,
                         include_tags,
                         filter_tags,
+                        viewer,
                         &mut visited,
                     )?;
                     out.extend(resolved);
@@ -907,8 +959,20 @@ impl Storage {
     }
 
     /// Personal-shadows-shared resolver. Returns (secret, is_personal).
-    /// viewer=Some(id) with a personal override → that override (true).
-    /// Else the shared value (false). viewer=None → shared only.
+    ///
+    /// When `include_imports=false` (existing behavior):
+    ///   - viewer=Some(id) with a personal override → that override (is_personal=true).
+    ///   - Else the local shared value (is_personal=false).
+    ///   - viewer=None → shared only.
+    ///
+    /// When `include_imports=true` (new #39 composition):
+    ///   - Walks the full import graph via `resolve_secrets_at` with the viewer overlaid
+    ///     at each folder, then picks `name`. The result is the effective value after
+    ///     personal-shadows-shared at each source location, carried through imports.
+    ///   - `is_personal` reflects whether the winning entry was a personal override.
+    ///
+    /// Precedence (full composition):
+    ///   local personal > local shared > imported personal > imported shared
     pub fn get_secret_resolved(
         &self,
         project_slug: &str,
@@ -916,7 +980,67 @@ impl Storage {
         path: &FolderPath,
         name: &str,
         viewer_identity_id: Option<&str>,
+        include_imports: bool,
     ) -> Result<(SecretWithValue, bool)> {
+        if include_imports {
+            // Compose personal + imports via the import resolver.
+            let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
+            let folder_id = self.resolve_folder_id_for(&env_id, path)?;
+            let pdk = {
+                let kms = self.kms_key().clone();
+                let pid = project_id.clone();
+                self.with_conn(|c| self.pdk_cache().get_or_load(c, &kms, &pid))?
+            };
+            let aead = Aead256::new(&pdk);
+            let path_string = path.as_str().to_string();
+
+            let found = self.with_conn(|c| {
+                let mut visited = std::collections::HashSet::new();
+                let all = resolve_secrets_at(
+                    c,
+                    &aead,
+                    &env_id,
+                    &folder_id,
+                    &path_string,
+                    false,
+                    &[],
+                    viewer_identity_id,
+                    &mut visited,
+                )?;
+                Ok(all.into_iter().find(|s| s.name == name))
+            })?;
+
+            return match found {
+                Some(sec) => {
+                    // Determine is_personal: if viewer provided, check whether the winning
+                    // value came from a personal override. We detect this by checking whether
+                    // a personal secret for this name exists at the winning folder.
+                    let is_personal = if let Some(owner) = viewer_identity_id {
+                        self.with_conn(|c| {
+                            let winning_folder_id = &sec.folder_id;
+                            let count: i64 = c.query_row(
+                                "SELECT COUNT(*) FROM secret
+                                  WHERE folder_id = ?1 AND name = ?2
+                                    AND type = 'personal' AND owner_identity_id = ?3",
+                                params![winning_folder_id, name, owner],
+                                |r| r.get(0),
+                            )?;
+                            Ok(count > 0)
+                        })?
+                    } else {
+                        false
+                    };
+                    Ok((sec, is_personal))
+                }
+                None => Err(CoreError::NotFound(format!(
+                    "secret:{}/{}",
+                    path.as_str(),
+                    name
+                ))),
+            };
+        }
+
+        // include_imports=false — original single-secret personal-shadow path.
         if let Some(owner) = viewer_identity_id {
             match self.get_personal_secret(project_slug, env_slug, path, name, owner) {
                 Ok(sec) => return Ok((sec, true)),
@@ -1240,6 +1364,14 @@ fn validate_secret_name(name: &str) -> Result<()> {
 
 use std::collections::{HashMap, HashSet};
 
+/// Precedence (highest to lowest) within a single folder:
+///   1. viewer's personal secret (local personal)
+///   2. shared secret (local shared)
+///
+/// Across the import graph:
+///   3. local (personal-or-shared) > imported (personal-or-shared at the source folder)
+///
+/// `viewer=None` → shared-only (byte-for-byte identical to pre-#39 behavior).
 #[allow(clippy::too_many_arguments)]
 fn resolve_secrets_at(
     conn: &rusqlite::Connection,
@@ -1249,6 +1381,7 @@ fn resolve_secrets_at(
     folder_path: &str,
     include_tags: bool,
     filter_tags: &[String],
+    viewer: Option<&str>,
     visited: &mut HashSet<(String, String)>,
 ) -> Result<Vec<SecretWithValue>> {
     if !visited.insert((env_id.to_string(), folder_id.to_string())) {
@@ -1259,7 +1392,7 @@ fn resolve_secrets_at(
 
     let mut by_name: HashMap<String, SecretWithValue> = HashMap::new();
 
-    // 1. Local secrets (seed first so they always win via entry().or_insert()).
+    // 1. Local shared secrets (seed first; personal overlay below will replace by name).
     let local_rows = list_local_secrets_in_folder(conn, folder_id, filter_tags)?;
     for (id, name, ct, nonce, version, created_at, updated_at) in local_rows {
         let aad = aad_secret_value(&id, version as u32);
@@ -1286,7 +1419,37 @@ fn resolve_secrets_at(
         by_name.insert(name, secret);
     }
 
-    // 2. Imports DESC by position (first writer wins → highest position wins among imports).
+    // 2. Viewer's personal secrets — overlay (insert or replace) at this folder.
+    //    Personal secrets always shadow the same-named shared secret at this location.
+    //    Personal-only secrets (no shared counterpart) surface for the viewer, nobody else.
+    //    This must happen BEFORE the import loop so that a local personal secret is never
+    //    overwritten by an import.
+    if let Some(owner) = viewer {
+        let personal_rows = list_personal_secrets_in_folder(conn, aead, folder_id, owner)?;
+        for (name, value, version, created_at, updated_at) in personal_rows {
+            // Personal always wins over same-named shared at this folder (insert or replace).
+            // Personal-only secrets (no shared counterpart) appear only for this viewer.
+            by_name.insert(
+                name.clone(),
+                SecretWithValue {
+                    id: String::new(), // personal secrets surface value only in resolved view
+                    folder_id: folder_id.to_string(),
+                    path: folder_path.to_string(),
+                    name,
+                    value,
+                    current_version: version,
+                    created_at,
+                    updated_at,
+                    tags: Vec::new(),
+                    imported_from: None,
+                },
+            );
+        }
+    }
+
+    // 3. Imports DESC by position (first writer wins → highest position wins among imports).
+    //    Local (personal-or-shared) always wins over imports because by_name is already seeded
+    //    and we use entry().or_insert() here.
     let imports = crate::storage::imports::list_imports_for_folder(conn, folder_id)?;
 
     for imp in imports {
@@ -1324,6 +1487,7 @@ fn resolve_secrets_at(
                 &tf_path,
                 include_tags,
                 filter_tags,
+                viewer,
                 visited,
             )?;
             for mut sub_secret in sub {
@@ -1338,6 +1502,47 @@ fn resolve_secrets_at(
     }
 
     Ok(by_name.into_values().collect())
+}
+
+/// `(name, plaintext_value, version, created_at, updated_at)`
+type PersonalSecretRow = (String, String, i64, i64, i64);
+
+/// Read all personal secrets for `owner` in `folder_id`, decrypting each with the correct AAD.
+fn list_personal_secrets_in_folder(
+    conn: &rusqlite::Connection,
+    aead: &Aead256,
+    folder_id: &str,
+    owner: &str,
+) -> Result<Vec<PersonalSecretRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, name, value_ct, value_nonce, current_version, created_at, updated_at
+           FROM secret
+          WHERE folder_id = ?1 AND type = 'personal' AND owner_identity_id = ?2
+          ORDER BY name",
+    )?;
+    let raw = stmt
+        .query_map(params![folder_id, owner], |r| {
+            Ok((
+                r.get::<_, String>(0)?,  // id
+                r.get::<_, String>(1)?,  // name
+                r.get::<_, Vec<u8>>(2)?, // value_ct
+                r.get::<_, Vec<u8>>(3)?, // value_nonce
+                r.get::<_, i64>(4)?,     // current_version
+                r.get::<_, i64>(5)?,     // created_at
+                r.get::<_, i64>(6)?,     // updated_at
+            ))
+        })?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    let mut out = Vec::with_capacity(raw.len());
+    for (id, name, ct, nonce, version, created_at, updated_at) in raw {
+        let aad = aad_secret_value(&id, version as u32);
+        let pt = aead.open(&ct, &nonce, &aad)?;
+        let value = String::from_utf8(pt)
+            .map_err(|_| CoreError::Crypto("secret plaintext is not valid UTF-8".into()))?;
+        out.push((name, value, version, created_at, updated_at));
+    }
+    Ok(out)
 }
 
 type LocalSecretRow = (String, String, Vec<u8>, Vec<u8>, i64, i64, i64);
