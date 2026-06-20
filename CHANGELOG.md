@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **RBAC — roles + project membership** — four predefined roles (`owner`, `admin`,
+  `member`, `viewer`) with enforcement on every TCP request. Role assignments are
+  per-identity and optionally scoped to a project. V007 migration bootstraps existing
+  identities as instance owners; new identities receive no role by default (deny-by-default).
+- **Members management API** — `POST/GET/DELETE /v1/projects/{p}/members` and
+  `POST/GET/DELETE /v1/members` (instance scope). All routes require `members:*:admin`.
+  Returns `RoleAssignmentDto` with project slug (not internal ID).
+- **`cryptal members`** CLI subcommand — `assign`, `list`, `remove` with `--project`
+  (optional, omit for instance scope), `--role`, `--identity`, `--yes`.
+- **Python `client.members`** — `MembersAPI` with `assign(...)`, `list(...)`, `remove(...)`.
 - **`cryptal` CLI (MVP)** — `status`, `login`, `logout`, `init`, `secrets get|set|list|delete`, `run`, `export`. Local-first (zero-config over UDS with daemon auto-spawn); `cryptal login` for remote TCP targets. See [docs/cli.md](docs/cli.md).
 - **cryptal CLI management subcommands (cut 2)** — `projects`, `environments` (alias `env`), `folders`, `tags`, `imports`, `audit`, `identities`, `identity-kinds`, `tokens`. Together with the MVP, the CLI is now self-sufficient for all day-to-day secret and resource management tasks. See [docs/cli.md](docs/cli.md).
 
