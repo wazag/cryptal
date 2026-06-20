@@ -12,7 +12,6 @@ from pathlib import Path
 
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # SDK tests
 # ---------------------------------------------------------------------------
@@ -70,9 +69,11 @@ def test_expand_absolute_path_reference(ref_daemon):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows support lands in phase 1.E")
 def test_expand_composes_with_resolve(ref_daemon):
-    """expand=True with resolve=True still works (uses expanded shared value when no personal override)."""
+    """expand=True + resolve=True: uses expanded shared value when no personal override."""
     c = ref_daemon
-    result = c.secrets.get("reftest", "dev", path="/svc", name="URL", expand=True, resolve=True)
+    result = c.secrets.get(
+        "reftest", "dev", path="/svc", name="URL", expand=True, resolve=True
+    )
     # No personal secret → same as shared expanded
     assert result["value"] == "db.internal"
 
