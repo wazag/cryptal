@@ -541,7 +541,10 @@ mod identity_dto_tests {
             new_root_key: Some("mysupersecretkey==".to_string()),
         };
         let dbg = format!("{r:?}");
-        assert!(!dbg.contains("mysupersecretkey"), "key must not appear: {dbg}");
+        assert!(
+            !dbg.contains("mysupersecretkey"),
+            "key must not appear: {dbg}"
+        );
         assert!(dbg.contains("redacted"), "must have redacted marker: {dbg}");
     }
 
