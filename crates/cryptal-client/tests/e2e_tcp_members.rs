@@ -138,17 +138,14 @@ fn assert_403(err: cryptal_client::ClientError) {
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
-/// Owner identity with `*:*:*` token can POST and GET members routes → 200.
+/// A project `admin` can POST and GET the members routes on its own project → 200.
 ///
-/// Note: Role::Admin has `members:*:admin` but the RouteCapabilityTable stores
-/// path templates (e.g. `/v1/projects/{project}/members`) and the middleware
-/// does an exact key lookup against the real request path — so the annotation
-/// misses for parameterised routes and falls back to the HTTP-verb default
-/// (POST → Write, GET → Read).  Role::Owner carries `*:*:*` which covers every
-/// action, so it is the correct role to use here until the path-template
-/// matching is upgraded.
+/// `Role::Admin` carries `members:*:*` (wildcard action), so it satisfies the
+/// members routes whether the daemon resolves them to the explicit
+/// `members:admin` capability or, via the HTTP-verb fallback, to
+/// `members:{read,write,delete}`.
 #[tokio::test]
-async fn project_admin_can_assign_member_via_tcp() {
+async fn project_admin_can_manage_members_via_tcp() {
     let tls_dir = tempdir().unwrap();
     let data_dir = tempdir().unwrap();
     let sock_dir = tempdir().unwrap();
@@ -173,10 +170,11 @@ async fn project_admin_can_assign_member_via_tcp() {
         .await
         .unwrap();
 
-    // Assign Owner role at instance scope (wildcard *:*:* covers members:*:*).
+    // Assign the Admin role on this project — admin carries `members:*:*`,
+    // which is exactly what's needed to manage members on its own project.
     open_storage(&h)
-        .assign_role(&admin_ident.id, None, Role::Owner, None)
-        .expect("assign owner role");
+        .assign_role(&admin_ident.id, Some("proj-admin"), Role::Admin, None)
+        .expect("assign admin role");
 
     // The target identity to be assigned.
     let target_ident = uds
@@ -186,7 +184,7 @@ async fn project_admin_can_assign_member_via_tcp() {
 
     let client = tcp_client(&h, &admin_mint.token);
 
-    // POST /v1/projects/proj-admin/members → 200 (owner has *:*:*).
+    // POST /v1/projects/proj-admin/members → 200 (admin has members:*:*).
     let dto = client
         .assign_member(Some("proj-admin"), &target_ident.id, "viewer")
         .await

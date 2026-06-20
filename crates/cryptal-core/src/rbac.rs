@@ -77,7 +77,11 @@ pub fn role_capabilities(role: Role) -> Vec<Capability> {
             cap("imports:*:write"),
             cap("imports:*:delete"),
             cap("audit:*:read"),
-            cap("members:*:admin"),
+            // Full membership management. A wildcard action (not just `admin`)
+            // so the member routes are permitted whether the daemon resolves
+            // them to the explicit `members:admin` capability or, via the
+            // HTTP-verb fallback, to `members:{read,write,delete}`.
+            cap("members:*:*"),
         ],
 
         // Member: read/write/delete secrets + read structural resources.
@@ -136,11 +140,10 @@ mod tests {
     // ── Admin ────────────────────────────────────────────────────────────────
 
     #[test]
-    fn admin_has_members_admin() {
-        assert!(
-            has(Role::Admin, "members:*:admin"),
-            "admin must manage members"
-        );
+    fn admin_has_members_management() {
+        // Wildcard action so admin can manage members whether the route resolves
+        // to `members:admin` or to the HTTP-verb default `members:{read,write,delete}`.
+        assert!(has(Role::Admin, "members:*:*"), "admin must manage members");
     }
 
     #[test]

@@ -85,8 +85,8 @@ fn admin_capabilities_exact() {
     // Audit: read only.
     assert!(caps.contains(&"audit:*:read".to_string()));
     assert!(!caps.contains(&"audit:*:write".to_string()));
-    // Members management.
-    assert!(caps.contains(&"members:*:admin".to_string()));
+    // Members management (wildcard action).
+    assert!(caps.contains(&"members:*:*".to_string()));
     // No identity/token management.
     assert!(!caps.iter().any(|c| c.starts_with("identities:")));
     assert!(!caps.iter().any(|c| c.starts_with("tokens:")));
@@ -421,10 +421,10 @@ fn instance_and_project_roles_union() {
     let caps = s.effective_capabilities(&id, Some(&proj)).unwrap();
     let cap_strings: Vec<String> = caps.iter().map(|c| c.as_string()).collect();
 
-    // From Viewer (instance): audit:*:read (etc.) AND from Admin (project): members:*:admin
+    // From Viewer (instance): audit:*:read (etc.) AND from Admin (project): members:*:*
     assert!(
-        cap_strings.contains(&"members:*:admin".to_string()),
-        "admin role's members:*:admin missing: {cap_strings:?}"
+        cap_strings.contains(&"members:*:*".to_string()),
+        "admin role's members:*:* missing: {cap_strings:?}"
     );
     assert!(
         cap_strings.contains(&"secrets:*:read".to_string()),
