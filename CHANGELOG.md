@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Secret references (`${...}` expansion)** — secret values can embed references
+  to other secrets in the same project using `${NAME}`, `${/path/NAME}`,
+  `${env:NAME}`, or `${env:/path/NAME}` syntax. Expansion is opt-in at read time
+  (`expand=true` on the API, `--expand` on the CLI, `expand=True` in Python SDK);
+  stored values are never mutated. `$${...}` escapes to a literal `${...}`.
+  Errors on unresolved references, cycles, or depth > 32.
+  CLI: `cryptal secrets get --expand`, `cryptal run --expand`, `cryptal export --expand`.
+  Python: `client.secrets.get(..., expand=True)`.
+  See [docs/references.md](docs/references.md).
 - **RBAC — roles + project membership** — four predefined roles (`owner`, `admin`,
   `member`, `viewer`) with enforcement on every TCP request. Role assignments are
   per-identity and optionally scoped to a project. V007 migration bootstraps existing

@@ -263,6 +263,10 @@ struct SecretsGetArgs {
     /// Use the import-resolved view.
     #[arg(long)]
     imports: bool,
+
+    /// Expand `${...}` secret references in the returned value.
+    #[arg(long)]
+    expand: bool,
 }
 
 #[derive(Parser)]
@@ -304,6 +308,10 @@ struct RunArgs {
     #[arg(long)]
     imports: bool,
 
+    /// Expand `${...}` secret references in injected values.
+    #[arg(long)]
+    expand: bool,
+
     /// Command and arguments to execute.
     #[arg(last = true, required = true)]
     cmd: Vec<String>,
@@ -320,6 +328,10 @@ struct ExportArgs {
     /// Use the import-resolved view.
     #[arg(long)]
     imports: bool,
+
+    /// Expand `${...}` secret references in exported values.
+    #[arg(long)]
+    expand: bool,
 
     /// Output format.
     #[arg(long, default_value = "dotenv", value_enum)]
@@ -900,6 +912,7 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 cli.path.as_deref().unwrap_or("/"),
                 args.recursive,
                 args.imports,
+                args.expand,
                 &args.cmd,
             )
             .await
@@ -912,6 +925,7 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 cli.path.as_deref().unwrap_or("/"),
                 args.recursive,
                 args.imports,
+                args.expand,
                 args.format,
             )
             .await
@@ -1067,7 +1081,16 @@ async fn dispatch_secrets(
             .await
         }
         SecretsCmd::Get(args) => {
-            commands::secrets::get(project, env, path, &args.name, args.imports, json).await
+            commands::secrets::get(
+                project,
+                env,
+                path,
+                &args.name,
+                args.imports,
+                args.expand,
+                json,
+            )
+            .await
         }
         SecretsCmd::Set(args) => {
             commands::secrets::set(

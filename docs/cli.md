@@ -281,7 +281,7 @@ cryptal secrets list --recursive --imports
 Print a secret's value to stdout.
 
 ```
-cryptal secrets get <NAME> [--imports] [--json]
+cryptal secrets get <NAME> [--expand] [--imports] [--json]
 ```
 
 The value is printed with a single trailing newline and no other decoration,
@@ -290,6 +290,12 @@ making it suitable for shell capture:
 ```bash
 DB_URL=$(cryptal secrets get DATABASE_URL)
 ```
+
+| Flag | Description |
+|---|---|
+| `--expand` | Expand `${...}` secret references in the returned value. See [References](references.md) |
+| `--imports` | Use the import-resolved view (`include_imports=true`) |
+| `--json` | Output the full object as JSON |
 
 With `--json`, the full object is printed (includes `name`, `path`,
 `current_version`, `updated_at`, `value`, `imported_from`, `is_personal`).
@@ -302,6 +308,9 @@ to stderr.
 ```bash
 # Capture value into a variable
 DB_URL=$(cryptal secrets get DATABASE_URL)
+
+# Expand ${...} references in the returned value
+cryptal secrets get DB_URL --expand
 
 # Include import-resolved view
 cryptal secrets get MY_SECRET --imports
@@ -361,7 +370,7 @@ cryptal secrets delete OLD_SECRET --yes
 Fetch secrets and exec a command with them injected as environment variables.
 
 ```
-cryptal run [--recursive] [--imports] -- <CMD> [ARGS…]
+cryptal run [--recursive] [--imports] [--expand] -- <CMD> [ARGS…]
 ```
 
 Secrets are fetched at the resolved path and merged on top of the current
@@ -377,11 +386,16 @@ transformation). Two validation rules apply before execution:
   conflict error (exit 5) listing every conflicting name. A future release
   will add conflict-resolution policies.
 
+With `--expand`, each secret's value is expanded (resolving `${...}` references)
+before being injected into the child process environment.
+See [References](references.md).
+
 **Example:**
 
 ```bash
 cryptal run -- node app.js
 cryptal run --recursive --imports -- python manage.py runserver
+cryptal run --expand -- node app.js
 ```
 
 **Known limitation:** `run` uses the shared import-resolved view. Per-identity
@@ -394,13 +408,14 @@ personal secret overrides are not applied through imports (issue #39).
 Print secrets in a scriptable format.
 
 ```
-cryptal export [--recursive] [--imports] [--format dotenv|shell|json]
+cryptal export [--recursive] [--imports] [--expand] [--format dotenv|shell|json]
 ```
 
 | Flag | Default | Description |
 |---|---|---|
 | `--recursive` | off | Include secrets from sub-folders |
 | `--imports` | off | Use the import-resolved view |
+| `--expand` | off | Expand `${...}` references in exported values. See [References](references.md) |
 | `--format` | `dotenv` | Output format: `dotenv`, `shell`, or `json` |
 
 **Formats:**

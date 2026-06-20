@@ -23,6 +23,8 @@ struct GetQuery {
     include_imports: bool,
     #[serde(default)]
     resolve: bool,
+    #[serde(default)]
+    expand: bool,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +186,13 @@ async fn get_one(
     Query(q): Query<GetQuery>,
 ) -> Result<Json<SecretWithValueDto>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
+    if q.expand {
+        let viewer = identity.as_ref().map(|e| e.0.id.as_str());
+        let sec = s
+            .storage
+            .get_secret_expanded(&project, &env, &q.path, &name, q.resolve, viewer)?;
+        return Ok(Json(to_dto(sec, false)));
+    }
     if q.resolve {
         let viewer = identity.as_ref().map(|e| e.0.id.as_str());
         let (sec, is_personal) = s

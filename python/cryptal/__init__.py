@@ -139,7 +139,10 @@ class SecretsAPI:
         include_tags: bool = False,
         include_imports: bool = False,
         resolve: bool = False,
+        expand: bool = False,
     ) -> dict[str, Any]:
+        if expand:
+            return self.native.get_secret_expanded(project, env, path, name, resolve)
         if resolve:
             return self.native.get_secret_resolved(project, env, path, name)
         return self.native.get_secret(project, env, path, name, include_tags, include_imports)

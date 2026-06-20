@@ -4,6 +4,7 @@ pub mod error;
 pub mod migrations;
 pub mod path;
 pub mod rbac;
+pub mod references;
 pub mod storage;
 pub use domain::{
     AccessTokenMeta, AccessTokenMint, Action, AuditEvent, AuthOutcome, Capability, Environment,
@@ -13,4 +14,5 @@ pub use domain::{
 pub use error::{CoreError, Result};
 pub use path::FolderPath;
 pub use rbac::{Role, role_capabilities};
+pub use references::{Reference, parse_reference};
 pub use storage::Storage;

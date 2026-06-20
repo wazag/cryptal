@@ -115,6 +115,14 @@ class Client:
     def get_secret_resolved(
         self, project: str, env: str, path: str, name: str
     ) -> dict[str, Any]: ...
+    def get_secret_expanded(
+        self,
+        project: str,
+        env: str,
+        path: str,
+        name: str,
+        resolve: bool = False,
+    ) -> dict[str, Any]: ...
 
     # Personal secrets
     def put_personal_secret(
