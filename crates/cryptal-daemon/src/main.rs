@@ -142,7 +142,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(tokens::router(&state.cap_table))
         .merge(audit::router())
         .merge(members::router(&state.cap_table))
-        .merge(events::router());
+        .merge(events::router())
+        .merge(admin::router());
 
     // ---- UDS (unix only) ----
     #[cfg(unix)]
