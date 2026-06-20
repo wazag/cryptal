@@ -11,6 +11,7 @@ use cryptal_proto::{
     SecretDto, SecretVersionMetaDto, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
     UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest,
     UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    AssignRoleRequest, ListMembersResponse, RoleAssignmentDto,
 };
 use utoipa::{
     OpenApi,
@@ -99,6 +100,13 @@ impl utoipa::Modify for BearerAuth {
         crate::tokens::mint,
         crate::tokens::list,
         crate::tokens::revoke,
+        // Members
+        crate::members::assign_project,
+        crate::members::list_project,
+        crate::members::remove_project,
+        crate::members::assign_instance,
+        crate::members::list_instance,
+        crate::members::remove_instance,
         // Audit
         crate::audit::list_events,
         // Events
@@ -153,6 +161,9 @@ impl utoipa::Modify for BearerAuth {
             ListAccessTokensResponse,
             AuditEventDto,
             ListAuditEventsResponse,
+            AssignRoleRequest,
+            RoleAssignmentDto,
+            ListMembersResponse,
         )
     ),
     tags(
@@ -167,6 +178,7 @@ impl utoipa::Modify for BearerAuth {
         (name = "IdentityKinds", description = "Identity kind management"),
         (name = "Identities", description = "Identity management"),
         (name = "Tokens", description = "Access token management"),
+        (name = "Members", description = "RBAC role assignment management"),
         (name = "Audit", description = "Audit log"),
         (name = "Events", description = "Server-Sent Events stream"),
     ),
