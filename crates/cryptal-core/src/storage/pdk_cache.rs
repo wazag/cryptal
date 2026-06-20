@@ -49,6 +49,13 @@ impl PdkCache {
         let mut guard = self.inner.lock().expect("pdk cache mutex poisoned");
         guard.pop(project_id);
     }
+
+    /// Evict every cached DEK. Used after KMS key rotation so that the next
+    /// PDK lookup re-unwraps using the new KMS key.
+    pub fn clear(&self) {
+        let mut guard = self.inner.lock().expect("pdk cache mutex poisoned");
+        guard.clear();
+    }
 }
 
 #[cfg(test)]
