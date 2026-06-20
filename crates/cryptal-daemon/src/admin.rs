@@ -21,9 +21,9 @@ pub fn router() -> Router<AppState> {
 
 async fn rotate_kms_key(
     State(state): State<AppState>,
-    Extension(identity): Extension<Identity>,
+    identity: Option<Extension<Identity>>,
 ) -> Result<(StatusCode, Json<RotateKmsResponse>), ApiError> {
-    let actor = Some(identity.id.as_str());
+    let actor = identity.as_ref().map(|e| e.0.id.as_str());
     let rotated_projects = state.storage.rotate_kms_key(actor)?;
     Ok((
         StatusCode::OK,
@@ -33,7 +33,7 @@ async fn rotate_kms_key(
 
 async fn rotate_root_key(
     State(state): State<AppState>,
-    Extension(identity): Extension<Identity>,
+    identity: Option<Extension<Identity>>,
     Json(body): Json<RotateRootKeyRequest>,
 ) -> Result<(StatusCode, Json<RotateRootKeyResponse>), ApiError> {
     let new_rk = match body.new_root_key {
@@ -42,7 +42,7 @@ async fn rotate_root_key(
         None => Key32::random(),
     };
 
-    let actor = Some(identity.id.as_str());
+    let actor = identity.as_ref().map(|e| e.0.id.as_str());
     state.storage.rotate_root_key(new_rk.clone(), actor)?;
 
     let response = match &state.root_key_source {
@@ -65,8 +65,9 @@ async fn rotate_root_key(
             }
         }
         RootKeySource::Env => {
+            let actor_id = actor.unwrap_or("<uds>");
             tracing::warn!(
-                actor_id = %identity.id,
+                actor_id = %actor_id,
                 "root key rotated but cannot be persisted \
                  (loaded from CRYPTAL_ROOT_KEY env); \
                  operator must update CRYPTAL_ROOT_KEY and restart the daemon"
