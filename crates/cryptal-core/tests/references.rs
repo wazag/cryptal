@@ -284,3 +284,62 @@ fn sibling_refs_no_false_cycle() {
         .unwrap();
     assert_eq!(sec.value, "aval and bval");
 }
+
+#[test]
+fn depth_cap_exceeded_errors() {
+    let (_dir, s) = store();
+    // A long non-cyclic chain S0 -> S1 -> ... -> S40 (all distinct, so cycle
+    // detection never fires); expanding S0 must hit the depth cap (32) first.
+    for i in 0..40 {
+        let value = format!("${{S{}}}", i + 1);
+        s.put_secret(
+            "myapp",
+            "dev",
+            &FolderPath::root(),
+            &format!("S{i}"),
+            &value,
+            None,
+            None,
+        )
+        .unwrap();
+    }
+    s.put_secret("myapp", "dev", &FolderPath::root(), "S40", "x", None, None)
+        .unwrap();
+    let err = s
+        .get_secret_expanded("myapp", "dev", "/", "S0", false, None)
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("depth"),
+        "expected depth-cap error, got: {err}"
+    );
+}
+
+#[test]
+fn bare_env_ref_resolves_in_other_env_same_folder() {
+    let (_dir, s) = store();
+    // Bare `${env:NAME}` form: different env, the referrer's folder (root here).
+    s.put_secret(
+        "myapp",
+        "staging",
+        &FolderPath::root(),
+        "TOKEN",
+        "stg-secret",
+        None,
+        None,
+    )
+    .unwrap();
+    s.put_secret(
+        "myapp",
+        "dev",
+        &FolderPath::root(),
+        "REF",
+        "${staging:TOKEN}",
+        None,
+        None,
+    )
+    .unwrap();
+    let sec = s
+        .get_secret_expanded("myapp", "dev", "/", "REF", false, None)
+        .unwrap();
+    assert_eq!(sec.value, "stg-secret");
+}
