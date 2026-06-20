@@ -1,5 +1,6 @@
 use assert_cmd::cargo::CommandCargoExt;
 use cryptal_client::Client;
+use cryptal_core::{Role, Storage, crypto::Key32};
 use std::{net::TcpListener, path::PathBuf, process::Command, time::Duration};
 use tempfile::tempdir;
 
@@ -61,7 +62,8 @@ async fn personal_secret_shadows_shared_over_tcp() {
     let (cert_path, key_path) = gen_cert(&cert_dir);
     let sock = dir.path().join("c.sock");
     let port = free_port();
-    let rk_b64 = cryptal_core::crypto::Key32::random().to_base64();
+    let root_key = Key32::random();
+    let rk_b64 = root_key.to_base64();
 
     let mut child = Command::cargo_bin("cryptal-daemon")
         .unwrap()
@@ -97,6 +99,18 @@ async fn personal_secret_shadows_shared_over_tcp() {
         .mint_token(&b.id, &["*:*:*".to_string()], None)
         .await
         .unwrap();
+
+    // Assign member role on the project to both identities so they can
+    // read/write secrets over TCP.
+    {
+        let storage = Storage::open(data_dir.join("cryptal.db"), root_key).expect("open storage");
+        storage
+            .assign_role(&a.id, Some("myapp"), Role::Member, None)
+            .expect("assign alice member role");
+        storage
+            .assign_role(&b.id, Some("myapp"), Role::Member, None)
+            .expect("assign bob member role");
+    }
 
     let alice = Client::tcp(&format!("https://127.0.0.1:{port}"))
         .token(&a_tok.token)

@@ -1,5 +1,6 @@
 use assert_cmd::cargo::CommandCargoExt;
 use cryptal_client::Client;
+use cryptal_core::{Role, Storage, crypto::Key32};
 use rusqlite::Connection;
 use std::{net::TcpListener, path::PathBuf, process::Command, time::Duration};
 use tempfile::tempdir;
@@ -62,7 +63,8 @@ async fn tcp_full_audit_trail_captures_authenticated_actor() {
     let (cert_path, key_path) = gen_cert(&cert_dir);
     let sock = dir.path().join("c.sock");
     let port = free_port();
-    let rk_b64 = cryptal_core::crypto::Key32::random().to_base64();
+    let root_key = Key32::random();
+    let rk_b64 = root_key.to_base64();
 
     let mut child = Command::cargo_bin("cryptal-daemon")
         .unwrap()
@@ -92,6 +94,14 @@ async fn tcp_full_audit_trail_captures_authenticated_actor() {
         .mint_token(&ident.id, &["*:*:*".to_string()], None)
         .await
         .unwrap();
+
+    // Assign instance owner role so the identity can act over TCP.
+    {
+        let storage = Storage::open(data_dir.join("cryptal.db"), root_key).expect("open storage");
+        storage
+            .assign_role(&ident.id, None, Role::Owner, None)
+            .expect("assign owner role");
+    }
 
     // Perform mutations over TCP — every one should be captured with actor_id == ident.id.
     let tcp = Client::tcp(&format!("https://127.0.0.1:{port}"))
