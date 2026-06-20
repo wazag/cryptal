@@ -7,9 +7,10 @@ use cryptal_proto::{
     ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListMembersResponse,
     ListProjectsResponse, ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse,
     MintTokenRequest, ProblemDetails, ProjectDto, PruneVersionsRequest, PruneVersionsResponse,
-    PutSecretRequest, RestoreVersionRequest, RoleAssignmentDto, SecretVersionWithValueDto,
-    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
-    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    PutSecretRequest, RestoreVersionRequest, RoleAssignmentDto, RotateKmsResponse,
+    RotateRootKeyRequest, RotateRootKeyResponse, SecretVersionWithValueDto, SecretWithValueDto,
+    TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest,
+    UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -1279,5 +1280,43 @@ impl Client {
         };
         let _resp: serde_json::Value = self.send_empty_allow_empty(Method::DELETE, &path).await?;
         Ok(())
+    }
+
+    // ---- Key rotation (admin) ----
+
+    /// Rotate the KMS key (re-wraps all project DEKs under a fresh KMS key).
+    ///
+    /// Requires `admin:*:write` on TCP (owner role or `*:*:*` token scope).
+    /// Always allowed on UDS (trusted local connection).
+    pub async fn rotate_kms_key(&self) -> Result<RotateKmsResponse> {
+        self.send_empty(Method::POST, "/v1/admin/rotate-kms-key")
+            .await
+    }
+
+    /// Rotate the root key.
+    ///
+    /// `new_root_key`: optional base64-encoded 32-byte key. If `None`, the
+    /// daemon generates a fresh random key.
+    ///
+    /// When the daemon was started with `CRYPTAL_ROOT_KEY` (env-backed), it
+    /// cannot persist the new key to disk. In that case
+    /// `RotateRootKeyResponse::persisted` is `false` and
+    /// `RotateRootKeyResponse::new_root_key` contains the new key — the
+    /// operator must save it and restart.
+    ///
+    /// Requires `admin:*:write` on TCP (owner role or `*:*:*` token scope).
+    /// Always allowed on UDS (trusted local connection).
+    pub async fn rotate_root_key(
+        &self,
+        new_root_key: Option<&str>,
+    ) -> Result<RotateRootKeyResponse> {
+        self.send_json(
+            Method::POST,
+            "/v1/admin/rotate-root-key",
+            &RotateRootKeyRequest {
+                new_root_key: new_root_key.map(|s| s.to_string()),
+            },
+        )
+        .await
     }
 }
