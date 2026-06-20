@@ -264,6 +264,10 @@ struct SecretsGetArgs {
     #[arg(long)]
     imports: bool,
 
+    /// Apply personal-shadow resolution (personal overrides shadow shared secrets).
+    #[arg(long)]
+    resolve: bool,
+
     /// Expand `${...}` secret references in the returned value.
     #[arg(long)]
     expand: bool,
@@ -1087,6 +1091,7 @@ async fn dispatch_secrets(
                 path,
                 &args.name,
                 args.imports,
+                args.resolve,
                 args.expand,
                 json,
             )

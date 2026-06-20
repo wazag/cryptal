@@ -195,9 +195,16 @@ async fn get_one(
     }
     if q.resolve {
         let viewer = identity.as_ref().map(|e| e.0.id.as_str());
-        let (sec, is_personal) = s
-            .storage
-            .get_secret_resolved(&project, &env, &path, &name, viewer)?;
+        // resolve=true + include_imports=true → personal-through-imports (composed).
+        // resolve=true + include_imports=false → personal-shadows-shared, local only.
+        let (sec, is_personal) = s.storage.get_secret_resolved(
+            &project,
+            &env,
+            &path,
+            &name,
+            viewer,
+            q.include_imports,
+        )?;
         return Ok(Json(to_dto(sec, is_personal)));
     }
     Ok(Json(to_dto(

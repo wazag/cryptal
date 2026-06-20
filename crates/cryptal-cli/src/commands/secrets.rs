@@ -165,6 +165,7 @@ pub async fn get(
     path: Option<&str>,
     name: &str,
     imports: bool,
+    resolve: bool,
     expand: bool,
     json: bool,
 ) -> Result<(), CliError> {
@@ -172,13 +173,17 @@ pub async fn get(
 
     let secret = if expand {
         client
-            .get_secret_expanded(
-                &ctx.project,
-                &ctx.env,
-                &ctx.path,
-                name,
-                false, // resolve
-            )
+            .get_secret_expanded(&ctx.project, &ctx.env, &ctx.path, name, resolve)
+            .await
+            .map_err(CliError::from)?
+    } else if resolve && imports {
+        client
+            .get_secret_resolved_through_imports(&ctx.project, &ctx.env, &ctx.path, name)
+            .await
+            .map_err(CliError::from)?
+    } else if resolve {
+        client
+            .get_secret_resolved(&ctx.project, &ctx.env, &ctx.path, name)
             .await
             .map_err(CliError::from)?
     } else {

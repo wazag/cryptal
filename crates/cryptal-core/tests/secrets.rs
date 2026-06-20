@@ -1074,7 +1074,14 @@ fn resolved_returns_personal_when_override_exists() {
     )
     .unwrap();
     let (sec, is_personal) = s
-        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", Some(&a.id))
+        .get_secret_resolved(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            Some(&a.id),
+            false,
+        )
         .unwrap();
     assert_eq!(sec.value, "alice-val");
     assert!(is_personal);
@@ -1095,7 +1102,14 @@ fn resolved_falls_back_to_shared_when_no_override() {
     )
     .unwrap();
     let (sec, is_personal) = s
-        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", Some(&a.id))
+        .get_secret_resolved(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            Some(&a.id),
+            false,
+        )
         .unwrap();
     assert_eq!(sec.value, "shared-val");
     assert!(!is_personal);
@@ -1115,7 +1129,7 @@ fn resolved_viewer_none_returns_shared() {
     )
     .unwrap();
     let (sec, is_personal) = s
-        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", None)
+        .get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", None, false)
         .unwrap();
     assert_eq!(sec.value, "shared-val");
     assert!(!is_personal);
@@ -1126,7 +1140,14 @@ fn resolved_404_when_neither_exists() {
     let (_d, s) = store();
     let a = s.create_identity("alice", "user", None).unwrap();
     assert!(matches!(
-        s.get_secret_resolved("myapp", "dev", &p("/db/postgres"), "host", Some(&a.id)),
+        s.get_secret_resolved(
+            "myapp",
+            "dev",
+            &p("/db/postgres"),
+            "host",
+            Some(&a.id),
+            false
+        ),
         Err(cryptal_core::CoreError::NotFound(_))
     ));
 }
