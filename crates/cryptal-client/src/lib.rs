@@ -1,15 +1,15 @@
 use cryptal_proto::{
-    AccessTokenMintResponse, CreateEnvironmentRequest, CreateFolderImportRequest,
-    CreateFolderRequest, CreateIdentityKindRequest, CreateIdentityRequest, CreateProjectRequest,
-    CreateTagRequest, EnvironmentDto, FolderDto, FolderImportDto, IdentityDto, IdentityKindDto,
-    ListAccessTokensResponse, ListAuditEventsResponse, ListEnvironmentsResponse,
-    ListFolderImportsResponse, ListFoldersResponse, ListIdentitiesResponse,
-    ListIdentityKindsResponse, ListProjectsResponse, ListSecretVersionsResponse,
-    ListSecretsResponse, ListTagsResponse, MintTokenRequest, ProblemDetails, ProjectDto,
-    PruneVersionsRequest, PruneVersionsResponse, PutSecretRequest, RestoreVersionRequest,
-    SecretVersionWithValueDto, SecretWithValueDto, TagDto, UpdateEnvironmentRequest,
-    UpdateFolderImportRequest, UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest,
-    UpdateTagRequest,
+    AccessTokenMintResponse, AssignRoleRequest, CreateEnvironmentRequest,
+    CreateFolderImportRequest, CreateFolderRequest, CreateIdentityKindRequest,
+    CreateIdentityRequest, CreateProjectRequest, CreateTagRequest, EnvironmentDto, FolderDto,
+    FolderImportDto, IdentityDto, IdentityKindDto, ListAccessTokensResponse,
+    ListAuditEventsResponse, ListEnvironmentsResponse, ListFolderImportsResponse,
+    ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListMembersResponse,
+    ListProjectsResponse, ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse,
+    MintTokenRequest, ProblemDetails, ProjectDto, PruneVersionsRequest, PruneVersionsResponse,
+    PutSecretRequest, RestoreVersionRequest, RoleAssignmentDto, SecretVersionWithValueDto,
+    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
+    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -1173,5 +1173,79 @@ impl Client {
             format!("/v1/audit?{}", params.join("&"))
         };
         self.send_empty(Method::GET, &url).await
+    }
+}
+
+impl Client {
+    // ---- Members (RBAC role assignments) ----
+
+    /// Assign a role to an identity.
+    ///
+    /// - `project = None` → instance scope.
+    /// - `project = Some(slug)` → project scope.
+    pub async fn assign_member(
+        &self,
+        project: Option<&str>,
+        identity_id: &str,
+        role: &str,
+    ) -> Result<RoleAssignmentDto> {
+        let path = match project {
+            Some(p) => format!("/v1/projects/{}/members", urlencoding::encode(p)),
+            None => "/v1/members".to_string(),
+        };
+        self.send_json(
+            Method::POST,
+            &path,
+            &AssignRoleRequest {
+                identity_id: identity_id.to_string(),
+                role: role.to_string(),
+            },
+        )
+        .await
+    }
+
+    /// List role assignments.
+    ///
+    /// - `project = None` → instance-scope assignments only.
+    /// - `project = Some(slug)` → project-scope assignments.
+    pub async fn list_members(
+        &self,
+        project: Option<&str>,
+    ) -> Result<ListMembersResponse> {
+        let path = match project {
+            Some(p) => format!("/v1/projects/{}/members", urlencoding::encode(p)),
+            None => "/v1/members".to_string(),
+        };
+        self.send_empty(Method::GET, &path).await
+    }
+
+    /// Remove role assignment(s) for an identity.
+    ///
+    /// - `project = None` → instance scope.
+    /// - `role = None` → remove all roles in that scope.
+    pub async fn remove_member(
+        &self,
+        project: Option<&str>,
+        identity_id: &str,
+        role: Option<&str>,
+    ) -> Result<()> {
+        let encoded_id = urlencoding::encode(identity_id);
+        let base = match project {
+            Some(p) => format!(
+                "/v1/projects/{}/members/{}",
+                urlencoding::encode(p),
+                encoded_id
+            ),
+            None => format!("/v1/members/{}", encoded_id),
+        };
+        let path = if let Some(r) = role {
+            format!("{}?role={}", base, urlencoding::encode(r))
+        } else {
+            base
+        };
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(Method::DELETE, &path)
+            .await?;
+        Ok(())
     }
 }
