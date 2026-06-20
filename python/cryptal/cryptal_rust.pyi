@@ -123,6 +123,9 @@ class Client:
         name: str,
         resolve: bool = False,
     ) -> dict[str, Any]: ...
+    def get_secret_resolved_through_imports(
+        self, project: str, env: str, path: str, name: str
+    ) -> dict[str, Any]: ...
 
     # Personal secrets
     def put_personal_secret(

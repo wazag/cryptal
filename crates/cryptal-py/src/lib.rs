@@ -742,6 +742,30 @@ impl Client {
         secret_value_dto_to_dict(py, &dto)
     }
 
+    fn get_secret_resolved_through_imports(
+        &self,
+        py: Python<'_>,
+        project: &str,
+        env: &str,
+        path: &str,
+        name: &str,
+    ) -> PyResult<Py<PyDict>> {
+        let c = self.inner.clone();
+        let project = project.to_string();
+        let env = env.to_string();
+        let path = path.to_string();
+        let name = name.to_string();
+        let dto = py
+            .detach(|| {
+                self.runtime.block_on(async move {
+                    c.get_secret_resolved_through_imports(&project, &env, &path, &name)
+                        .await
+                })
+            })
+            .map_err(map_err)?;
+        secret_value_dto_to_dict(py, &dto)
+    }
+
     #[allow(clippy::too_many_arguments)]
     #[pyo3(signature = (project, env, path, name, version, comment=None))]
     fn restore_secret_version(
