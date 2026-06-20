@@ -40,7 +40,7 @@ See [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) f
 
 | Sub-phase | Deliverable | Status |
 |---|---|---|
-| 2.A | Import resolution | Done (shipped as 1.C3); personal overrides through imports pending (#39) |
+| 2.A | Import resolution | Done — personal overrides compose through imports (#39) |
 | 2.D | `cryptal` CLI (MVP): status/login/logout/init, secrets get\|set\|list\|delete, run, export | Done |
 | 2.D cut 2 | `cryptal` CLI management surface: projects, environments, folders, tags, imports, audit, identities, identity-kinds, tokens | Done |
 | 2.B | References (secret value referencing other secrets) | Done |
@@ -50,8 +50,7 @@ The MVP (2.D) and management surface (2.D cut 2) together make the CLI
 self-sufficient: every resource that the daemon exposes can now be managed
 without the Python SDK or direct HTTP calls.
 
-Remaining Phase 2 work: issue #39
-(personal-secret overrides through `run`/`export` import resolution).
+Phase 2 is complete. All items have been shipped.
 
 ## Phase 3 — Web UI (planned)
 

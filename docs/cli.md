@@ -295,6 +295,7 @@ DB_URL=$(cryptal secrets get DATABASE_URL)
 |---|---|
 | `--expand` | Expand `${...}` secret references in the returned value. See [References](references.md) |
 | `--imports` | Use the import-resolved view (`include_imports=true`) |
+| `--resolve` | Apply personal-shadow resolution. Combined with `--imports`, returns the personal override of an imported secret (#39) |
 | `--json` | Output the full object as JSON |
 
 With `--json`, the full object is printed (includes `name`, `path`,
@@ -314,6 +315,9 @@ cryptal secrets get DB_URL --expand
 
 # Include import-resolved view
 cryptal secrets get MY_SECRET --imports
+
+# Resolve personal override through imports (compose personal + imports)
+cryptal secrets get MY_SECRET --resolve --imports
 ```
 
 ---
@@ -398,8 +402,9 @@ cryptal run --recursive --imports -- python manage.py runserver
 cryptal run --expand -- node app.js
 ```
 
-**Known limitation:** `run` uses the shared import-resolved view. Per-identity
-personal secret overrides are not applied through imports (issue #39).
+**Note:** `run` uses the shared import-resolved view. For per-identity personal
+overrides through imports, use `cryptal secrets get --resolve --imports` or
+`client.secrets.get(resolve=True, include_imports=True)` from the Python SDK.
 
 ---
 
@@ -441,9 +446,9 @@ cryptal export --format dotenv > .env
 cryptal export --format json | jq '.DATABASE_URL'
 ```
 
-**Known limitation:** `export` uses the shared import-resolved view.
-Per-identity personal secret overrides are not applied through imports
-(issue #39).
+**Note:** `export` uses the shared import-resolved view. For per-identity personal
+overrides through imports, use `cryptal secrets get --resolve --imports` or
+`client.secrets.get(resolve=True, include_imports=True)` from the Python SDK.
 
 ---
 
