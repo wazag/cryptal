@@ -165,21 +165,35 @@ pub async fn get(
     path: Option<&str>,
     name: &str,
     imports: bool,
+    expand: bool,
     json: bool,
 ) -> Result<(), CliError> {
     let (client, ctx) = resolve_context_and_client(project, env, path).await?;
 
-    let secret = client
-        .get_secret(
-            &ctx.project,
-            &ctx.env,
-            &ctx.path,
-            name,
-            false, // include_tags
-            imports,
-        )
-        .await
-        .map_err(CliError::from)?;
+    let secret = if expand {
+        client
+            .get_secret_expanded(
+                &ctx.project,
+                &ctx.env,
+                &ctx.path,
+                name,
+                false, // resolve
+            )
+            .await
+            .map_err(CliError::from)?
+    } else {
+        client
+            .get_secret(
+                &ctx.project,
+                &ctx.env,
+                &ctx.path,
+                name,
+                false, // include_tags
+                imports,
+            )
+            .await
+            .map_err(CliError::from)?
+    };
 
     if json {
         return print_json(&to_json_view(&secret, true));

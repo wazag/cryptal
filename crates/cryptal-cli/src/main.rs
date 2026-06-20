@@ -263,6 +263,10 @@ struct SecretsGetArgs {
     /// Use the import-resolved view.
     #[arg(long)]
     imports: bool,
+
+    /// Expand `${...}` secret references in the returned value.
+    #[arg(long)]
+    expand: bool,
 }
 
 #[derive(Parser)]
@@ -1067,7 +1071,16 @@ async fn dispatch_secrets(
             .await
         }
         SecretsCmd::Get(args) => {
-            commands::secrets::get(project, env, path, &args.name, args.imports, json).await
+            commands::secrets::get(
+                project,
+                env,
+                path,
+                &args.name,
+                args.imports,
+                args.expand,
+                json,
+            )
+            .await
         }
         SecretsCmd::Set(args) => {
             commands::secrets::set(
