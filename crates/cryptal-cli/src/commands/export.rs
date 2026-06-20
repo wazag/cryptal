@@ -103,10 +103,11 @@ pub async fn run(
     path: &str,
     recursive: bool,
     imports: bool,
+    expand: bool,
     format: ExportFormat,
 ) -> Result<(), CliError> {
     let (client, ctx) = resolve_context_and_client(project, env, path).await?;
-    let pairs = collect_env(&client, &ctx, recursive, imports).await?;
+    let pairs = collect_env(&client, &ctx, recursive, imports, expand).await?;
 
     match format {
         ExportFormat::Dotenv => {

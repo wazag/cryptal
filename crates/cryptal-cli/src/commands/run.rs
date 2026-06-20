@@ -36,6 +36,9 @@ use crate::{
 /// Fetch secrets at the resolved context and build a sorted `(name, value)` list.
 ///
 /// Rules:
+/// - When `expand` is true, each secret's value is fetched with
+///   `get_secret_expanded` (one request per secret) rather than using the
+///   list-level value. This resolves any `${...}` references at read time.
 /// - Calls `list_secrets` with `include_tags = false`, `tags = &[]`.
 /// - Rejects any name containing `=` or a NUL byte → [`CliError::Usage`] (exit 2).
 /// - On `recursive`, duplicate names across folders → [`CliError::Conflict`] (exit 5).
@@ -45,6 +48,7 @@ pub async fn collect_env(
     ctx: &context::Context,
     recursive: bool,
     imports: bool,
+    expand: bool,
 ) -> Result<Vec<(String, String)>, CliError> {
     let resp = client
         .list_secrets(
@@ -89,9 +93,25 @@ pub async fn collect_env(
     }
 
     // Build a BTreeMap so the final order is sorted by name (deterministic).
+    // When expand is set, fetch each secret's expanded value individually.
     let mut map: BTreeMap<String, String> = BTreeMap::new();
-    for secret in resp.secrets {
-        map.insert(secret.name, secret.value);
+    if expand {
+        for secret in resp.secrets {
+            let expanded = client
+                .get_secret_expanded(
+                    &ctx.project,
+                    &ctx.env,
+                    &secret.path,
+                    &secret.name,
+                    false, // resolve
+                )
+                .await?;
+            map.insert(secret.name, expanded.value);
+        }
+    } else {
+        for secret in resp.secrets {
+            map.insert(secret.name, secret.value);
+        }
     }
 
     Ok(map.into_iter().collect())
@@ -148,6 +168,7 @@ pub async fn run(
     path: &str,
     recursive: bool,
     imports: bool,
+    expand: bool,
     cmd: &[String],
 ) -> Result<(), CliError> {
     if cmd.is_empty() {
@@ -157,7 +178,7 @@ pub async fn run(
     let (program, args) = (&cmd[0], &cmd[1..]);
 
     let (client, ctx) = resolve_context_and_client(project, env, path).await?;
-    let pairs = collect_env(&client, &ctx, recursive, imports).await?;
+    let pairs = collect_env(&client, &ctx, recursive, imports, expand).await?;
 
     let status = std::process::Command::new(program)
         .args(args)
