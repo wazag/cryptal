@@ -46,18 +46,11 @@ pub async fn list(flag_project: Option<&str>, json: bool) -> Result<(), CliError
         return print_json(&resp.environments);
     }
 
-    let headers = &["SLUG", "NAME", "POSITION", "CREATED"];
+    let headers = &["SLUG", "NAME", "POSITION"];
     let rows: Vec<Vec<String>> = resp
         .environments
         .iter()
-        .map(|e| {
-            vec![
-                e.slug.clone(),
-                e.name.clone(),
-                e.position.to_string(),
-                output::fmt_timestamp(e.created_at),
-            ]
-        })
+        .map(|e| vec![e.slug.clone(), e.name.clone(), e.position.to_string()])
         .collect();
     print_table(headers, &rows);
     Ok(())

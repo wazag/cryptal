@@ -95,9 +95,9 @@ pub async fn get(slug: &str, json: bool) -> Result<(), CliError> {
 // update
 // ---------------------------------------------------------------------------
 
-pub async fn update(slug: &str, name: Option<&str>, quiet: bool) -> Result<(), CliError> {
+pub async fn update(slug: &str, name: &str, quiet: bool) -> Result<(), CliError> {
     let client = build_global_client().await?;
-    client.update_project(slug, name).await?;
+    client.update_project(slug, Some(name)).await?;
     if !quiet {
         eprintln!("updated project {slug}");
     }

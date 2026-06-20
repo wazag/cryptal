@@ -319,7 +319,7 @@ struct ProjectsUpdateArgs {
     slug: String,
     /// New display name.
     #[arg(long)]
-    name: Option<String>,
+    name: String,
 }
 
 #[derive(Parser)]
@@ -554,9 +554,7 @@ async fn dispatch_projects(cmd: ProjectsCmd, json: bool, quiet: bool) -> Result<
         ProjectsCmd::List => commands::projects::list(json).await,
         ProjectsCmd::Create(a) => commands::projects::create(&a.slug, &a.name, quiet).await,
         ProjectsCmd::Get(a) => commands::projects::get(&a.slug, json).await,
-        ProjectsCmd::Update(a) => {
-            commands::projects::update(&a.slug, a.name.as_deref(), quiet).await
-        }
+        ProjectsCmd::Update(a) => commands::projects::update(&a.slug, &a.name, quiet).await,
         ProjectsCmd::Delete(a) => commands::projects::delete(&a.slug, a.yes, quiet).await,
     }
 }

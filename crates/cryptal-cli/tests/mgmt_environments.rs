@@ -257,6 +257,67 @@ async fn environments_json_list() {
     assert!(first.get("position").is_some(), "missing 'position' field");
 }
 
+/// create with --position and update with --position round-trips.
+#[tokio::test]
+async fn environments_position_flag() {
+    let h = spawn_daemon();
+    wait_for_socket(&h.socket).await;
+
+    let client = Client::unix(&h.socket);
+    client
+        .create_project("envproj7", "Env Project 7")
+        .await
+        .unwrap();
+
+    // create with explicit position
+    cmd_proj(&h.socket, "envproj7")
+        .args([
+            "environments",
+            "create",
+            "alpha",
+            "--name",
+            "Alpha",
+            "--position",
+            "100",
+        ])
+        .assert()
+        .success();
+
+    // --json list shows position value
+    let out = cmd_proj(&h.socket, "envproj7")
+        .args(["--json", "environments", "list"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let arr: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let arr = arr.as_array().unwrap();
+    let alpha = arr
+        .iter()
+        .find(|e| e["slug"] == "alpha")
+        .expect("alpha not found");
+    assert_eq!(alpha["position"], 100, "position mismatch after create");
+
+    // update position
+    cmd_proj(&h.socket, "envproj7")
+        .args(["environments", "update", "alpha", "--position", "200"])
+        .assert()
+        .success();
+
+    // verify updated position
+    let out = cmd_proj(&h.socket, "envproj7")
+        .args(["--json", "environments", "list"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let arr: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let arr = arr.as_array().unwrap();
+    let alpha = arr
+        .iter()
+        .find(|e| e["slug"] == "alpha")
+        .expect("alpha not found after update");
+    assert_eq!(alpha["position"], 200, "position mismatch after update");
+}
+
 /// `env` alias works the same as `environments`.
 #[tokio::test]
 async fn environments_alias_works() {
