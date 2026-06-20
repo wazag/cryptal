@@ -127,6 +127,24 @@ enum Command {
         #[command(subcommand)]
         subcommand: FoldersCmd,
     },
+
+    /// Manage secret tags.
+    Tags {
+        #[command(subcommand)]
+        subcommand: TagsCmd,
+    },
+
+    /// Manage folder imports (at the context path).
+    Imports {
+        #[command(subcommand)]
+        subcommand: ImportsCmd,
+    },
+
+    /// Query the audit log.
+    Audit {
+        #[command(subcommand)]
+        subcommand: AuditCmd,
+    },
 }
 
 // ---- Login ----
@@ -438,6 +456,173 @@ struct FoldersDeleteArgs {
     yes: bool,
 }
 
+// ---- Tags ----
+
+#[derive(Subcommand)]
+enum TagsCmd {
+    /// List tags in the current project.
+    List,
+    /// Create a new tag.
+    Create(TagsCreateArgs),
+    /// Show a tag.
+    Get(TagsGetArgs),
+    /// Update a tag.
+    Update(TagsUpdateArgs),
+    /// Delete a tag.
+    Delete(TagsDeleteArgs),
+    /// Attach a tag to a secret.
+    Attach(TagsAttachArgs),
+    /// Detach a tag from a secret.
+    Detach(TagsDetachArgs),
+}
+
+#[derive(Parser)]
+struct TagsCreateArgs {
+    /// Tag slug.
+    slug: String,
+    /// Optional color (e.g. `#ff0000`).
+    #[arg(long)]
+    color: Option<String>,
+}
+
+#[derive(Parser)]
+struct TagsGetArgs {
+    /// Tag slug.
+    slug: String,
+}
+
+#[derive(Parser)]
+struct TagsUpdateArgs {
+    /// Current tag slug.
+    slug: String,
+    /// New tag slug.
+    #[arg(long = "slug")]
+    new_slug: Option<String>,
+    /// New color.
+    #[arg(long)]
+    color: Option<String>,
+}
+
+#[derive(Parser)]
+struct TagsDeleteArgs {
+    /// Tag slug.
+    slug: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+#[derive(Parser)]
+struct TagsAttachArgs {
+    /// Secret name.
+    name: String,
+    /// Tag slug to attach.
+    #[arg(long)]
+    tag: String,
+    /// Secret path (overrides context path).
+    #[arg(long)]
+    path: Option<String>,
+}
+
+#[derive(Parser)]
+struct TagsDetachArgs {
+    /// Secret name.
+    name: String,
+    /// Tag slug to detach.
+    #[arg(long)]
+    tag: String,
+    /// Secret path (overrides context path).
+    #[arg(long)]
+    path: Option<String>,
+}
+
+// ---- Imports ----
+
+#[derive(Subcommand)]
+enum ImportsCmd {
+    /// List folder imports at the context path.
+    List,
+    /// Create a folder import.
+    Create(ImportsCreateArgs),
+    /// Update a folder import.
+    Update(ImportsUpdateArgs),
+    /// Delete a folder import.
+    Delete(ImportsDeleteArgs),
+}
+
+#[derive(Parser)]
+struct ImportsCreateArgs {
+    /// Source environment slug.
+    #[arg(long)]
+    source_env: String,
+    /// Source folder path.
+    #[arg(long)]
+    source_path: String,
+    /// Include sub-folders recursively.
+    #[arg(long)]
+    recursive: bool,
+    /// Sort position (lower = earlier).
+    #[arg(long)]
+    position: Option<i64>,
+}
+
+#[derive(Parser)]
+struct ImportsUpdateArgs {
+    /// Import ID.
+    id: String,
+    /// New source environment slug.
+    #[arg(long)]
+    source_env: Option<String>,
+    /// New source folder path.
+    #[arg(long)]
+    source_path: Option<String>,
+    /// Set recursive (true/false).
+    #[arg(long)]
+    recursive: Option<bool>,
+    /// New sort position.
+    #[arg(long)]
+    position: Option<i64>,
+}
+
+#[derive(Parser)]
+struct ImportsDeleteArgs {
+    /// Import ID.
+    id: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+// ---- Audit ----
+
+#[derive(Subcommand)]
+enum AuditCmd {
+    /// List audit events.
+    List(AuditListArgs),
+}
+
+#[derive(Parser)]
+struct AuditListArgs {
+    /// Filter by actor identity ID.
+    #[arg(long)]
+    actor: Option<String>,
+    /// Filter by action (e.g. `secret:put`).
+    #[arg(long)]
+    action: Option<String>,
+    /// Events since this unix timestamp.
+    #[arg(long)]
+    since: Option<i64>,
+    /// Events until this unix timestamp.
+    #[arg(long)]
+    until: Option<i64>,
+    /// Maximum number of events to return.
+    #[arg(long)]
+    limit: Option<i64>,
+    /// Offset for pagination.
+    #[arg(long)]
+    offset: Option<i64>,
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -460,6 +645,9 @@ async fn dispatch(cli: Cli) -> Result<(), CliError> {
         Command::Projects { .. }
         | Command::Environments { .. }
         | Command::Folders { .. }
+        | Command::Tags { .. }
+        | Command::Imports { .. }
+        | Command::Audit { .. }
         | Command::Login(_)
         | Command::Logout
         | Command::Init(_)
@@ -545,6 +733,34 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
                 cli.quiet,
             )
             .await
+        }
+
+        Command::Tags { subcommand } => {
+            dispatch_tags(
+                subcommand,
+                cli.project.as_deref(),
+                cli.env.as_deref(),
+                cli.path.as_deref(),
+                cli.json,
+                cli.quiet,
+            )
+            .await
+        }
+
+        Command::Imports { subcommand } => {
+            dispatch_imports(
+                subcommand,
+                cli.project.as_deref(),
+                cli.env.as_deref(),
+                cli.path.as_deref(),
+                cli.json,
+                cli.quiet,
+            )
+            .await
+        }
+
+        Command::Audit { subcommand } => {
+            dispatch_audit(subcommand, cli.project.as_deref(), cli.json).await
         }
     }
 }
@@ -654,6 +870,117 @@ async fn dispatch_secrets(
         }
         SecretsCmd::Delete(args) => {
             commands::secrets::delete(project, env, path, &args.name, args.yes, quiet).await
+        }
+    }
+}
+
+async fn dispatch_tags(
+    cmd: TagsCmd,
+    project: Option<&str>,
+    env: Option<&str>,
+    path: Option<&str>,
+    json: bool,
+    quiet: bool,
+) -> Result<(), CliError> {
+    match cmd {
+        TagsCmd::List => commands::tags::list(project, json).await,
+        TagsCmd::Create(a) => {
+            commands::tags::create(project, &a.slug, a.color.as_deref(), quiet).await
+        }
+        TagsCmd::Get(a) => commands::tags::get(project, &a.slug, json).await,
+        TagsCmd::Update(a) => {
+            commands::tags::update(
+                project,
+                &a.slug,
+                a.new_slug.as_deref(),
+                a.color.as_deref(),
+                quiet,
+            )
+            .await
+        }
+        TagsCmd::Delete(a) => commands::tags::delete(project, &a.slug, a.yes, quiet).await,
+        TagsCmd::Attach(a) => {
+            commands::tags::attach(
+                project,
+                env,
+                a.path.as_deref().or(path),
+                &a.name,
+                &a.tag,
+                quiet,
+            )
+            .await
+        }
+        TagsCmd::Detach(a) => {
+            commands::tags::detach(
+                project,
+                env,
+                a.path.as_deref().or(path),
+                &a.name,
+                &a.tag,
+                quiet,
+            )
+            .await
+        }
+    }
+}
+
+async fn dispatch_imports(
+    cmd: ImportsCmd,
+    project: Option<&str>,
+    env: Option<&str>,
+    path: Option<&str>,
+    json: bool,
+    quiet: bool,
+) -> Result<(), CliError> {
+    match cmd {
+        ImportsCmd::List => commands::imports::list(project, env, path, json).await,
+        ImportsCmd::Create(a) => {
+            commands::imports::create(
+                project,
+                env,
+                path,
+                &a.source_env,
+                &a.source_path,
+                a.recursive,
+                a.position,
+                quiet,
+            )
+            .await
+        }
+        ImportsCmd::Update(a) => {
+            commands::imports::update(
+                project,
+                env,
+                path,
+                &a.id,
+                a.source_env.as_deref(),
+                a.source_path.as_deref(),
+                a.recursive,
+                a.position,
+                quiet,
+            )
+            .await
+        }
+        ImportsCmd::Delete(a) => {
+            commands::imports::delete(project, env, path, &a.id, a.yes, quiet).await
+        }
+    }
+}
+
+async fn dispatch_audit(cmd: AuditCmd, project: Option<&str>, json: bool) -> Result<(), CliError> {
+    match cmd {
+        AuditCmd::List(a) => {
+            commands::audit::list(
+                project,
+                a.actor.as_deref(),
+                a.action.as_deref(),
+                a.since,
+                a.until,
+                a.limit,
+                a.offset,
+                json,
+            )
+            .await
         }
     }
 }
