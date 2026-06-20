@@ -159,6 +159,12 @@ enum Command {
         subcommand: TokensCmd,
     },
 
+    /// Rotate encryption keys (owner only).
+    Admin {
+        #[command(subcommand)]
+        subcommand: AdminCmd,
+    },
+
     /// Query the audit log.
     Audit {
         #[command(subcommand)]
@@ -759,6 +765,35 @@ struct TokensRevokeArgs {
     yes: bool,
 }
 
+// ---- Admin ----
+
+#[derive(Subcommand)]
+enum AdminCmd {
+    /// Rotate the KMS key (re-wraps all project DEKs under a fresh KMS key).
+    #[command(name = "rotate-kms-key")]
+    RotateKmsKey(AdminRotateKmsKeyArgs),
+    /// Rotate the root key.
+    #[command(name = "rotate-root-key")]
+    RotateRootKey(AdminRotateRootKeyArgs),
+}
+
+#[derive(Parser)]
+struct AdminRotateKmsKeyArgs {
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+#[derive(Parser)]
+struct AdminRotateRootKeyArgs {
+    /// New root key in base64 (omit to generate a random one).
+    #[arg(long)]
+    new_key: Option<String>,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
 // ---- Audit ----
 
 #[derive(Subcommand)]
@@ -864,6 +899,7 @@ async fn dispatch(cli: Cli) -> Result<(), CliError> {
         | Command::Identities { .. }
         | Command::IdentityKinds { .. }
         | Command::Tokens { .. }
+        | Command::Admin { .. }
         | Command::Audit { .. }
         | Command::Members { .. }
         | Command::Login(_)
@@ -994,6 +1030,8 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
         }
 
         Command::Members { subcommand } => dispatch_members(subcommand, cli.json, cli.quiet).await,
+
+        Command::Admin { subcommand } => dispatch_admin(subcommand, cli.json, cli.quiet).await,
     }
 }
 
@@ -1280,6 +1318,17 @@ async fn dispatch_members(cmd: MembersCmd, json: bool, quiet: bool) -> Result<()
                 quiet,
             )
             .await
+        }
+    }
+}
+
+async fn dispatch_admin(cmd: AdminCmd, json: bool, quiet: bool) -> Result<(), CliError> {
+    match cmd {
+        AdminCmd::RotateKmsKey(a) => {
+            commands::admin::rotate_kms_key(a.yes, json, quiet).await
+        }
+        AdminCmd::RotateRootKey(a) => {
+            commands::admin::rotate_root_key(a.new_key.as_deref(), a.yes, json, quiet).await
         }
     }
 }
