@@ -178,7 +178,9 @@ def test_resolved_through_imports_returns_personal_value(imports_resolve_daemon)
     alice.personal_secrets.put("myapp", "dev", path="/api", name="API_KEY", value="alice-personal")
 
     # resolve=True + include_imports=True → personal value returned.
-    r = alice.secrets.get("myapp", "dev", path="/api", name="API_KEY", resolve=True, include_imports=True)
+    r = alice.secrets.get(
+        "myapp", "dev", path="/api", name="API_KEY", resolve=True, include_imports=True
+    )
     assert r["value"] == "alice-personal", f"expected alice-personal, got {r['value']}"
     assert r["is_personal"] is True, "expected is_personal=True"
 
@@ -189,7 +191,7 @@ def test_resolved_through_imports_returns_personal_value(imports_resolve_daemon)
 
 
 def test_resolved_through_imports_falls_back_to_shared(imports_resolve_daemon):
-    """resolve=True + include_imports=True falls back to the shared imported value when no personal override exists."""
+    """resolve+include_imports falls back to the shared imported value with no personal override."""
     import cryptal
 
     uds = imports_resolve_daemon["uds"]
@@ -219,6 +221,8 @@ def test_resolved_through_imports_falls_back_to_shared(imports_resolve_daemon):
     )
 
     # Bob has no personal override — should fall back to shared import.
-    r = bob.secrets.get("myapp2", "dev", path="/api", name="DB_URL", resolve=True, include_imports=True)
+    r = bob.secrets.get(
+        "myapp2", "dev", path="/api", name="DB_URL", resolve=True, include_imports=True
+    )
     assert r["value"] == "postgres://shared", f"expected postgres://shared, got {r['value']}"
     assert r["is_personal"] is False
