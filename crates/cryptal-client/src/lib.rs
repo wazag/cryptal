@@ -8,9 +8,9 @@ use cryptal_proto::{
     ListProjectsResponse, ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse,
     MintTokenRequest, ProblemDetails, ProjectDto, PruneVersionsRequest, PruneVersionsResponse,
     PutSecretRequest, RestoreVersionRequest, RoleAssignmentDto, RotateKmsResponse,
-    RotateRootKeyRequest, RotateRootKeyResponse, SecretVersionWithValueDto, SecretWithValueDto,
-    TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest,
-    UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    RotateRootKeyRequest, RotateRootKeyResponse, RotationStatusResponse, SecretVersionWithValueDto,
+    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
+    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -1318,5 +1318,14 @@ impl Client {
             },
         )
         .await
+    }
+
+    /// Query rotation status for KMS and root keys.
+    ///
+    /// Requires `admin:*:read` on TCP (owner role or `*:*:*` token scope).
+    /// Always allowed on UDS (trusted local connection).
+    pub async fn rotation_status(&self) -> Result<RotationStatusResponse> {
+        self.send_empty(Method::GET, "/v1/admin/rotation-status")
+            .await
     }
 }

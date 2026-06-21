@@ -9,7 +9,7 @@ use std::io;
 use crate::{
     config,
     connect::{build_client, resolve_target},
-    output::{self, CliError, print_json},
+    output::{self, CliError, print_json, print_table},
 };
 
 async fn build_global_client() -> Result<cryptal_client::Client, CliError> {
@@ -114,5 +114,44 @@ pub async fn rotate_root_key(
         eprintln!("╚══════════════════════════════════════════════════════════════╝");
         eprintln!();
     }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// rotation-status
+// ---------------------------------------------------------------------------
+
+pub async fn rotation_status(json: bool, quiet: bool) -> Result<(), CliError> {
+    let client = build_global_client().await?;
+    let resp = client.rotation_status().await?;
+
+    if json {
+        return print_json(&resp);
+    }
+    if quiet {
+        return Ok(());
+    }
+
+    let row = |kind: &str, s: &cryptal_proto::KeyRotationStatus| {
+        vec![
+            kind.to_string(),
+            output::fmt_timestamp(s.last_rotated_at / 1000), // ms → seconds
+            format!("{}d", s.age_days),
+            s.policy_days
+                .map(|d| format!("{d}d"))
+                .unwrap_or_else(|| "-".to_string()),
+            if s.due {
+                "YES".to_string()
+            } else {
+                "no".to_string()
+            },
+            s.rotation_count.to_string(),
+        ]
+    };
+
+    print_table(
+        &["KIND", "LAST ROTATED", "AGE", "POLICY", "DUE", "COUNT"],
+        &[row("kms", &resp.kms), row("root", &resp.root)],
+    );
     Ok(())
 }

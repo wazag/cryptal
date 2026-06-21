@@ -115,3 +115,35 @@ async fn cli_rotate_root_key_yes_flag_env_backed_prints_key_to_stdout() {
         "key must not appear in stderr: {stderr}"
     );
 }
+
+#[tokio::test]
+async fn cli_rotation_status_json_returns_valid_response() {
+    let tmp = tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    std::fs::create_dir_all(&data_dir).unwrap();
+    let sock = tmp.path().join("cryptal.sock");
+    let _d = spawn_daemon(&data_dir, &sock);
+    wait_socket(&sock).await;
+
+    let output = Command::cargo_bin("cryptal")
+        .unwrap()
+        .env("CRYPTAL_SOCKET", sock.to_str().unwrap())
+        .args(["admin", "rotation-status", "--json"])
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "exit code non-zero: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let resp: cryptal_proto::RotationStatusResponse =
+        serde_json::from_str(&stdout).expect("stdout must be valid RotationStatusResponse JSON");
+    // Both keys present with default values (no policy, no rotations).
+    assert_eq!(resp.kms.rotation_count, 0);
+    assert_eq!(resp.root.rotation_count, 0);
+    assert!(resp.kms.policy_days.is_none());
+    assert!(resp.root.policy_days.is_none());
+}

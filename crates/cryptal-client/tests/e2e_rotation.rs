@@ -244,6 +244,82 @@ async fn tcp_non_owner_rotate_kms_key_is_403() {
     assert_403(err);
 }
 
+/// UDS: rotation-status returns 200 with default values when no rotation has occurred
+/// and no policy is configured.
+#[tokio::test]
+async fn uds_rotation_status_default_values() {
+    let tls_dir = tempdir().unwrap();
+    let data_dir = tempdir().unwrap();
+    let sock_dir = tempdir().unwrap();
+    let uds_path = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds_path);
+    wait_socket(&uds_path).await;
+
+    let uds = Client::unix(&h.uds_socket);
+
+    let resp = uds.rotation_status().await.unwrap();
+    // No policy configured in test daemon
+    assert!(resp.kms.policy_days.is_none(), "no kms policy configured");
+    assert!(!resp.kms.due, "kms not due when no policy");
+    assert!(!resp.kms.auto, "kms auto=false when no policy");
+    assert_eq!(resp.kms.rotation_count, 0, "no rotations yet");
+    assert!(resp.root.policy_days.is_none(), "no root policy configured");
+    assert!(!resp.root.due, "root not due when no policy");
+    assert!(!resp.root.auto, "root auto is always false");
+}
+
+/// UDS: after rotate-kms-key, status shows kms.rotation_count==1 and kms.age_days==0.
+#[tokio::test]
+async fn uds_rotation_status_after_kms_rotate_shows_count_1() {
+    let tls_dir = tempdir().unwrap();
+    let data_dir = tempdir().unwrap();
+    let sock_dir = tempdir().unwrap();
+    let uds_path = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds_path);
+    wait_socket(&uds_path).await;
+
+    let uds = Client::unix(&h.uds_socket);
+
+    // Rotate the KMS key.
+    uds.rotate_kms_key().await.unwrap();
+
+    // Status must now show rotation_count=1 and age_days=0 (rotated just now).
+    let resp = uds.rotation_status().await.unwrap();
+    assert_eq!(resp.kms.rotation_count, 1, "one rotation recorded");
+    assert_eq!(resp.kms.age_days, 0, "rotated moments ago = 0 days old");
+}
+
+/// TCP with non-owner token: rotation-status returns 403 Forbidden.
+#[tokio::test]
+async fn tcp_non_owner_rotation_status_is_403() {
+    let tls_dir = tempdir().unwrap();
+    let data_dir = tempdir().unwrap();
+    let sock_dir = tempdir().unwrap();
+    let uds_path = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds_path);
+    wait_socket(&uds_path).await;
+    wait_tcp(h.tcp_port).await;
+
+    let uds = Client::unix(&h.uds_socket);
+
+    // Create an identity with Member role and a secrets-scoped token.
+    let ident = uds
+        .create_identity("status-member", "service-account")
+        .await
+        .unwrap();
+    let mint = uds
+        .mint_token(&ident.id, &["secrets:*:read".to_string()], None)
+        .await
+        .unwrap();
+    open_storage(&h)
+        .assign_role(&ident.id, None, Role::Member, None)
+        .expect("assign member role");
+
+    let client = tcp_client(&h, &mint.token);
+    let err = client.rotation_status().await.unwrap_err();
+    assert_403(err);
+}
+
 /// TCP with an Owner token scoped to `*:*:*`: rotate-kms-key returns 200 OK.
 #[tokio::test]
 async fn tcp_owner_rotate_kms_key_is_200() {
