@@ -237,6 +237,7 @@ The daemon supports proactive rotation via three environment variables (all opti
 | `CRYPTAL_KMS_ROTATE_DAYS` | unset | Auto-rotate KMS key when it is ≥ N days old |
 | `CRYPTAL_ROOT_REMIND_DAYS` | unset | Emit a `WARN` log when root key is ≥ N days old |
 | `CRYPTAL_ROTATION_CHECK_INTERVAL_SECS` | 3600 | How often the scheduler wakes to check (minimum 1 s) |
+| `CRYPTAL_LEASE_SWEEP_SECS` | unset | How often (in seconds) the dynamic-secret lease sweeper runs to revoke expired leases. 0 or unset = disabled. See [dynamic-secrets.md](dynamic-secrets.md) |
 
 **KMS key** — the daemon automatically re-wraps all project DEKs when the key reaches the configured age. No operator action required.
 

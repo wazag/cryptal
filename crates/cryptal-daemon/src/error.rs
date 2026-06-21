@@ -10,6 +10,7 @@ pub enum ApiError {
     Core(CoreError),
     Unauthorized,
     Forbidden { detail: String },
+    Upstream(String),
 }
 
 impl From<CoreError> for ApiError {
@@ -69,6 +70,15 @@ impl IntoResponse for ApiError {
                     None,
                 )
             }
+            ApiError::Upstream(msg) => {
+                tracing::error!(error = %msg, "upstream provider error");
+                (
+                    StatusCode::BAD_GATEWAY,
+                    "/errors/upstream",
+                    "Upstream provider error",
+                    Some(msg.clone()),
+                )
+            }
         };
         let body = ProblemDetails {
             type_: type_.to_string(),
@@ -85,6 +95,7 @@ impl ApiError {
     fn core_msg(&self) -> String {
         match self {
             ApiError::Core(e) => e.to_string(),
+            ApiError::Upstream(msg) => msg.clone(),
             _ => String::new(),
         }
     }
@@ -96,6 +107,7 @@ impl std::fmt::Debug for ApiError {
             ApiError::Core(e) => write!(f, "ApiError::Core({e:?})"),
             ApiError::Unauthorized => write!(f, "ApiError::Unauthorized"),
             ApiError::Forbidden { detail } => write!(f, "ApiError::Forbidden({detail})"),
+            ApiError::Upstream(msg) => write!(f, "ApiError::Upstream({msg})"),
         }
     }
 }

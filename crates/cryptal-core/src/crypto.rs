@@ -182,6 +182,10 @@ pub fn aad_project_dek(project_id: &str) -> Vec<u8> {
 pub fn aad_secret_value(secret_id: &str, version: u32) -> Vec<u8> {
     format!("cryptal:v1:secret:{secret_id}:v{version}").into_bytes()
 }
+/// AAD binding a sealed dynamic-provider connection blob to its config row.
+pub fn aad_dynamic_config(config_id: &str) -> Vec<u8> {
+    format!("cryptal:v1:dynamic-config:{config_id}").into_bytes()
+}
 
 const TOKEN_PREFIX: &str = "cryp_";
 const TOKEN_BYTES: usize = 32;

@@ -177,6 +177,13 @@ enum Command {
         #[command(subcommand)]
         subcommand: MembersCmd,
     },
+
+    /// Manage dynamic-secret providers and leases.
+    #[command(name = "dynamic-secrets")]
+    DynamicSecrets {
+        #[command(subcommand)]
+        subcommand: DynamicSecretsCmd,
+    },
 }
 
 // ---- Login ----
@@ -875,6 +882,99 @@ struct MembersRemoveArgs {
     yes: bool,
 }
 
+// ---- Dynamic secrets ----
+
+#[derive(Subcommand)]
+enum DynamicSecretsCmd {
+    /// Manage dynamic-secret provider configurations.
+    Provider {
+        #[command(subcommand)]
+        subcommand: ProviderCmd,
+    },
+
+    /// Issue credentials from a dynamic-secret provider.
+    Creds(DynamicCredsArgs),
+
+    /// Manage issued credential leases.
+    Leases {
+        #[command(subcommand)]
+        subcommand: LeasesCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProviderCmd {
+    /// Create or update a dynamic-secret provider.
+    Set(ProviderSetArgs),
+    /// List providers for the current project.
+    List,
+    /// Delete a provider.
+    Delete(ProviderDeleteArgs),
+}
+
+#[derive(Parser)]
+struct ProviderSetArgs {
+    /// Provider name.
+    name: String,
+    /// Provider kind (currently only `postgres`).
+    #[arg(long, default_value = "postgres")]
+    kind: String,
+    /// Admin DSN (e.g. `postgres://admin:pw@host/db`). NEVER logged or stored in plaintext.
+    #[arg(long)]
+    dsn: String,
+    /// Default credential TTL in seconds.
+    #[arg(long)]
+    ttl: i64,
+    /// Path to a SQL template file for credential creation.
+    #[arg(long, value_name = "FILE")]
+    creation_sql: Option<String>,
+    /// Path to a SQL template file for credential revocation.
+    #[arg(long, value_name = "FILE")]
+    revocation_sql: Option<String>,
+}
+
+#[derive(Parser)]
+struct ProviderDeleteArgs {
+    /// Provider name.
+    name: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
+#[derive(Parser)]
+struct DynamicCredsArgs {
+    /// Provider name to issue credentials from.
+    provider: String,
+    /// Credential TTL in seconds (overrides provider default).
+    #[arg(long)]
+    ttl: Option<i64>,
+}
+
+#[derive(Subcommand)]
+enum LeasesCmd {
+    /// List leases for the current project.
+    List(LeasesListArgs),
+    /// Revoke a lease.
+    Revoke(LeasesRevokeArgs),
+}
+
+#[derive(Parser)]
+struct LeasesListArgs {
+    /// Include revoked leases.
+    #[arg(long)]
+    all: bool,
+}
+
+#[derive(Parser)]
+struct LeasesRevokeArgs {
+    /// Lease ID to revoke.
+    id: String,
+    /// Skip confirmation prompt.
+    #[arg(long, short = 'y')]
+    yes: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Entry point
 // ---------------------------------------------------------------------------
@@ -905,6 +1005,7 @@ async fn dispatch(cli: Cli) -> Result<(), CliError> {
         | Command::Admin { .. }
         | Command::Audit { .. }
         | Command::Members { .. }
+        | Command::DynamicSecrets { .. }
         | Command::Login(_)
         | Command::Logout
         | Command::Init(_)
@@ -1035,6 +1136,10 @@ async fn dispatch_owned(cli: Cli) -> Result<(), CliError> {
         Command::Members { subcommand } => dispatch_members(subcommand, cli.json, cli.quiet).await,
 
         Command::Admin { subcommand } => dispatch_admin(subcommand, cli.json, cli.quiet).await,
+
+        Command::DynamicSecrets { subcommand } => {
+            dispatch_dynamic_secrets(subcommand, cli.project.as_deref(), cli.json, cli.quiet).await
+        }
     }
 }
 
@@ -1332,5 +1437,45 @@ async fn dispatch_admin(cmd: AdminCmd, json: bool, quiet: bool) -> Result<(), Cl
             commands::admin::rotate_root_key(a.new_key.as_deref(), a.yes, json, quiet).await
         }
         AdminCmd::RotationStatus => commands::admin::rotation_status(json, quiet).await,
+    }
+}
+
+async fn dispatch_dynamic_secrets(
+    cmd: DynamicSecretsCmd,
+    project: Option<&str>,
+    json: bool,
+    quiet: bool,
+) -> Result<(), CliError> {
+    match cmd {
+        DynamicSecretsCmd::Provider { subcommand } => match subcommand {
+            ProviderCmd::Set(a) => {
+                commands::dynamic_secrets::provider_set(
+                    project,
+                    &a.name,
+                    &a.kind,
+                    &a.dsn,
+                    a.ttl,
+                    a.creation_sql.as_deref(),
+                    a.revocation_sql.as_deref(),
+                    quiet,
+                )
+                .await
+            }
+            ProviderCmd::List => commands::dynamic_secrets::provider_list(project, json).await,
+            ProviderCmd::Delete(a) => {
+                commands::dynamic_secrets::provider_delete(project, &a.name, a.yes, quiet).await
+            }
+        },
+        DynamicSecretsCmd::Creds(a) => {
+            commands::dynamic_secrets::creds(project, &a.provider, a.ttl, json).await
+        }
+        DynamicSecretsCmd::Leases { subcommand } => match subcommand {
+            LeasesCmd::List(a) => {
+                commands::dynamic_secrets::leases_list(project, a.all, json).await
+            }
+            LeasesCmd::Revoke(a) => {
+                commands::dynamic_secrets::leases_revoke(project, &a.id, a.yes, quiet).await
+            }
+        },
     }
 }

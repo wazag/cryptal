@@ -497,6 +497,60 @@ pub struct RotationStatusResponse {
     pub root: KeyRotationStatus,
 }
 
+// ---- Dynamic secrets ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PutProviderRequest {
+    pub kind: String,
+    pub default_ttl_secs: i64,
+    pub dsn: String,
+    pub creation_sql: Option<String>,
+    pub revocation_sql: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ProviderConfigView {
+    pub name: String,
+    pub kind: String,
+    pub default_ttl_secs: i64,
+    pub creation_sql: String,
+    pub revocation_sql: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ProviderListResponse {
+    pub providers: Vec<ProviderConfigView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct IssueCredsRequest {
+    pub ttl_secs: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct IssuedCredsResponse {
+    pub username: String,
+    pub password: String,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct LeaseView {
+    pub id: String,
+    pub config_id: String,
+    pub username: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+    pub revoked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct LeaseListResponse {
+    pub leases: Vec<LeaseView>,
+}
+
 #[cfg(test)]
 mod identity_dto_tests {
     use super::*;

@@ -1,4 +1,5 @@
 mod audit;
+pub(crate) mod dynamic_secrets;
 mod environments;
 mod folders;
 mod identities;

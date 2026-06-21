@@ -2,15 +2,17 @@ use cryptal_proto::{
     AccessTokenMintResponse, AssignRoleRequest, CreateEnvironmentRequest,
     CreateFolderImportRequest, CreateFolderRequest, CreateIdentityKindRequest,
     CreateIdentityRequest, CreateProjectRequest, CreateTagRequest, EnvironmentDto, FolderDto,
-    FolderImportDto, IdentityDto, IdentityKindDto, ListAccessTokensResponse,
-    ListAuditEventsResponse, ListEnvironmentsResponse, ListFolderImportsResponse,
-    ListFoldersResponse, ListIdentitiesResponse, ListIdentityKindsResponse, ListMembersResponse,
-    ListProjectsResponse, ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse,
-    MintTokenRequest, ProblemDetails, ProjectDto, PruneVersionsRequest, PruneVersionsResponse,
-    PutSecretRequest, RestoreVersionRequest, RoleAssignmentDto, RotateKmsResponse,
-    RotateRootKeyRequest, RotateRootKeyResponse, RotationStatusResponse, SecretVersionWithValueDto,
-    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
-    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
+    FolderImportDto, IdentityDto, IdentityKindDto, IssueCredsRequest, LeaseListResponse,
+    ListAccessTokensResponse, ListAuditEventsResponse, ListEnvironmentsResponse,
+    ListFolderImportsResponse, ListFoldersResponse, ListIdentitiesResponse,
+    ListIdentityKindsResponse, ListMembersResponse, ListProjectsResponse,
+    ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, MintTokenRequest,
+    ProblemDetails, ProjectDto, ProviderConfigView, ProviderListResponse, PruneVersionsRequest,
+    PruneVersionsResponse, PutProviderRequest, PutSecretRequest, RestoreVersionRequest,
+    RoleAssignmentDto, RotateKmsResponse, RotateRootKeyRequest, RotateRootKeyResponse,
+    RotationStatusResponse, SecretVersionWithValueDto, SecretWithValueDto, TagDto,
+    UpdateEnvironmentRequest, UpdateFolderImportRequest, UpdateFolderRequest,
+    UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use http_body_util::{BodyExt, Full};
 use hyper::{Method, Request, body::Bytes};
@@ -1327,5 +1329,105 @@ impl Client {
     pub async fn rotation_status(&self) -> Result<RotationStatusResponse> {
         self.send_empty(Method::GET, "/v1/admin/rotation-status")
             .await
+    }
+}
+
+impl Client {
+    // ---- Dynamic secrets ----
+
+    /// Create or update a dynamic secrets provider config.
+    ///
+    /// Requires `dynamic-secrets:*:write` (admin or owner).
+    pub async fn dynamic_put_provider(
+        &self,
+        project: &str,
+        name: &str,
+        kind: &str,
+        default_ttl_secs: i64,
+        dsn: &str,
+        creation_sql: Option<&str>,
+        revocation_sql: Option<&str>,
+    ) -> Result<ProviderConfigView> {
+        self.send_json(
+            Method::PUT,
+            &format!("/v1/projects/{project}/dynamic-secrets/providers/{name}"),
+            &PutProviderRequest {
+                kind: kind.to_string(),
+                default_ttl_secs,
+                dsn: dsn.to_string(),
+                creation_sql: creation_sql.map(|s| s.to_string()),
+                revocation_sql: revocation_sql.map(|s| s.to_string()),
+            },
+        )
+        .await
+    }
+
+    /// List dynamic secrets provider configs for a project.
+    ///
+    /// Requires `dynamic-secrets:*:read` (member, viewer, admin, or owner).
+    pub async fn dynamic_list_providers(&self, project: &str) -> Result<ProviderListResponse> {
+        self.send_empty(
+            Method::GET,
+            &format!("/v1/projects/{project}/dynamic-secrets/providers"),
+        )
+        .await
+    }
+
+    /// Delete a dynamic secrets provider config.
+    ///
+    /// Requires `dynamic-secrets:*:delete` (admin or owner).
+    pub async fn dynamic_delete_provider(&self, project: &str, name: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::DELETE,
+                &format!("/v1/projects/{project}/dynamic-secrets/providers/{name}"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// List leases for a project.
+    ///
+    /// `all = true` includes revoked leases.
+    ///
+    /// Requires `dynamic-secrets:*:read`.
+    pub async fn dynamic_list_leases(&self, project: &str, all: bool) -> Result<LeaseListResponse> {
+        let path = if all {
+            format!("/v1/projects/{project}/dynamic-secrets/leases?all=true")
+        } else {
+            format!("/v1/projects/{project}/dynamic-secrets/leases")
+        };
+        self.send_empty(Method::GET, &path).await
+    }
+
+    /// Revoke a lease by id.
+    ///
+    /// Requires `dynamic-secrets:*:write`.
+    pub async fn dynamic_revoke_lease(&self, project: &str, lease_id: &str) -> Result<()> {
+        let _resp: serde_json::Value = self
+            .send_empty_allow_empty(
+                Method::POST,
+                &format!("/v1/projects/{project}/dynamic-secrets/leases/{lease_id}/revoke"),
+            )
+            .await?;
+        Ok(())
+    }
+
+    /// Issue credentials via a dynamic secrets provider.
+    ///
+    /// Requires `dynamic-secrets:*:write`. Note: this calls the upstream
+    /// provider; if the provider DSN is unreachable the server returns 502.
+    pub async fn dynamic_issue_creds(
+        &self,
+        project: &str,
+        provider_name: &str,
+        ttl_secs: Option<i64>,
+    ) -> Result<cryptal_proto::IssuedCredsResponse> {
+        self.send_json(
+            Method::POST,
+            &format!("/v1/projects/{project}/dynamic-secrets/providers/{provider_name}/creds"),
+            &IssueCredsRequest { ttl_secs },
+        )
+        .await
     }
 }

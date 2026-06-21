@@ -2,6 +2,8 @@ mod admin;
 mod audit;
 mod auth;
 mod capability;
+mod dynamic;
+mod dynamic_secrets;
 mod environments;
 mod error;
 mod events;
@@ -66,6 +68,10 @@ struct Args {
         default_value_t = 3600
     )]
     rotation_check_interval_secs: u64,
+    /// How often (in seconds) the lease-sweep pass revokes expired dynamic-secret leases.
+    /// 0 or unset = disabled.
+    #[arg(long, env = "CRYPTAL_LEASE_SWEEP_SECS")]
+    lease_sweep_secs: Option<u64>,
 }
 
 fn load_root_key(config_dir: &PathBuf) -> cryptal_core::Result<Key32> {
@@ -136,10 +142,12 @@ async fn main() -> anyhow::Result<()> {
     let root_key = load_root_key(&config_dir)?;
 
     let norm = |d: Option<u32>| d.filter(|&n| n > 0);
+    let norm_u64 = |d: Option<u64>| d.filter(|&n| n > 0);
     let rotation_policy = state::RotationPolicy {
         kms_rotate_days: norm(args.kms_rotate_days),
         root_remind_days: norm(args.root_remind_days),
         check_interval: std::time::Duration::from_secs(args.rotation_check_interval_secs.max(1)),
+        lease_sweep_interval: norm_u64(args.lease_sweep_secs).map(std::time::Duration::from_secs),
     };
 
     let state = state::AppState::new(
@@ -171,7 +179,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(audit::router())
         .merge(members::router(&state.cap_table))
         .merge(events::router())
-        .merge(admin::router());
+        .merge(admin::router())
+        .merge(dynamic_secrets::router());
 
     // ---- UDS (unix only) ----
     #[cfg(unix)]
