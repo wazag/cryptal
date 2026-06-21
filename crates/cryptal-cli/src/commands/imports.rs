@@ -2,12 +2,13 @@
 
 use std::io;
 
-use crate::{
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
     context,
-    output::{self, CliError, print_json, print_table},
 };
+
+use crate::output::{self, CliError, print_json, print_table};
 
 // ---------------------------------------------------------------------------
 // Resolve project+env+path context and build a client.

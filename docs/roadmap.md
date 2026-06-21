@@ -63,3 +63,11 @@ Phase 2 is complete. All items have been shipped.
 | 4.A | Key rotation (RK + KK) — daemon admin routes, client, CLI, runbook | Done |
 | 4.B | Scheduled rotation + reminders — daemon scheduler, `rotation-status` surface | Done |
 | 4.C | Dynamic secret generation (short-lived credentials) — Postgres-first | Done |
+
+## Phase 5 — Terminal UI
+
+| Sub-phase | Deliverable | Status |
+|---|---|---|
+| 5.A.1 | TUI skeleton (`cryptal-tui`): crossterm + ratatui event loop, project/env/browser navigation | Done |
+| 5.A.2 | Secret detail screen (on-demand reveal, reveal mode cycling), Audit screen, live SSE feed, filter | Done |
+| 5.B | TUI write surface: create/update/delete secrets, import management | Planned |

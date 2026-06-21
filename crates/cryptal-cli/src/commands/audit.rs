@@ -1,10 +1,11 @@
 //! `cryptal audit` subcommands — list.
 
-use crate::{
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
-    output::{self, CliError, print_json, print_table},
 };
+
+use crate::output::{self, CliError, print_json, print_table};
 
 // ---------------------------------------------------------------------------
 // Build a client without project/env context (audit is global).
@@ -22,7 +23,7 @@ async fn build_global_client() -> Result<cryptal_client::Client, CliError> {
         |k| std::env::var(k).ok(),
         &cfg,
     )?;
-    build_client(&target).await
+    build_client(&target).await.map_err(CliError::from)
 }
 
 // ---------------------------------------------------------------------------

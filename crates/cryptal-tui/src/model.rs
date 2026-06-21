@@ -1,0 +1,382 @@
+//! Pure application state — no I/O, fully unit-testable.
+
+use cryptal_proto::{
+    AuditEventDto, EnvironmentDto, FolderDto, ProjectDto, SecretDto, SecretVersionMetaDto,
+    ServerEvent,
+};
+
+// ---------------------------------------------------------------------------
+// Browser list item
+// ---------------------------------------------------------------------------
+
+/// A single entry in the Browser screen: either a subfolder or a secret.
+#[derive(Debug, Clone)]
+pub enum BrowserItem {
+    Folder(FolderDto),
+    Secret(SecretDto),
+}
+
+// ---------------------------------------------------------------------------
+// Screen
+// ---------------------------------------------------------------------------
+
+/// Which top-level screen is currently active.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Screen {
+    /// List of all projects.
+    Projects,
+    /// List of environments for the selected project.
+    Environments,
+    /// Folder + secret browser at the current path.
+    Browser,
+    /// Version history and metadata for a single secret.
+    SecretDetail,
+    /// Audit event log.
+    Audit,
+}
+
+// ---------------------------------------------------------------------------
+// Loaded payload
+// ---------------------------------------------------------------------------
+
+/// Data payloads delivered by completed async commands.
+#[derive(Debug)]
+pub enum Loaded {
+    Projects(Vec<ProjectDto>),
+    Environments(Vec<EnvironmentDto>),
+    /// Combined folder+secret listing for the Browser screen.
+    Browser {
+        folders: Vec<FolderDto>,
+        secrets: Vec<SecretDto>,
+    },
+    /// Version history for the currently selected secret.
+    /// The `SecretDto` itself is already stored in `App.detail_secret`.
+    SecretDetail {
+        versions: Vec<SecretVersionMetaDto>,
+    },
+    /// Plaintext value of a revealed secret.
+    Reveal(String),
+    /// Audit event listing.
+    Audit(Vec<AuditEventDto>),
+}
+
+// ---------------------------------------------------------------------------
+// Messages (input to update)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug)]
+pub enum Msg {
+    Key(crossterm::event::KeyEvent),
+    Loaded(Loaded),
+    Failed(String),
+    /// Live server-sent event received from the SSE feed.
+    Event(ServerEvent),
+    /// Programmatic quit signal — constructed in tests; reserved for the
+    /// runtime to send a clean-shutdown message via its mpsc channel.
+    #[allow(dead_code)]
+    Quit,
+}
+
+// ---------------------------------------------------------------------------
+// Reveal mode
+// ---------------------------------------------------------------------------
+
+/// Controls how a secret value is rendered when revealed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevealMode {
+    Raw,
+    Resolved,
+    Expanded,
+}
+
+// ---------------------------------------------------------------------------
+// Commands (output of update — async work for the runtime)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone)]
+pub enum Cmd {
+    /// Request the full project listing from the daemon.
+    Projects,
+    /// Request the environment listing for the given project slug.
+    Environments(String),
+    /// Request folders + secrets at `path` inside `project`/`env`.
+    Browse {
+        project: String,
+        env: String,
+        path: String,
+    },
+    /// Fetch version history for a single secret.
+    LoadSecretDetail {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+    },
+    /// Reveal a secret value in the given mode.
+    Reveal {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+        mode: RevealMode,
+    },
+    /// Fetch the audit event log.
+    LoadAudit {
+        project: Option<String>,
+        limit: i64,
+        offset: i64,
+    },
+}
+
+// ---------------------------------------------------------------------------
+// App — the full application state
+// ---------------------------------------------------------------------------
+
+/// Maximum number of live SSE events held in memory.
+pub const EVENTS_CAP: usize = 200;
+
+/// The entire application state. Plain data, no I/O.
+pub struct App {
+    // --- navigation breadcrumb ---
+    pub project: Option<String>,
+    pub env: Option<String>,
+    /// Current browser path (defaults to `/`).
+    pub path: String,
+
+    // --- loaded lists ---
+    pub projects: Vec<ProjectDto>,
+    pub environments: Vec<EnvironmentDto>,
+    /// Combined folder+secret items for the Browser screen.
+    pub browser_items: Vec<BrowserItem>,
+
+    // --- per-screen selection index ---
+    pub selected: usize,
+
+    // --- screen ---
+    pub screen: Screen,
+
+    // --- status ---
+    /// True while an async load is in flight.
+    pub loading: bool,
+    /// Last error or informational hint shown in the status bar.
+    pub status: Option<String>,
+    /// Set to true to exit the event loop.
+    pub should_quit: bool,
+    /// Show the help overlay.
+    pub show_help: bool,
+
+    // --- secret detail ---
+    /// The secret whose detail screen is being displayed.
+    pub detail_secret: Option<SecretDto>,
+    /// Version metadata list for the detail screen.
+    pub detail_versions: Vec<SecretVersionMetaDto>,
+    /// Revealed plaintext value; cleared on any navigation away.
+    pub reveal: Option<String>,
+    /// How the revealed value should be rendered.
+    pub reveal_mode: RevealMode,
+
+    // --- audit ---
+    pub audit_events: Vec<AuditEventDto>,
+    /// Page size for audit log fetches (default 50).
+    pub audit_limit: i64,
+    /// Current offset into the audit log (default 0).
+    pub audit_offset: i64,
+
+    // --- live SSE feed ---
+    /// Ring buffer of recent server events, capped at [`EVENTS_CAP`].
+    pub events: std::collections::VecDeque<ServerEvent>,
+    /// Whether the live-feed overlay is visible; toggled by `e`.
+    pub show_feed: bool,
+
+    // --- filter ---
+    /// Active filter string; `None` means no filter is applied.
+    pub filter: Option<String>,
+    /// `true` while the user is typing a filter expression.
+    pub filter_input_mode: bool,
+
+    // --- SSE change hint ---
+    /// Set when an incoming event matches the current screen's data.
+    pub changed_hint: bool,
+}
+
+impl App {
+    /// Create the initial application state.
+    pub fn new() -> Self {
+        Self {
+            project: None,
+            env: None,
+            path: "/".to_string(),
+            projects: Vec::new(),
+            environments: Vec::new(),
+            browser_items: Vec::new(),
+            selected: 0,
+            screen: Screen::Projects,
+            loading: false,
+            status: None,
+            should_quit: false,
+            show_help: false,
+            detail_secret: None,
+            detail_versions: Vec::new(),
+            reveal: None,
+            reveal_mode: RevealMode::Raw,
+            audit_events: Vec::new(),
+            audit_limit: 50,
+            audit_offset: 0,
+            events: std::collections::VecDeque::new(),
+            show_feed: false,
+            filter: None,
+            filter_input_mode: false,
+            changed_hint: false,
+        }
+    }
+
+    /// Seed the initial context from CLI flags / environment resolution.
+    ///
+    /// When both `project` and `env` are provided the TUI can jump straight to
+    /// Browser; the runtime calls this before the first `LoadProjects` command.
+    pub fn with_context(
+        mut self,
+        project: Option<String>,
+        env: Option<String>,
+        path: Option<String>,
+    ) -> Self {
+        self.project = project;
+        self.env = env;
+        if let Some(p) = path {
+            self.path = p;
+        }
+        self
+    }
+
+    // ---- helpers ----
+
+    /// Length of the active list on the current screen.
+    pub fn active_list_len(&self) -> usize {
+        match self.screen {
+            Screen::Projects => self.projects.len(),
+            Screen::Environments => self.environments.len(),
+            Screen::Browser => self.browser_items.len(),
+            Screen::SecretDetail => self.detail_versions.len(),
+            Screen::Audit => self.audit_events.len(),
+        }
+    }
+
+    /// Clear the revealed secret value.
+    pub fn clear_reveal(&mut self) {
+        self.reveal = None;
+    }
+
+    /// Move selection down by 1, clamped.
+    pub fn select_next(&mut self) {
+        let len = self.active_list_len();
+        if len == 0 {
+            return;
+        }
+        if self.selected + 1 < len {
+            self.selected += 1;
+        }
+    }
+
+    /// Move selection up by 1, clamped.
+    pub fn select_prev(&mut self) {
+        if self.selected > 0 {
+            self.selected -= 1;
+        }
+    }
+
+    /// Jump to the first item.
+    pub fn select_first(&mut self) {
+        self.selected = 0;
+    }
+
+    /// Jump to the last item (no-op on empty list).
+    pub fn select_last(&mut self) {
+        let len = self.active_list_len();
+        if len > 0 {
+            self.selected = len - 1;
+        }
+    }
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Hand-written `Debug` that redacts the `reveal` field so that a panic dump
+/// or accidental `dbg!(app)` never leaks a plaintext secret value.
+///
+/// Mirrors the approach used for `SecretWithValueDto` in `cryptal-proto`.
+impl std::fmt::Debug for App {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App")
+            .field("project", &self.project)
+            .field("env", &self.env)
+            .field("path", &self.path)
+            .field("screen", &self.screen)
+            .field("selected", &self.selected)
+            .field("loading", &self.loading)
+            .field("status", &self.status)
+            .field("should_quit", &self.should_quit)
+            .field("show_help", &self.show_help)
+            .field(
+                "reveal",
+                if self.reveal.is_some() {
+                    &"<redacted>"
+                } else {
+                    &"None"
+                },
+            )
+            .field("reveal_mode", &self.reveal_mode)
+            .field("audit_limit", &self.audit_limit)
+            .field("audit_offset", &self.audit_offset)
+            .field("show_feed", &self.show_feed)
+            .field("filter", &self.filter)
+            .field("filter_input_mode", &self.filter_input_mode)
+            .field("changed_hint", &self.changed_hint)
+            .finish_non_exhaustive()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `format!("{app:?}")` must never contain plaintext when `reveal` is set.
+    #[test]
+    fn debug_redacts_reveal_when_some() {
+        let mut app = App::new();
+        app.reveal = Some("super_secret_value_1234".to_string());
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("super_secret_value_1234"),
+            "Debug output must not contain the plaintext reveal value"
+        );
+        assert!(
+            debug_str.contains("<redacted>"),
+            "Debug output must contain the redaction marker"
+        );
+    }
+
+    /// When `reveal` is `None`, the debug output should say `None` (not leak
+    /// any previous value).
+    #[test]
+    fn debug_shows_none_when_reveal_is_none() {
+        let app = App::new();
+        let debug_str = format!("{app:?}");
+        // The field should appear with the sentinel "None" string.
+        assert!(
+            debug_str.contains("None"),
+            "Debug output should indicate reveal is None"
+        );
+        assert!(
+            !debug_str.contains("<redacted>"),
+            "No redaction marker when reveal is None"
+        );
+    }
+}

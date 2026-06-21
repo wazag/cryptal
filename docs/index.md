@@ -28,6 +28,7 @@ Full feature and delivery details: [delivery plan](2026-06-01-cryptal-delivery-p
 | [http-api.md](http-api.md) | Every registered HTTP route with method, path, auth requirement |
 | [python-sdk.md](python-sdk.md) | Install, quick-start, full API reference, env-var config |
 | [cli.md](cli.md) | `cryptal` CLI reference: install, connection model, all commands and flags |
+| [tui.md](tui.md) | `cryptal-tui` terminal UI: navigation, keymap, reveal security, live feed |
 | [security-model.md](security-model.md) | Threat model, key hierarchy, token hashing, audit, TLS pinning |
 | [operations.md](operations.md) | File locations, daemon lifecycle, backup, troubleshooting |
 | [dynamic-secrets.md](dynamic-secrets.md) | Dynamic-secret providers, credential issuance, lease lifecycle, sweeper, RBAC |

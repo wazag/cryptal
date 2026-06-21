@@ -2,10 +2,14 @@
 
 use serde::Serialize;
 
-use crate::{
-    Cli, config,
+use cryptal_connect::{
+    config,
     connect::{Target, resolve_target},
     context::{Source, find_dot_cryptal},
+};
+
+use crate::{
+    Cli,
     output::{CliError, print_json, print_table},
 };
 

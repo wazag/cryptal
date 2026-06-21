@@ -497,6 +497,23 @@ pub struct RotationStatusResponse {
     pub root: KeyRotationStatus,
 }
 
+// ---- SSE events ----
+
+/// A serialisable event emitted after each successful secret mutation.
+/// Streamed over SSE at `GET /v1/events`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ServerEvent {
+    /// Discriminant: `"secret.put"`, `"secret.delete"`, `"secret.restore"`,
+    /// `"personal_secret.put"`, `"personal_secret.delete"`, `"personal_secret.restore"`.
+    pub kind: String,
+    pub project: String,
+    pub env: String,
+    pub path: String,
+    pub name: String,
+    /// Unix epoch milliseconds.
+    pub ts: i64,
+}
+
 // ---- Dynamic secrets ----
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

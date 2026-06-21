@@ -117,3 +117,75 @@ async fn sse_delivers_secret_put_event() {
     child.kill().ok();
     child.wait().ok();
 }
+
+#[tokio::test]
+async fn subscribe_events_delivers_secret_put() {
+    use futures_util::StreamExt;
+    use tokio::time::timeout;
+
+    let dir = tempdir().unwrap();
+    let sock_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let sock = sock_dir.path().join("c2.sock");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+
+    let rk_b64 = cryptal_core::crypto::Key32::random().to_base64();
+
+    let mut child = Command::cargo_bin("cryptal-daemon")
+        .unwrap()
+        .env("CRYPTAL_ROOT_KEY", &rk_b64)
+        .arg("--data-dir")
+        .arg(&data)
+        .arg("--socket")
+        .arg(&sock)
+        .spawn()
+        .unwrap();
+
+    wait_for_socket(&sock).await;
+
+    let client = Client::unix(&sock);
+    client
+        .create_project("subtest", "Subscribe Test")
+        .await
+        .unwrap();
+    client
+        .create_folder("subtest", "dev", "/", "items")
+        .await
+        .unwrap();
+
+    // Subscribe using the new API
+    let mut stream = client.subscribe_events().await.unwrap();
+
+    // Trigger a mutation
+    client
+        .put_secret("subtest", "dev", "/items", "apikey", "secret123", None)
+        .await
+        .unwrap();
+
+    // Collect events until we see secret.put or time out
+    let found = timeout(Duration::from_secs(5), async {
+        loop {
+            match stream.next().await {
+                Some(Ok(ev)) if ev.kind == "secret.put" => {
+                    assert_eq!(ev.project, "subtest");
+                    assert_eq!(ev.env, "dev");
+                    assert_eq!(ev.name, "apikey");
+                    return true;
+                }
+                Some(Ok(_)) => continue, // other event, keep waiting
+                Some(Err(e)) => panic!("stream error: {e}"),
+                None => return false,
+            }
+        }
+    })
+    .await
+    .unwrap_or(false);
+
+    assert!(
+        found,
+        "subscribe_events did not deliver secret.put within 5s"
+    );
+
+    child.kill().ok();
+    child.wait().ok();
+}

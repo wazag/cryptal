@@ -5,7 +5,7 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-use crate::output::CliError;
+use crate::ConnectError;
 
 // ---------------------------------------------------------------------------
 // Public types
@@ -57,14 +57,14 @@ struct RemoteConfigWire {
 }
 
 impl RemoteConfigWire {
-    fn validate(self) -> Result<RemoteConfig, CliError> {
+    fn validate(self) -> Result<RemoteConfig, ConnectError> {
         let trust_count = self.trust_cert.is_some() as u8
             + self.trust_fingerprint.is_some() as u8
             + self.trust_system.map(|b| b as u8).unwrap_or(0);
 
         let trust = match trust_count {
             0 => {
-                return Err(CliError::Usage(
+                return Err(ConnectError::Usage(
                     "cli.toml [remote]: exactly one of trust_cert, trust_fingerprint, or \
                      trust_system must be set (none found)"
                         .into(),
@@ -80,7 +80,7 @@ impl RemoteConfigWire {
                 }
             }
             _ => {
-                return Err(CliError::Usage(
+                return Err(ConnectError::Usage(
                     "cli.toml [remote]: exactly one of trust_cert, trust_fingerprint, or \
                      trust_system must be set (multiple found)"
                         .into(),
@@ -143,20 +143,20 @@ pub fn config_path() -> PathBuf {
 
 /// Load `cli.toml`.  If the file does not exist, returns a default
 /// `CliConfig { remote: None }` rather than an error.
-pub fn load() -> Result<CliConfig, CliError> {
+pub fn load() -> Result<CliConfig, ConnectError> {
     load_from(&config_path())
 }
 
-pub(crate) fn load_from(path: &Path) -> Result<CliConfig, CliError> {
+pub fn load_from(path: &Path) -> Result<CliConfig, ConnectError> {
     if !path.exists() {
         return Ok(CliConfig::default());
     }
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("reading {}", path.display()))
-        .map_err(CliError::Other)?;
+        .map_err(ConnectError::Other)?;
     let wire: CliConfigWire = toml::from_str(&text)
         .with_context(|| format!("parsing {}", path.display()))
-        .map_err(|e| CliError::Usage(e.to_string()))?;
+        .map_err(|e| ConnectError::Usage(e.to_string()))?;
     let remote = wire.remote.map(|r| r.validate()).transpose()?;
     Ok(CliConfig { remote })
 }
@@ -164,34 +164,34 @@ pub(crate) fn load_from(path: &Path) -> Result<CliConfig, CliError> {
 /// Write `cli.toml`, creating parent directories as needed.  On Unix the
 /// file is always set to mode **0600** — the token must not be
 /// world-readable.
-pub fn save(config: &CliConfig) -> Result<(), CliError> {
+pub fn save(config: &CliConfig) -> Result<(), ConnectError> {
     save_to(config, &config_path())
 }
 
-pub(crate) fn save_to(config: &CliConfig, path: &Path) -> Result<(), CliError> {
+pub fn save_to(config: &CliConfig, path: &Path) -> Result<(), ConnectError> {
     let wire = CliConfigWire {
         remote: config.remote.as_ref().map(RemoteConfigWire::from),
     };
     let text = toml::to_string_pretty(&wire)
         .context("serialising cli.toml")
-        .map_err(CliError::Other)?;
+        .map_err(ConnectError::Other)?;
 
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)
             .with_context(|| format!("creating {}", parent.display()))
-            .map_err(CliError::Other)?;
+            .map_err(ConnectError::Other)?;
     }
 
     std::fs::write(path, &text)
         .with_context(|| format!("writing {}", path.display()))
-        .map_err(CliError::Other)?;
+        .map_err(ConnectError::Other)?;
 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
             .with_context(|| format!("setting permissions on {}", path.display()))
-            .map_err(CliError::Other)?;
+            .map_err(ConnectError::Other)?;
     }
 
     Ok(())

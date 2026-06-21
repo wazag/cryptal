@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use cryptal_client::Client;
 
+use crate::ConnectError;
 use crate::config::{CliConfig, TrustConfig};
-use crate::output::CliError;
 
 // ---------------------------------------------------------------------------
 // Target enum
@@ -91,7 +91,7 @@ pub fn resolve_target(
     flag_trust_system: bool,
     env_lookup: impl Fn(&str) -> Option<String>,
     config: &CliConfig,
-) -> Result<Target, CliError> {
+) -> Result<Target, ConnectError> {
     // --- flags: explicit --socket wins immediately ---
     if let Some(s) = flag_socket {
         return Ok(Target::Uds(PathBuf::from(s)));
@@ -102,7 +102,9 @@ pub fn resolve_target(
         let token = flag_token
             .map(|t| t.to_string())
             .or_else(|| env_lookup("CRYPTAL_TOKEN"))
-            .ok_or_else(|| CliError::Usage("--url requires --token (or CRYPTAL_TOKEN)".into()))?;
+            .ok_or_else(|| {
+                ConnectError::Usage("--url requires --token (or CRYPTAL_TOKEN)".into())
+            })?;
         let trust =
             resolve_trust_from_flags(flag_trust_cert, flag_trust_fingerprint, flag_trust_system)?;
         return Ok(Target::Tcp {
@@ -120,7 +122,7 @@ pub fn resolve_target(
     // --- env: CRYPTAL_URL + CRYPTAL_TOKEN + trust ---
     if let Some(url) = env_lookup("CRYPTAL_URL") {
         let token = env_lookup("CRYPTAL_TOKEN").ok_or_else(|| {
-            CliError::Usage("CRYPTAL_URL set but CRYPTAL_TOKEN is missing".into())
+            ConnectError::Usage("CRYPTAL_URL set but CRYPTAL_TOKEN is missing".into())
         })?;
         let trust = resolve_trust_from_env(&env_lookup)?;
         return Ok(Target::Tcp { url, token, trust });
@@ -143,10 +145,10 @@ fn resolve_trust_from_flags(
     cert: Option<&str>,
     fingerprint: Option<&str>,
     system: bool,
-) -> Result<TrustConfig, CliError> {
+) -> Result<TrustConfig, ConnectError> {
     let count = cert.is_some() as u8 + fingerprint.is_some() as u8 + system as u8;
     match count {
-        0 => Err(CliError::Usage(
+        0 => Err(ConnectError::Usage(
             "TCP target requires one of --trust-cert, --trust-fingerprint, or --trust-system"
                 .into(),
         )),
@@ -159,7 +161,7 @@ fn resolve_trust_from_flags(
                 Ok(TrustConfig::System)
             }
         }
-        _ => Err(CliError::Usage(
+        _ => Err(ConnectError::Usage(
             "specify at most one of --trust-cert, --trust-fingerprint, --trust-system".into(),
         )),
     }
@@ -167,7 +169,7 @@ fn resolve_trust_from_flags(
 
 fn resolve_trust_from_env(
     env_lookup: &impl Fn(&str) -> Option<String>,
-) -> Result<TrustConfig, CliError> {
+) -> Result<TrustConfig, ConnectError> {
     let cert = env_lookup("CRYPTAL_TRUST_CERT");
     let fingerprint = env_lookup("CRYPTAL_TRUST_FINGERPRINT");
     let system = env_lookup("CRYPTAL_TRUST_SYSTEM")
@@ -176,7 +178,7 @@ fn resolve_trust_from_env(
 
     let count = cert.is_some() as u8 + fingerprint.is_some() as u8 + system as u8;
     match count {
-        0 => Err(CliError::Usage(
+        0 => Err(ConnectError::Usage(
             "CRYPTAL_URL set but no trust mode found; set one of CRYPTAL_TRUST_CERT, \
              CRYPTAL_TRUST_FINGERPRINT, or CRYPTAL_TRUST_SYSTEM=true"
                 .into(),
@@ -190,7 +192,7 @@ fn resolve_trust_from_env(
                 Ok(TrustConfig::System)
             }
         }
-        _ => Err(CliError::Usage(
+        _ => Err(ConnectError::Usage(
             "set at most one of CRYPTAL_TRUST_CERT, CRYPTAL_TRUST_FINGERPRINT, \
              CRYPTAL_TRUST_SYSTEM"
                 .into(),
@@ -206,7 +208,7 @@ fn resolve_trust_from_env(
 ///
 /// For UDS targets, `ensure_local_daemon` is called first so the daemon is
 /// guaranteed to be running before we return the client.
-pub async fn build_client(target: &Target) -> Result<Client, CliError> {
+pub async fn build_client(target: &Target) -> Result<Client, ConnectError> {
     match target {
         Target::Uds(path) => {
             ensure_local_daemon(path).await?;
@@ -215,25 +217,25 @@ pub async fn build_client(target: &Target) -> Result<Client, CliError> {
         Target::Tcp { url, token, trust } => {
             let builder = Client::tcp(url).token(token);
             let builder = match trust {
-                TrustConfig::Cert(p) => builder.trust_cert_file(p).map_err(CliError::from)?,
+                TrustConfig::Cert(p) => builder.trust_cert_file(p).map_err(ConnectError::from)?,
                 TrustConfig::Fingerprint(hex) => {
                     let bytes = parse_hex_fingerprint(hex)?;
                     builder.trust_fingerprint_sha256(bytes)
                 }
                 TrustConfig::System => builder.trust_system_roots(),
             };
-            builder.build().map_err(CliError::from)
+            builder.build().map_err(ConnectError::from)
         }
     }
 }
 
 /// Parse a 64-character lowercase hex string into a 32-byte SHA-256
 /// fingerprint for [`Client::trust_fingerprint_sha256`].
-fn parse_hex_fingerprint(hex: &str) -> Result<[u8; 32], CliError> {
+fn parse_hex_fingerprint(hex: &str) -> Result<[u8; 32], ConnectError> {
     // Strip colons (common in cert fingerprint display like "ab:cd:…")
     let cleaned: String = hex.chars().filter(|&c| c != ':').collect();
     if cleaned.len() != 64 {
-        return Err(CliError::Usage(format!(
+        return Err(ConnectError::Usage(format!(
             "trust fingerprint must be 64 hex characters (got {}): {hex}",
             cleaned.len()
         )));
@@ -241,9 +243,9 @@ fn parse_hex_fingerprint(hex: &str) -> Result<[u8; 32], CliError> {
     let mut out = [0u8; 32];
     for (i, chunk) in cleaned.as_bytes().chunks(2).enumerate() {
         let byte_str = std::str::from_utf8(chunk)
-            .map_err(|_| CliError::Usage("invalid fingerprint".into()))?;
+            .map_err(|_| ConnectError::Usage("invalid fingerprint".into()))?;
         out[i] = u8::from_str_radix(byte_str, 16)
-            .map_err(|_| CliError::Usage(format!("invalid hex in fingerprint: {byte_str}")))?;
+            .map_err(|_| ConnectError::Usage(format!("invalid hex in fingerprint: {byte_str}")))?;
     }
     Ok(out)
 }
@@ -263,13 +265,13 @@ fn parse_hex_fingerprint(hex: &str) -> Result<[u8; 32], CliError> {
 /// 3. Spawn it detached (`start_new_session` on Unix, `DETACHED_PROCESS |
 ///    CREATE_NEW_PROCESS_GROUP` on Windows) with `--socket <path>`.
 /// 4. Poll the socket (100 ms intervals) for up to 3 seconds.
-pub async fn ensure_local_daemon(socket: &Path) -> Result<(), CliError> {
+pub async fn ensure_local_daemon(socket: &Path) -> Result<(), ConnectError> {
     if socket_is_alive(socket) {
         return Ok(());
     }
 
     let daemon_bin = find_daemon_binary().ok_or_else(|| {
-        CliError::Connection(format!(
+        ConnectError::Connection(format!(
             "daemon not running on {} and `cryptal-daemon` binary not found; \
              set CRYPTAL_DAEMON or ensure the binary is on PATH",
             socket.display()
@@ -289,7 +291,7 @@ pub async fn ensure_local_daemon(socket: &Path) -> Result<(), CliError> {
         }
     }
 
-    Err(CliError::Connection(format!(
+    Err(ConnectError::Connection(format!(
         "cryptal daemon did not become ready on {} within 3 s",
         socket.display()
     )))
@@ -365,7 +367,7 @@ fn which_on_path(name: &str) -> Option<PathBuf> {
 }
 
 /// Spawn `daemon_bin --socket <socket>` detached so it outlives this process.
-fn spawn_detached(daemon_bin: &Path, socket: &Path) -> Result<(), CliError> {
+fn spawn_detached(daemon_bin: &Path, socket: &Path) -> Result<(), ConnectError> {
     let mut cmd = std::process::Command::new(daemon_bin);
     cmd.arg("--socket")
         .arg(socket)
@@ -389,7 +391,7 @@ fn spawn_detached(daemon_bin: &Path, socket: &Path) -> Result<(), CliError> {
 
     cmd.spawn()
         .with_context(|| format!("spawning {}", daemon_bin.display()))
-        .map_err(|e| CliError::Connection(e.to_string()))?;
+        .map_err(|e| ConnectError::Connection(e.to_string()))?;
 
     Ok(())
 }
@@ -513,7 +515,7 @@ mod tests {
     #[test]
     fn parse_hex_fingerprint_wrong_length() {
         let err = parse_hex_fingerprint("ab12").unwrap_err();
-        assert!(matches!(err, CliError::Usage(_)));
+        assert!(matches!(err, ConnectError::Usage(_)));
     }
 
     #[test]
@@ -529,7 +531,7 @@ mod tests {
             &empty_config(),
         )
         .unwrap_err();
-        assert!(matches!(err, CliError::Usage(_)));
+        assert!(matches!(err, ConnectError::Usage(_)));
     }
 
     #[test]
@@ -545,6 +547,6 @@ mod tests {
             &empty_config(),
         )
         .unwrap_err();
-        assert!(matches!(err, CliError::Usage(_)));
+        assert!(matches!(err, ConnectError::Usage(_)));
     }
 }

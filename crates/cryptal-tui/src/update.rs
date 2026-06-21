@@ -1,0 +1,1215 @@
+//! Pure state transitions.  No I/O — takes an `App` + `Msg`, mutates `App`,
+//! returns the list of async `Cmd`s the runtime must execute.
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::model::{App, BrowserItem, Cmd, EVENTS_CAP, Loaded, Msg, RevealMode, Screen};
+
+/// Apply `msg` to `app` and return any async commands that should be spawned.
+///
+/// This function is **pure** — it performs no I/O, no allocations beyond
+/// `Vec`, no blocking.
+pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
+    match msg {
+        Msg::Key(key) => handle_key(app, key),
+        Msg::Loaded(loaded) => {
+            apply_loaded(app, loaded);
+            vec![]
+        }
+        Msg::Failed(err) => {
+            app.loading = false;
+            app.status = Some(err);
+            vec![]
+        }
+        Msg::Event(event) => {
+            // Push to the ring buffer; evict oldest if full.
+            app.events.push_back(event.clone());
+            if app.events.len() > EVENTS_CAP {
+                app.events.pop_front();
+            }
+
+            // Set changed_hint when the event matches the current view.
+            let project = app.project.as_deref().unwrap_or("");
+            let env = app.env.as_deref().unwrap_or("");
+            if event.project == project && event.env == env {
+                match &app.screen {
+                    Screen::Browser => {
+                        if event.path.starts_with(app.path.as_str()) {
+                            app.changed_hint = true;
+                        }
+                    }
+                    Screen::SecretDetail => {
+                        let detail_path = app
+                            .detail_secret
+                            .as_ref()
+                            .map(|s| s.path.as_str())
+                            .unwrap_or("");
+                        let detail_name = app
+                            .detail_secret
+                            .as_ref()
+                            .map(|s| s.name.as_str())
+                            .unwrap_or("");
+                        if event.path == detail_path && event.name == detail_name {
+                            app.changed_hint = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            vec![]
+        }
+        Msg::Quit => {
+            app.should_quit = true;
+            vec![]
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Key handling
+// ---------------------------------------------------------------------------
+
+fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
+    // Ctrl-C always quits regardless of screen.
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        app.clear_reveal();
+        app.should_quit = true;
+        return vec![];
+    }
+
+    // ----- filter input mode: route chars to the filter buffer -----
+    if app.filter_input_mode {
+        match key.code {
+            KeyCode::Esc => {
+                app.filter_input_mode = false;
+                app.filter = None; // Cancel clears filter
+            }
+            KeyCode::Enter => {
+                app.filter_input_mode = false;
+                // Keep filter active
+            }
+            KeyCode::Backspace => {
+                if let Some(ref mut f) = app.filter {
+                    f.pop();
+                }
+            }
+            KeyCode::Char(c) => {
+                if let Some(ref mut f) = app.filter {
+                    f.push(c);
+                }
+            }
+            _ => {}
+        }
+        return vec![];
+    }
+
+    match key.code {
+        // ---- quit ----
+        KeyCode::Char('q') => {
+            app.clear_reveal();
+            app.should_quit = true;
+            vec![]
+        }
+
+        // ---- help overlay ----
+        KeyCode::Char('?') => {
+            app.show_help = !app.show_help;
+            vec![]
+        }
+
+        // ---- enter filter mode ----
+        KeyCode::Char('/') => {
+            app.filter_input_mode = true;
+            app.filter = Some(String::new());
+            vec![]
+        }
+
+        // ---- toggle live feed pane ----
+        KeyCode::Char('e') => {
+            app.show_feed = !app.show_feed;
+            vec![]
+        }
+
+        // ---- jump to Audit screen ----
+        KeyCode::Char('a') => {
+            app.clear_reveal();
+            app.screen = Screen::Audit;
+            app.selected = 0;
+            app.audit_offset = 0;
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::LoadAudit {
+                project: app.project.clone(),
+                limit: app.audit_limit,
+                offset: 0,
+            }]
+        }
+
+        // ---- 'R' — re-fetch current screen data ----
+        KeyCode::Char('R') => {
+            app.changed_hint = false;
+            refresh_current(app)
+        }
+
+        // ---- reveal on SecretDetail ----
+        KeyCode::Char('r') if app.screen == Screen::SecretDetail => {
+            if app.reveal.is_some() {
+                app.clear_reveal();
+                return vec![];
+            }
+            let Some(s) = &app.detail_secret else {
+                return vec![];
+            };
+            let project = app.project.clone().unwrap_or_default();
+            let env = app.env.clone().unwrap_or_default();
+            let path = s.path.clone();
+            let name = s.name.clone();
+            let mode = app.reveal_mode.clone();
+            vec![Cmd::Reveal {
+                project,
+                env,
+                path,
+                name,
+                mode,
+            }]
+        }
+
+        // ---- cycle reveal mode on SecretDetail ----
+        KeyCode::Char('i') if app.screen == Screen::SecretDetail => {
+            app.reveal_mode = match app.reveal_mode {
+                RevealMode::Raw => RevealMode::Resolved,
+                RevealMode::Resolved => RevealMode::Expanded,
+                RevealMode::Expanded => RevealMode::Raw,
+            };
+            // If currently revealed, re-reveal with the new mode.
+            if app.reveal.is_some() {
+                app.clear_reveal();
+                let Some(s) = &app.detail_secret else {
+                    return vec![];
+                };
+                let project = app.project.clone().unwrap_or_default();
+                let env = app.env.clone().unwrap_or_default();
+                let path = s.path.clone();
+                let name = s.name.clone();
+                let mode = app.reveal_mode.clone();
+                return vec![Cmd::Reveal {
+                    project,
+                    env,
+                    path,
+                    name,
+                    mode,
+                }];
+            }
+            vec![]
+        }
+
+        // ---- Audit pagination ----
+        KeyCode::Char('n') if app.screen == Screen::Audit => {
+            app.audit_offset += app.audit_limit;
+            app.loading = true;
+            vec![Cmd::LoadAudit {
+                project: app.project.clone(),
+                limit: app.audit_limit,
+                offset: app.audit_offset,
+            }]
+        }
+        KeyCode::Char('p') if app.screen == Screen::Audit => {
+            app.audit_offset = (app.audit_offset - app.audit_limit).max(0);
+            app.loading = true;
+            vec![Cmd::LoadAudit {
+                project: app.project.clone(),
+                limit: app.audit_limit,
+                offset: app.audit_offset,
+            }]
+        }
+
+        // ---- movement: j / Down ----
+        KeyCode::Char('j') | KeyCode::Down => {
+            app.select_next();
+            vec![]
+        }
+
+        // ---- movement: k / Up ----
+        KeyCode::Char('k') | KeyCode::Up => {
+            app.select_prev();
+            vec![]
+        }
+
+        // ---- jump to first / last ----
+        KeyCode::Char('g') => {
+            app.select_first();
+            vec![]
+        }
+        KeyCode::Char('G') => {
+            app.select_last();
+            vec![]
+        }
+
+        // ---- descend: Enter / l / Right ----
+        KeyCode::Enter | KeyCode::Char('l') | KeyCode::Right => descend(app),
+
+        // ---- back: Esc / h / Left ----
+        KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => go_back(app),
+
+        _ => vec![],
+    }
+}
+
+/// Re-emit the load command for the current screen.
+fn refresh_current(app: &mut App) -> Vec<Cmd> {
+    match app.screen {
+        Screen::Projects => {
+            app.loading = true;
+            vec![Cmd::Projects]
+        }
+        Screen::Environments => {
+            let project = app.project.clone().unwrap_or_else(|| "unknown".to_string());
+            app.loading = true;
+            vec![Cmd::Environments(project)]
+        }
+        Screen::Browser => {
+            let project = app.project.clone().unwrap_or_else(|| "unknown".to_string());
+            let env = app.env.clone().unwrap_or_else(|| "unknown".to_string());
+            let path = app.path.clone();
+            app.loading = true;
+            vec![Cmd::Browse { project, env, path }]
+        }
+        Screen::SecretDetail => {
+            let Some(s) = &app.detail_secret else {
+                return vec![];
+            };
+            let project = app.project.clone().unwrap_or_default();
+            let env = app.env.clone().unwrap_or_default();
+            let path = s.path.clone();
+            let name = s.name.clone();
+            app.loading = true;
+            vec![Cmd::LoadSecretDetail {
+                project,
+                env,
+                path,
+                name,
+            }]
+        }
+        Screen::Audit => {
+            app.loading = true;
+            vec![Cmd::LoadAudit {
+                project: app.project.clone(),
+                limit: app.audit_limit,
+                offset: app.audit_offset,
+            }]
+        }
+    }
+}
+
+/// Descend into the selected item on the current screen.
+fn descend(app: &mut App) -> Vec<Cmd> {
+    match app.screen {
+        Screen::Projects => {
+            let Some(project) = app.projects.get(app.selected) else {
+                return vec![];
+            };
+            let slug = project.slug.clone();
+            app.project = Some(slug.clone());
+            app.env = None;
+            app.path = "/".to_string();
+            app.screen = Screen::Environments;
+            app.selected = 0;
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::Environments(slug)]
+        }
+
+        Screen::Environments => {
+            let Some(env) = app.environments.get(app.selected) else {
+                return vec![];
+            };
+            let env_slug = env.slug.clone();
+            let project = app.project.clone().unwrap_or_else(|| "unknown".to_string());
+            app.env = Some(env_slug.clone());
+            app.path = "/".to_string();
+            app.screen = Screen::Browser;
+            app.selected = 0;
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::Browse {
+                project,
+                env: env_slug,
+                path: "/".to_string(),
+            }]
+        }
+
+        Screen::Browser => {
+            let Some(item) = app.browser_items.get(app.selected) else {
+                return vec![];
+            };
+            match item {
+                BrowserItem::Folder(f) => {
+                    // Descend into subfolder
+                    let new_path = f.path.clone();
+                    let project = app.project.clone().unwrap_or_else(|| "unknown".to_string());
+                    let env = app.env.clone().unwrap_or_else(|| "unknown".to_string());
+                    app.path = new_path.clone();
+                    app.selected = 0;
+                    app.loading = true;
+                    app.status = None;
+                    vec![Cmd::Browse {
+                        project,
+                        env,
+                        path: new_path,
+                    }]
+                }
+                BrowserItem::Secret(s) => {
+                    // Navigate to SecretDetail screen
+                    let project = app.project.clone().unwrap_or_default();
+                    let env = app.env.clone().unwrap_or_default();
+                    let path = s.path.clone();
+                    let name = s.name.clone();
+                    // Store the SecretDto in app immediately
+                    app.detail_secret = Some(s.clone());
+                    app.clear_reveal();
+                    app.reveal_mode = RevealMode::Raw;
+                    app.screen = Screen::SecretDetail;
+                    app.selected = 0;
+                    app.loading = true;
+                    app.status = None;
+                    vec![Cmd::LoadSecretDetail {
+                        project,
+                        env,
+                        path,
+                        name,
+                    }]
+                }
+            }
+        }
+
+        // SecretDetail has no sub-items to descend into
+        Screen::SecretDetail => vec![],
+
+        // Audit has no sub-items to descend into
+        Screen::Audit => vec![],
+    }
+}
+
+/// Go back up the navigation stack.
+fn go_back(app: &mut App) -> Vec<Cmd> {
+    match app.screen {
+        Screen::Projects => {
+            // Already at the top — nothing to do
+            vec![]
+        }
+
+        Screen::Environments => {
+            app.screen = Screen::Projects;
+            app.project = None;
+            app.env = None;
+            app.path = "/".to_string();
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
+
+        Screen::Browser => {
+            // Pop one path segment, or go back to Environments if at root.
+            let at_root = app.path == "/" || app.path.is_empty();
+            if at_root {
+                app.screen = Screen::Environments;
+                app.path = "/".to_string();
+                app.selected = 0;
+                app.status = None;
+                vec![]
+            } else {
+                // Pop the last path segment.
+                let parent = pop_path_segment(&app.path);
+                let project = app.project.clone().unwrap_or_else(|| "unknown".to_string());
+                let env = app.env.clone().unwrap_or_else(|| "unknown".to_string());
+                app.path = parent.clone();
+                app.selected = 0;
+                app.loading = true;
+                app.status = None;
+                vec![Cmd::Browse {
+                    project,
+                    env,
+                    path: parent,
+                }]
+            }
+        }
+
+        Screen::SecretDetail => {
+            // Clear revealed value (security: never leave plaintext in state)
+            app.clear_reveal();
+            app.screen = Screen::Browser;
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
+
+        Screen::Audit => {
+            // Audit is a global jump — go back to Projects
+            app.screen = Screen::Projects;
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
+    }
+}
+
+/// Remove the last path segment from a `/`-delimited path.
+/// `/foo/bar` → `/foo`, `/foo` → `/`, `/` → `/`
+fn pop_path_segment(path: &str) -> String {
+    // Trim trailing slash to normalise, then find the last `/`.
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    match trimmed.rfind('/') {
+        Some(0) => "/".to_string(),              // `/foo` → `/`
+        Some(idx) => trimmed[..idx].to_string(), // `/foo/bar` → `/foo`
+        None => "/".to_string(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Apply loaded data
+// ---------------------------------------------------------------------------
+
+fn apply_loaded(app: &mut App, loaded: Loaded) {
+    app.loading = false;
+    match loaded {
+        Loaded::Projects(projects) => {
+            // Always reset selection to 0 when fresh data arrives.
+            app.selected = 0;
+            app.projects = projects;
+            app.screen = Screen::Projects;
+        }
+        Loaded::Environments(environments) => {
+            app.selected = 0;
+            app.environments = environments;
+        }
+        Loaded::Browser { folders, secrets } => {
+            app.selected = 0;
+            let mut items: Vec<BrowserItem> =
+                folders.into_iter().map(BrowserItem::Folder).collect();
+            items.extend(secrets.into_iter().map(BrowserItem::Secret));
+            app.browser_items = items;
+        }
+        Loaded::SecretDetail { versions } => {
+            app.detail_versions = versions;
+            app.selected = 0;
+            app.changed_hint = false;
+        }
+        Loaded::Reveal(value) => {
+            // Only apply if still on the SecretDetail screen; otherwise the
+            // user navigated away before the in-flight cmd completed, and we
+            // must not repopulate plaintext into stale state.
+            if app.screen == Screen::SecretDetail {
+                app.reveal = Some(value);
+            }
+        }
+        Loaded::Audit(events) => {
+            app.selected = 0;
+            app.audit_events = events;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{App, EVENTS_CAP, Loaded, RevealMode, Screen};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
+    use cryptal_proto::{
+        AuditEventDto, EnvironmentDto, FolderDto, ProjectDto, SecretDto, SecretVersionMetaDto,
+        ServerEvent,
+    };
+
+    fn key(code: KeyCode) -> Msg {
+        Msg::Key(KeyEvent {
+            code,
+            modifiers: KeyModifiers::NONE,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        })
+    }
+
+    fn key_ctrl(code: KeyCode) -> Msg {
+        Msg::Key(KeyEvent {
+            code,
+            modifiers: KeyModifiers::CONTROL,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        })
+    }
+
+    fn project(slug: &str) -> ProjectDto {
+        ProjectDto {
+            id: slug.to_string(),
+            slug: slug.to_string(),
+            name: slug.to_string(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn environment(slug: &str, project_id: &str) -> EnvironmentDto {
+        EnvironmentDto {
+            id: slug.to_string(),
+            project_id: project_id.to_string(),
+            slug: slug.to_string(),
+            name: slug.to_string(),
+            position: 0,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn folder(name: &str, path: &str) -> FolderDto {
+        FolderDto {
+            id: name.to_string(),
+            environment_id: "env".to_string(),
+            parent_id: None,
+            name: name.to_string(),
+            path: path.to_string(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn secret(name: &str) -> SecretDto {
+        SecretDto {
+            id: name.to_string(),
+            folder_id: "f".to_string(),
+            path: "/".to_string(),
+            name: name.to_string(),
+            current_version: 1,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn version(v: i64) -> SecretVersionMetaDto {
+        SecretVersionMetaDto {
+            id: format!("v{v}"),
+            version: v,
+            created_at: 0,
+            comment: None,
+        }
+    }
+
+    fn audit_event(id: &str, action: &str) -> AuditEventDto {
+        AuditEventDto {
+            id: id.to_string(),
+            ts: 1_000_000,
+            actor_id: Some("alice".to_string()),
+            action: action.to_string(),
+            project_id: None,
+            environment_id: None,
+            resource_path: None,
+            metadata_json: None,
+        }
+    }
+
+    fn server_event(project: &str, env: &str, path: &str, name: &str) -> ServerEvent {
+        ServerEvent {
+            kind: "secret.put".to_string(),
+            project: project.to_string(),
+            env: env.to_string(),
+            path: path.to_string(),
+            name: name.to_string(),
+            ts: 0,
+        }
+    }
+
+    // ---- selection clamping ----
+
+    #[test]
+    fn selection_down_stops_at_last() {
+        let mut app = App::new();
+        app.projects = vec![project("a"), project("b")];
+        app.selected = 1; // already at last
+        update(&mut app, key(KeyCode::Char('j')));
+        assert_eq!(app.selected, 1, "should clamp at last");
+    }
+
+    #[test]
+    fn selection_up_stops_at_zero() {
+        let mut app = App::new();
+        app.projects = vec![project("a")];
+        app.selected = 0;
+        update(&mut app, key(KeyCode::Char('k')));
+        assert_eq!(app.selected, 0, "should clamp at 0");
+    }
+
+    #[test]
+    fn selection_on_empty_list_no_panic() {
+        let mut app = App::new();
+        // projects is empty
+        update(&mut app, key(KeyCode::Down));
+        assert_eq!(app.selected, 0);
+        update(&mut app, key(KeyCode::Up));
+        assert_eq!(app.selected, 0);
+    }
+
+    #[test]
+    fn g_jumps_to_first() {
+        let mut app = App::new();
+        app.projects = vec![project("a"), project("b"), project("c")];
+        app.selected = 2;
+        update(&mut app, key(KeyCode::Char('g')));
+        assert_eq!(app.selected, 0);
+    }
+
+    #[test]
+    fn capital_g_jumps_to_last() {
+        let mut app = App::new();
+        app.projects = vec![project("a"), project("b"), project("c")];
+        app.selected = 0;
+        update(&mut app, key(KeyCode::Char('G')));
+        assert_eq!(app.selected, 2);
+    }
+
+    // ---- Projects → Environments ----
+
+    #[test]
+    fn enter_on_projects_sets_project_and_emits_load_environments() {
+        let mut app = App::new();
+        app.projects = vec![project("my-proj")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::Environments);
+        assert_eq!(app.project, Some("my-proj".to_string()));
+        assert_eq!(app.selected, 0);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(&cmds[0], Cmd::Environments(s) if s == "my-proj"));
+    }
+
+    #[test]
+    fn enter_on_empty_projects_is_noop() {
+        let mut app = App::new();
+        let cmds = update(&mut app, key(KeyCode::Enter));
+        assert_eq!(app.screen, Screen::Projects);
+        assert!(cmds.is_empty());
+    }
+
+    // ---- Environments → Browser ----
+
+    #[test]
+    fn enter_on_environments_sets_env_and_emits_load_browser() {
+        let mut app = App::new();
+        app.project = Some("proj".to_string());
+        app.screen = Screen::Environments;
+        app.environments = vec![environment("prod", "proj")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::Browser);
+        assert_eq!(app.env, Some("prod".to_string()));
+        assert_eq!(app.path, "/");
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(&cmds[0], Cmd::Browse { project, env, path }
+                if project == "proj" && env == "prod" && path == "/"));
+    }
+
+    // ---- Browser folder descent ----
+
+    #[test]
+    fn enter_on_folder_in_browser_descends_and_emits_load_browser() {
+        let mut app = App::new();
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.path = "/".to_string();
+        app.screen = Screen::Browser;
+        app.browser_items = vec![BrowserItem::Folder(folder("config", "/config"))];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.path, "/config");
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(&cmds[0], Cmd::Browse { project, env, path }
+                if project == "proj" && env == "prod" && path == "/config"));
+    }
+
+    // ---- Browser secret → SecretDetail ----
+
+    #[test]
+    fn enter_on_secret_navigates_to_detail_and_clears_reveal() {
+        let mut app = App::new();
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.path = "/".to_string();
+        app.screen = Screen::Browser;
+        app.browser_items = vec![BrowserItem::Secret(secret("API_KEY"))];
+        app.selected = 0;
+        // Pre-set a reveal to ensure it gets cleared
+        app.reveal = Some("old-value".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::SecretDetail);
+        assert!(app.reveal.is_none(), "reveal must be cleared on navigation");
+        assert!(app.detail_secret.is_some());
+        assert_eq!(app.detail_secret.as_ref().unwrap().name, "API_KEY");
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadSecretDetail { name, .. } if name == "API_KEY"),
+            "expected LoadSecretDetail, got: {:?}",
+            cmds
+        );
+    }
+
+    // ---- reveal ----
+
+    #[test]
+    fn r_with_detail_loaded_emits_reveal_cmd() {
+        let mut app = App::new();
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.screen = Screen::SecretDetail;
+        app.detail_secret = Some(secret("DB_PASS"));
+
+        let cmds = update(&mut app, key(KeyCode::Char('r')));
+
+        assert!(app.reveal.is_none(), "reveal not yet loaded");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::Reveal { name, mode, .. } if name == "DB_PASS" && *mode == RevealMode::Raw)
+        );
+    }
+
+    #[test]
+    fn loaded_reveal_sets_reveal_field() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.loading = true;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Reveal("secret_value".to_string())),
+        );
+
+        assert_eq!(app.reveal.as_deref(), Some("secret_value"));
+        assert!(!app.loading);
+    }
+
+    #[test]
+    fn stale_reveal_dropped_when_not_on_detail_screen() {
+        // An in-flight Reveal cmd completes after the user navigated to Browser.
+        // The value must NOT be set — that would silently repopulate plaintext
+        // into off-screen state.
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Reveal("supersecret".to_string())),
+        );
+
+        assert_eq!(
+            app.reveal, None,
+            "stale reveal must be dropped when not on SecretDetail screen"
+        );
+    }
+
+    #[test]
+    fn r_again_clears_reveal() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.detail_secret = Some(secret("KEY"));
+        app.reveal = Some("plaintext".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Char('r')));
+
+        assert!(app.reveal.is_none(), "r should toggle off reveal");
+        assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn nav_away_from_detail_clears_reveal() {
+        // Esc from SecretDetail
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.reveal = Some("secret".to_string());
+
+        update(&mut app, key(KeyCode::Esc));
+
+        assert!(app.reveal.is_none(), "Esc must clear reveal");
+        assert_eq!(app.screen, Screen::Browser);
+
+        // 'a' from SecretDetail
+        let mut app2 = App::new();
+        app2.screen = Screen::SecretDetail;
+        app2.reveal = Some("secret".to_string());
+
+        update(&mut app2, key(KeyCode::Char('a')));
+
+        assert!(app2.reveal.is_none(), "'a' must clear reveal");
+        assert_eq!(app2.screen, Screen::Audit);
+    }
+
+    // ---- events ring ----
+
+    #[test]
+    fn event_msg_pushes_to_ring() {
+        let mut app = App::new();
+        update(&mut app, Msg::Event(server_event("p", "e", "/", "K")));
+        assert_eq!(app.events.len(), 1);
+    }
+
+    #[test]
+    fn event_ring_is_bounded() {
+        let mut app = App::new();
+        for i in 0..(EVENTS_CAP + 5) {
+            update(
+                &mut app,
+                Msg::Event(server_event("p", "e", "/", &format!("K{i}"))),
+            );
+        }
+        assert_eq!(
+            app.events.len(),
+            EVENTS_CAP,
+            "ring must not exceed EVENTS_CAP"
+        );
+    }
+
+    #[test]
+    fn matching_event_sets_changed_hint() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.project = Some("p".to_string());
+        app.env = Some("e".to_string());
+        app.path = "/".to_string();
+
+        update(&mut app, Msg::Event(server_event("p", "e", "/", "KEY")));
+
+        assert!(app.changed_hint);
+    }
+
+    #[test]
+    fn non_matching_event_does_not_set_changed_hint() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.project = Some("p".to_string());
+        app.env = Some("e".to_string());
+        app.path = "/".to_string();
+
+        // Different project
+        update(&mut app, Msg::Event(server_event("other", "e", "/", "KEY")));
+
+        assert!(!app.changed_hint);
+    }
+
+    // ---- audit ----
+
+    #[test]
+    fn a_key_navigates_to_audit_and_emits_load() {
+        let mut app = App::new();
+        app.project = Some("proj".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+
+        assert_eq!(app.screen, Screen::Audit);
+        assert_eq!(app.audit_offset, 0);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(&cmds[0], Cmd::LoadAudit { offset, .. } if *offset == 0));
+    }
+
+    #[test]
+    fn audit_n_key_pages_forward() {
+        let mut app = App::new();
+        app.screen = Screen::Audit;
+        app.audit_offset = 0;
+        app.audit_limit = 50;
+
+        let cmds = update(&mut app, key(KeyCode::Char('n')));
+
+        assert_eq!(app.audit_offset, 50);
+        assert!(app.loading);
+        assert!(matches!(&cmds[0], Cmd::LoadAudit { offset, .. } if *offset == 50));
+    }
+
+    #[test]
+    fn audit_p_key_clamps_at_zero() {
+        let mut app = App::new();
+        app.screen = Screen::Audit;
+        app.audit_offset = 0;
+        app.audit_limit = 50;
+
+        let cmds = update(&mut app, key(KeyCode::Char('p')));
+
+        assert_eq!(app.audit_offset, 0, "should clamp at 0");
+        assert!(app.loading);
+        assert!(matches!(&cmds[0], Cmd::LoadAudit { offset, .. } if *offset == 0));
+    }
+
+    #[test]
+    fn loaded_audit_populates_events() {
+        let mut app = App::new();
+        app.screen = Screen::Audit;
+        app.loading = true;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Audit(vec![
+                audit_event("1", "secret.put"),
+                audit_event("2", "secret.delete"),
+            ])),
+        );
+
+        assert_eq!(app.audit_events.len(), 2);
+        assert!(!app.loading);
+        assert_eq!(app.selected, 0);
+    }
+
+    // ---- filter ----
+
+    #[test]
+    fn slash_enters_filter_mode() {
+        let mut app = App::new();
+        update(&mut app, key(KeyCode::Char('/')));
+        assert!(app.filter_input_mode);
+        assert_eq!(app.filter.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn typing_in_filter_mode_appends_chars() {
+        let mut app = App::new();
+        app.filter_input_mode = true;
+        app.filter = Some(String::new());
+        update(&mut app, key(KeyCode::Char('a')));
+        update(&mut app, key(KeyCode::Char('b')));
+        assert_eq!(app.filter.as_deref(), Some("ab"));
+    }
+
+    #[test]
+    fn esc_in_filter_mode_cancels_and_clears_filter() {
+        let mut app = App::new();
+        app.filter_input_mode = true;
+        app.filter = Some("foo".to_string());
+        update(&mut app, key(KeyCode::Esc));
+        assert!(!app.filter_input_mode);
+        assert!(app.filter.is_none(), "Esc must clear the filter");
+    }
+
+    #[test]
+    fn enter_in_filter_mode_confirms_filter() {
+        let mut app = App::new();
+        app.filter_input_mode = true;
+        app.filter = Some("foo".to_string());
+        update(&mut app, key(KeyCode::Enter));
+        assert!(!app.filter_input_mode);
+        assert_eq!(app.filter.as_deref(), Some("foo"), "filter must be kept");
+    }
+
+    // ---- Esc / back navigation ----
+
+    #[test]
+    fn esc_from_environments_goes_back_to_projects() {
+        let mut app = App::new();
+        app.screen = Screen::Environments;
+        app.project = Some("p".to_string());
+        app.selected = 2;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Projects);
+        assert_eq!(app.project, None);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn esc_from_browser_at_root_goes_to_environments() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.path = "/".to_string();
+        app.selected = 1;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Environments);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn esc_from_browser_subpath_pops_segment_and_reloads() {
+        let mut app = App::new();
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.path = "/foo/bar".to_string();
+        app.screen = Screen::Browser;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.path, "/foo");
+        assert_eq!(app.screen, Screen::Browser);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(matches!(&cmds[0], Cmd::Browse { path, .. } if path == "/foo"));
+    }
+
+    #[test]
+    fn h_is_alias_for_esc() {
+        let mut app = App::new();
+        app.screen = Screen::Environments;
+        app.project = Some("p".to_string());
+
+        update(&mut app, key(KeyCode::Char('h')));
+
+        assert_eq!(app.screen, Screen::Projects);
+    }
+
+    // ---- Loaded payloads ----
+
+    #[test]
+    fn loaded_projects_populates_list_and_resets_selection() {
+        let mut app = App::new();
+        app.selected = 5; // pretend we were deep in a list
+
+        let projs = vec![project("a"), project("b"), project("c")];
+        update(&mut app, Msg::Loaded(Loaded::Projects(projs)));
+
+        assert_eq!(app.projects.len(), 3);
+        assert!(!app.loading);
+        assert_eq!(app.selected, 0, "selection should be clamped to 0");
+    }
+
+    #[test]
+    fn loaded_projects_clamps_selection_within_bounds() {
+        let mut app = App::new();
+        app.selected = 1;
+        let projs = vec![project("only")];
+        update(&mut app, Msg::Loaded(Loaded::Projects(projs)));
+        assert_eq!(app.selected, 0);
+    }
+
+    #[test]
+    fn failed_sets_status_and_clears_loading() {
+        let mut app = App::new();
+        app.loading = true;
+
+        update(&mut app, Msg::Failed("something went wrong".to_string()));
+
+        assert!(!app.loading);
+        assert_eq!(app.status.as_deref(), Some("something went wrong"));
+    }
+
+    // ---- quit ----
+
+    #[test]
+    fn q_sets_should_quit() {
+        let mut app = App::new();
+        update(&mut app, key(KeyCode::Char('q')));
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn q_clears_reveal_before_quit() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.reveal = Some("plaintext".to_string());
+
+        update(&mut app, key(KeyCode::Char('q')));
+
+        assert!(app.should_quit, "q must set should_quit");
+        assert!(app.reveal.is_none(), "q must clear reveal before quitting");
+    }
+
+    #[test]
+    fn ctrl_c_clears_reveal_before_quit() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.reveal = Some("plaintext".to_string());
+
+        update(&mut app, key_ctrl(KeyCode::Char('c')));
+
+        assert!(app.should_quit, "Ctrl-C must set should_quit");
+        assert!(
+            app.reveal.is_none(),
+            "Ctrl-C must clear reveal before quitting"
+        );
+    }
+
+    #[test]
+    fn quit_msg_sets_should_quit() {
+        let mut app = App::new();
+        update(&mut app, Msg::Quit);
+        assert!(app.should_quit);
+    }
+
+    #[test]
+    fn ctrl_c_sets_should_quit() {
+        let mut app = App::new();
+        update(&mut app, key_ctrl(KeyCode::Char('c')));
+        assert!(app.should_quit);
+    }
+
+    // ---- help overlay ----
+
+    #[test]
+    fn question_mark_toggles_help() {
+        let mut app = App::new();
+        assert!(!app.show_help);
+        update(&mut app, key(KeyCode::Char('?')));
+        assert!(app.show_help);
+        update(&mut app, key(KeyCode::Char('?')));
+        assert!(!app.show_help);
+    }
+
+    // ---- path pop utility ----
+
+    #[test]
+    fn pop_path_segment_root_stays_root() {
+        assert_eq!(pop_path_segment("/"), "/");
+    }
+
+    #[test]
+    fn pop_path_segment_single_level() {
+        assert_eq!(pop_path_segment("/foo"), "/");
+    }
+
+    #[test]
+    fn pop_path_segment_two_levels() {
+        assert_eq!(pop_path_segment("/foo/bar"), "/foo");
+    }
+
+    #[test]
+    fn pop_path_segment_trailing_slash() {
+        assert_eq!(pop_path_segment("/foo/bar/"), "/foo");
+    }
+
+    // ---- secret detail version list ----
+
+    #[test]
+    fn loaded_secret_detail_populates_versions() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.detail_secret = Some(secret("KEY"));
+        app.loading = true;
+        app.changed_hint = true;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::SecretDetail {
+                versions: vec![version(2), version(1)],
+            }),
+        );
+
+        assert_eq!(app.detail_versions.len(), 2);
+        assert!(!app.loading);
+        assert_eq!(app.selected, 0);
+        assert!(!app.changed_hint, "changed_hint cleared on reload");
+    }
+}

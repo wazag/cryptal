@@ -9,12 +9,13 @@
 
 use std::io;
 
-use crate::{
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
     context::resolve_project,
-    output::{self, CliError, fmt_timestamp, print_json, print_table},
 };
+
+use crate::output::{self, CliError, fmt_timestamp, print_json, print_table};
 
 // ---------------------------------------------------------------------------
 // Connection helper

@@ -22,12 +22,13 @@ use std::process::Stdio;
 
 use anyhow::anyhow;
 
-use crate::{
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
     context,
-    output::CliError,
 };
+
+use crate::output::CliError;
 
 // ---------------------------------------------------------------------------
 // Shared env-collection helper (also used by `export`)

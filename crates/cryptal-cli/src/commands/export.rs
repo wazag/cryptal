@@ -12,13 +12,13 @@
 use anyhow::anyhow;
 use clap::ValueEnum;
 
-use crate::{
-    commands::run::collect_env,
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
     context,
-    output::CliError,
 };
+
+use crate::{commands::run::collect_env, output::CliError};
 
 // ---------------------------------------------------------------------------
 // Output format enum

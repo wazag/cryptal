@@ -3,11 +3,12 @@
 use std::io;
 use std::time::SystemTime;
 
-use crate::{
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
-    output::{self, CliError, print_json, print_table, println_value},
 };
+
+use crate::output::{self, CliError, print_json, print_table, println_value};
 
 // ---------------------------------------------------------------------------
 // Build a client without project/env context (tokens are global).
@@ -25,7 +26,7 @@ async fn build_global_client() -> Result<cryptal_client::Client, CliError> {
         |k| std::env::var(k).ok(),
         &cfg,
     )?;
-    build_client(&target).await
+    build_client(&target).await.map_err(CliError::from)
 }
 
 // ---------------------------------------------------------------------------

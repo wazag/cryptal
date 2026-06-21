@@ -5,7 +5,9 @@ members = [
     "crates/cryptal-proto",
     "crates/cryptal-daemon",
     "crates/cryptal-client",
+    "crates/cryptal-connect",
     "crates/cryptal-cli",
+    "crates/cryptal-tui",
     "crates/cryptal-py",
 ]
 
