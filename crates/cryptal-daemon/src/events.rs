@@ -5,46 +5,32 @@ use axum::{
     routing::get,
 };
 use futures_util::stream::{Stream, unfold};
-use serde::Serialize;
 use std::{convert::Infallible, time::Duration};
 use tokio::sync::broadcast;
+
+pub use cryptal_proto::ServerEvent;
 
 /// Capacity of the event broadcast channel.  Consumers that fall more than
 /// `EVENT_BUS_CAPACITY` events behind will receive a `Lagged` error and skip
 /// the missed events gracefully (they stay connected).
 pub const EVENT_BUS_CAPACITY: usize = 256;
 
-/// A serialisable notification emitted after each successful secret mutation.
-#[derive(Clone, Debug, Serialize)]
-pub struct ServerEvent {
-    /// Discriminant: `"secret.put"`, `"secret.delete"`, `"secret.restore"`,
-    /// `"personal_secret.put"`, `"personal_secret.delete"`, `"personal_secret.restore"`.
-    pub kind: String,
-    pub project: String,
-    pub env: String,
-    pub path: String,
-    pub name: String,
-    /// Unix epoch milliseconds — same unit as `now_ms()` in `cryptal-core`.
-    pub ts: i64,
-}
-
-impl ServerEvent {
-    /// Convenience constructor used by mutation handlers.
-    pub fn new(
-        kind: impl Into<String>,
-        project: impl Into<String>,
-        env: impl Into<String>,
-        path: impl Into<String>,
-        name: impl Into<String>,
-    ) -> Self {
-        Self {
-            kind: kind.into(),
-            project: project.into(),
-            env: env.into(),
-            path: path.into(),
-            name: name.into(),
-            ts: cryptal_core::now_ms(),
-        }
+/// Convenience constructor for `ServerEvent` used by mutation handlers.
+/// Timestamps the event with `cryptal_core::now_ms()`.
+pub fn make_server_event(
+    kind: impl Into<String>,
+    project: impl Into<String>,
+    env: impl Into<String>,
+    path: impl Into<String>,
+    name: impl Into<String>,
+) -> ServerEvent {
+    ServerEvent {
+        kind: kind.into(),
+        project: project.into(),
+        env: env.into(),
+        path: path.into(),
+        name: name.into(),
+        ts: cryptal_core::now_ms(),
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::{error::ApiError, events::ServerEvent, state::AppState};
+use crate::{error::ApiError, events::make_server_event, state::AppState};
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
@@ -667,5 +667,5 @@ async fn restore_personal(
 /// Fire-and-forget helper: builds a `ServerEvent` and publishes it.
 /// Never fails — `AppState::publish` discards send errors silently.
 fn emit(state: &AppState, kind: &str, project: &str, env: &str, path: &FolderPath, name: &str) {
-    state.publish(ServerEvent::new(kind, project, env, path.as_str(), name));
+    state.publish(make_server_event(kind, project, env, path.as_str(), name));
 }

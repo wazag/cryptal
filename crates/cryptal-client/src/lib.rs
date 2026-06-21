@@ -1,3 +1,7 @@
+mod sse;
+use sse::parse_sse_chunk;
+
+pub use cryptal_proto::ServerEvent;
 use cryptal_proto::{
     AccessTokenMintResponse, AssignRoleRequest, CreateEnvironmentRequest,
     CreateFolderImportRequest, CreateFolderRequest, CreateIdentityKindRequest,
@@ -1429,5 +1433,130 @@ impl Client {
             &IssueCredsRequest { ttl_secs },
         )
         .await
+    }
+}
+
+impl Client {
+    // ---- SSE event stream ----
+
+    /// Subscribe to the SSE event stream at `GET /v1/events`.
+    ///
+    /// Returns a stream of `ServerEvent` items. Transport/parse errors are
+    /// surfaced as `Err(ClientError)` items; a single decode error does **not**
+    /// terminate the stream. The stream ends when the server closes the
+    /// connection.
+    pub async fn subscribe_events(
+        &self,
+    ) -> Result<impl futures_core::Stream<Item = Result<ServerEvent>> + Send> {
+        use http_body_util::BodyExt;
+        use hyper::body::Incoming;
+        use tokio_stream::wrappers::ReceiverStream;
+
+        let (tx, rx) = tokio::sync::mpsc::channel::<Result<ServerEvent>>(64);
+
+        /// Open an HTTP/1.1 connection over `io`, send `GET /v1/events`, and
+        /// return the streaming response body.
+        async fn open_sse_connection<S>(io: S, host: &str, token: Option<&str>) -> Result<Incoming>
+        where
+            S: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+        {
+            let (mut sender, conn) =
+                hyper::client::conn::http1::handshake::<_, http_body_util::Empty<bytes::Bytes>>(io)
+                    .await?;
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
+
+            let mut builder = Request::builder()
+                .method(Method::GET)
+                .uri("/v1/events")
+                .header("host", host)
+                .header("accept", "text/event-stream");
+            if let Some(t) = token {
+                builder = builder.header("authorization", format!("Bearer {t}"));
+            }
+            let req = builder
+                .body(http_body_util::Empty::<bytes::Bytes>::new())
+                .expect("valid request");
+
+            let response = sender.send_request(req).await?;
+            Ok(response.into_body())
+        }
+
+        /// Pump frames from a `hyper::body::Incoming` body, parse SSE events,
+        /// and forward them to `tx`.
+        async fn pump(mut body: Incoming, tx: tokio::sync::mpsc::Sender<Result<ServerEvent>>) {
+            let mut buf: Vec<u8> = Vec::new();
+            loop {
+                match body.frame().await {
+                    Some(Ok(frame)) => {
+                        if let Ok(data) = frame.into_data() {
+                            buf.extend_from_slice(&data);
+                            let events = parse_sse_chunk(&mut buf);
+                            for ev in events {
+                                if tx.send(Ok(ev)).await.is_err() {
+                                    return; // receiver dropped
+                                }
+                            }
+                        }
+                    }
+                    Some(Err(e)) => {
+                        let _ = tx.send(Err(ClientError::Http(e))).await;
+                        return;
+                    }
+                    None => return, // server closed the stream
+                }
+            }
+        }
+
+        match self {
+            Client::Uds { socket_path } => {
+                #[cfg(unix)]
+                let result: Result<ReceiverStream<Result<ServerEvent>>> = {
+                    let stream = tokio::net::UnixStream::connect(socket_path).await?;
+                    let body =
+                        open_sse_connection(TokioIo::new(stream), "cryptal.local", None).await?;
+                    tokio::spawn(pump(body, tx));
+                    Ok(ReceiverStream::new(rx))
+                };
+                #[cfg(not(unix))]
+                let result: Result<ReceiverStream<Result<ServerEvent>>> = {
+                    let _ = socket_path;
+                    Err(ClientError::Io(std::io::Error::other(
+                        "UDS transport not supported on this platform",
+                    )))
+                };
+                result
+            }
+            Client::Tcp {
+                url,
+                token,
+                rustls_config,
+            } => {
+                let host = url
+                    .host_str()
+                    .ok_or_else(|| ClientError::Config("TCP url missing host".into()))?;
+                let port = url.port_or_known_default().unwrap_or(443);
+                let addr = format!("{host}:{port}");
+                let tcp = TcpStream::connect(&addr).await?;
+                let body = match rustls_config {
+                    Some(cfg) => {
+                        let connector = TlsConnector::from(cfg.clone());
+                        let server_name = ServerName::try_from(host.to_string())
+                            .map_err(|e| ClientError::Tls(format!("invalid SNI: {e}")))?;
+                        let tls = connector
+                            .connect(server_name, tcp)
+                            .await
+                            .map_err(|e| ClientError::Tls(e.to_string()))?;
+                        open_sse_connection(TokioIo::new(tls), host, Some(token.as_str())).await?
+                    }
+                    None => {
+                        open_sse_connection(TokioIo::new(tcp), host, Some(token.as_str())).await?
+                    }
+                };
+                tokio::spawn(pump(body, tx));
+                Ok(ReceiverStream::new(rx))
+            }
+        }
     }
 }
