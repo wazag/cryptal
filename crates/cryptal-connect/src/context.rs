@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-use crate::output::CliError;
+use crate::ConnectError;
 
 // ---------------------------------------------------------------------------
 // Types
@@ -104,7 +104,7 @@ pub fn resolve(
     flag_path: Option<&str>,
     env_lookup: impl Fn(&str) -> Option<String>,
     cwd: &Path,
-) -> Result<(Context, ContextSources), CliError> {
+) -> Result<(Context, ContextSources), ConnectError> {
     let dot = find_dot_cryptal(cwd).map(|(_, dc)| dc).unwrap_or_default();
 
     // Bind owned values so the &str borrows live long enough to be returned
@@ -133,10 +133,10 @@ pub fn resolve(
     );
 
     let project = project.ok_or_else(|| {
-        CliError::Usage("no project context — pass --project/-p or run `cryptal init`".into())
+        ConnectError::Usage("no project context — pass --project/-p or run `cryptal init`".into())
     })?;
     let env = env.ok_or_else(|| {
-        CliError::Usage("no env context — pass --env/-e or run `cryptal init`".into())
+        ConnectError::Usage("no env context — pass --env/-e or run `cryptal init`".into())
     })?;
     let path = path.unwrap_or("/"); // guaranteed by default but keep safe
 
@@ -162,7 +162,7 @@ pub fn resolve_project(
     flag_project: Option<&str>,
     env_lookup: impl Fn(&str) -> Option<String>,
     cwd: &Path,
-) -> Result<String, CliError> {
+) -> Result<String, ConnectError> {
     let dot = find_dot_cryptal(cwd).map(|(_, dc)| dc).unwrap_or_default();
     let env_project = env_lookup("CRYPTAL_PROJECT");
     let (project, _) = pick(
@@ -173,7 +173,9 @@ pub fn resolve_project(
     );
     project
         .ok_or_else(|| {
-            CliError::Usage("no project context — pass --project/-p or run `cryptal init`".into())
+            ConnectError::Usage(
+                "no project context — pass --project/-p or run `cryptal init`".into(),
+            )
         })
         .map(|s| s.to_string())
 }

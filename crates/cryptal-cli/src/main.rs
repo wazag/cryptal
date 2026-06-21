@@ -1,9 +1,6 @@
 //! `cryptal` — CLI entry point, clap command tree, and dispatch.
 
 mod commands;
-mod config;
-mod connect;
-mod context;
 mod output;
 
 use clap::{Parser, Subcommand};

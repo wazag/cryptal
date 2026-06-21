@@ -37,6 +37,16 @@ impl CliError {
     }
 }
 
+impl From<cryptal_connect::ConnectError> for CliError {
+    fn from(e: cryptal_connect::ConnectError) -> Self {
+        match e {
+            cryptal_connect::ConnectError::Usage(msg) => Self::Usage(msg),
+            cryptal_connect::ConnectError::Connection(msg) => Self::Connection(msg),
+            cryptal_connect::ConnectError::Other(e) => Self::Other(e),
+        }
+    }
+}
+
 impl From<ClientError> for CliError {
     fn from(e: ClientError) -> Self {
         match e {

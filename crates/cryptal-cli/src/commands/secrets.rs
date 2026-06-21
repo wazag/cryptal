@@ -5,12 +5,13 @@ use std::io::{self, Read};
 use cryptal_proto::SecretWithValueDto;
 use serde::Serialize;
 
-use crate::{
+use cryptal_connect::{
     config,
     connect::{build_client, resolve_target},
     context,
-    output::{self, CliError, print_json, print_table, println_value},
 };
+
+use crate::output::{self, CliError, print_json, print_table, println_value};
 
 // ---------------------------------------------------------------------------
 // Serialisable view of a secret (omits value unless reveal=true)

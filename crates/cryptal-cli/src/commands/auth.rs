@@ -1,11 +1,11 @@
 //! `cryptal login` / `cryptal logout`.
 
-use crate::{
+use cryptal_connect::{
     config::{self, CliConfig, RemoteConfig, TrustConfig},
-    connect::Target,
-    connect::build_client,
-    output::CliError,
+    connect::{Target, build_client},
 };
+
+use crate::output::CliError;
 use std::path::PathBuf;
 
 /// Authenticate to a remote daemon and save credentials to `cli.toml`.
