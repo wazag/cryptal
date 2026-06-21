@@ -222,6 +222,37 @@ impl Storage {
         })
     }
 
+    pub fn get_provider_config_by_id(&self, config_id: &str) -> Result<DynamicProviderConfig> {
+        self.with_conn(|c| {
+            c.query_row(
+                "SELECT id, project_id, name, kind, default_ttl_secs,
+                        creation_sql, revocation_sql, created_at, updated_at
+                   FROM dynamic_provider_config
+                  WHERE id = ?1",
+                params![config_id],
+                |r| {
+                    Ok(DynamicProviderConfig {
+                        id: r.get(0)?,
+                        project_id: r.get(1)?,
+                        name: r.get(2)?,
+                        kind: r.get(3)?,
+                        default_ttl_secs: r.get(4)?,
+                        creation_sql: r.get(5)?,
+                        revocation_sql: r.get(6)?,
+                        created_at: r.get(7)?,
+                        updated_at: r.get(8)?,
+                    })
+                },
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => {
+                    CoreError::NotFound(format!("dynamic_provider_config:{config_id}"))
+                }
+                other => CoreError::Storage(other),
+            })
+        })
+    }
+
     pub fn delete_provider_config(
         &self,
         project_slug: &str,

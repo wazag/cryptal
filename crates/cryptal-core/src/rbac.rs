@@ -82,6 +82,7 @@ pub fn role_capabilities(role: Role) -> Vec<Capability> {
             // them to the explicit `members:admin` capability or, via the
             // HTTP-verb fallback, to `members:{read,write,delete}`.
             cap("members:*:*"),
+            cap("dynamic-secrets:*:*"),
         ],
 
         // Member: read/write/delete secrets + read structural resources.
@@ -93,6 +94,7 @@ pub fn role_capabilities(role: Role) -> Vec<Capability> {
             cap("environments:*:read"),
             cap("folders:*:read"),
             cap("tags:*:read"),
+            cap("dynamic-secrets:*:read"),
         ],
 
         // Viewer: read-only on all content domains.
@@ -103,6 +105,7 @@ pub fn role_capabilities(role: Role) -> Vec<Capability> {
             cap("tags:*:read"),
             cap("imports:*:read"),
             cap("audit:*:read"),
+            cap("dynamic-secrets:*:read"),
         ],
     }
 }

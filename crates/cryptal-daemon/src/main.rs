@@ -2,6 +2,8 @@ mod admin;
 mod audit;
 mod auth;
 mod capability;
+mod dynamic;
+mod dynamic_secrets;
 mod environments;
 mod error;
 mod events;
@@ -171,7 +173,8 @@ async fn main() -> anyhow::Result<()> {
         .merge(audit::router())
         .merge(members::router(&state.cap_table))
         .merge(events::router())
-        .merge(admin::router());
+        .merge(admin::router())
+        .merge(dynamic_secrets::router());
 
     // ---- UDS (unix only) ----
     #[cfg(unix)]

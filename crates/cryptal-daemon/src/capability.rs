@@ -20,6 +20,7 @@ pub enum Domain {
     Audit,
     Members,
     Admin,
+    DynamicSecrets,
 }
 
 impl Domain {
@@ -37,6 +38,7 @@ impl Domain {
             Domain::Audit => "audit",
             Domain::Members => "members",
             Domain::Admin => "admin",
+            Domain::DynamicSecrets => "dynamic-secrets",
         }
     }
 }
@@ -82,6 +84,9 @@ pub fn infer_domain(path: &str) -> Option<Domain> {
     }
     if path.starts_with("/v1/events") {
         return Some(Domain::Secrets);
+    }
+    if path.contains("/dynamic-secrets") {
+        return Some(Domain::DynamicSecrets);
     }
     if path.contains("/members") {
         return Some(Domain::Members);
