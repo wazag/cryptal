@@ -15,6 +15,7 @@ mod lock;
 mod members;
 mod openapi;
 mod projects;
+mod scheduler;
 mod secrets;
 mod state;
 mod tags;
@@ -52,6 +53,19 @@ struct Args {
     /// Disable TLS on TCP listener (refused for non-loopback binds).
     #[arg(long, env = "CRYPTAL_NO_TLS")]
     no_tls: bool,
+    /// Automatically rotate the KMS key when it is this many days old (0 = disabled).
+    #[arg(long, env = "CRYPTAL_KMS_ROTATE_DAYS")]
+    kms_rotate_days: Option<u32>,
+    /// Emit a warning audit row when the root key is this many days old (0 = disabled).
+    #[arg(long, env = "CRYPTAL_ROOT_REMIND_DAYS")]
+    root_remind_days: Option<u32>,
+    /// How often (in seconds) the background rotation-check task wakes up.
+    #[arg(
+        long,
+        env = "CRYPTAL_ROTATION_CHECK_INTERVAL_SECS",
+        default_value_t = 3600
+    )]
+    rotation_check_interval_secs: u64,
 }
 
 fn load_root_key(config_dir: &PathBuf) -> cryptal_core::Result<Key32> {
@@ -120,7 +134,22 @@ async fn main() -> anyhow::Result<()> {
         state::RootKeySource::File(config_dir.join("root.key"))
     };
     let root_key = load_root_key(&config_dir)?;
-    let state = state::AppState::new(data_dir.join("cryptal.db"), root_key, root_key_source)?;
+
+    let norm = |d: Option<u32>| d.filter(|&n| n > 0);
+    let rotation_policy = state::RotationPolicy {
+        kms_rotate_days: norm(args.kms_rotate_days),
+        root_remind_days: norm(args.root_remind_days),
+        check_interval: std::time::Duration::from_secs(args.rotation_check_interval_secs.max(1)),
+    };
+
+    let state = state::AppState::new(
+        data_dir.join("cryptal.db"),
+        root_key,
+        root_key_source,
+        rotation_policy,
+    )?;
+
+    let _scheduler = scheduler::spawn(state.clone(), shutdown_signal());
 
     // Build sub-routers. `public` has no auth middleware; `protected` has it
     // applied only on the TCP path. Each route module that needs explicit

@@ -64,6 +64,30 @@ impl Storage {
         Ok(())
     }
 
+    /// Write a non-mutating scheduler reminder audit row.
+    ///
+    /// Runs in its own transaction (fire-and-forget — does not modify key
+    /// material).  Actor is always `"scheduler"`.
+    pub fn audit_reminder(
+        &self,
+        action: &str,
+        age_days: u64,
+        policy_days: u32,
+    ) -> crate::Result<()> {
+        let metadata = serde_json::json!({"age_days": age_days, "policy_days": policy_days});
+        self.with_tx(|c| {
+            self.record_event(
+                c,
+                Some("scheduler"),
+                action,
+                None,
+                None,
+                "admin/rotation-reminder",
+                metadata,
+            )
+        })
+    }
+
     /// List audit events with optional filters. `limit` and `offset` are
     /// caller-clamped; this method trusts them.
     pub fn list_audit_events(

@@ -6,10 +6,7 @@ use axum::{
 };
 use futures_util::stream::{Stream, unfold};
 use serde::Serialize;
-use std::{
-    convert::Infallible,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{convert::Infallible, time::Duration};
 use tokio::sync::broadcast;
 
 /// Capacity of the event broadcast channel.  Consumers that fall more than
@@ -46,18 +43,9 @@ impl ServerEvent {
             env: env.into(),
             path: path.into(),
             name: name.into(),
-            ts: now_ms(),
+            ts: cryptal_core::now_ms(),
         }
     }
-}
-
-/// Return current Unix epoch time in milliseconds.  Duplicates the private
-/// `now_ms()` in `cryptal-core` to avoid adding a public API there.
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock before UNIX epoch")
-        .as_millis() as i64
 }
 
 /// SSE handler — subscribes to the event bus and streams events to the client.
