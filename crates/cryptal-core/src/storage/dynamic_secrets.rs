@@ -458,9 +458,17 @@ impl Storage {
     }
 
     /// Mark a lease revoked (sets revoked_at). Audit: `dynamic:lease-revoke`.
-    pub fn mark_lease_revoked(&self, lease_id: &str, revoked_at: i64) -> Result<()> {
+    ///
+    /// Idempotent: if the lease is already revoked (`revoked_at IS NOT NULL`),
+    /// returns `Ok(())` without emitting a duplicate audit event.
+    pub fn mark_lease_revoked(
+        &self,
+        lease_id: &str,
+        revoked_at: i64,
+        actor_id: Option<&str>,
+    ) -> Result<()> {
         self.with_tx(|c| {
-            // Load project_id for audit.
+            // Load project_id for audit. Returns NotFound if the lease doesn't exist.
             let project_id: String = c
                 .query_row(
                     "SELECT project_id FROM dynamic_lease WHERE id = ?1",
@@ -474,17 +482,20 @@ impl Storage {
                     other => CoreError::Storage(other),
                 })?;
 
+            // Only update rows that haven't been revoked yet (idempotent).
             let changed = c.execute(
-                "UPDATE dynamic_lease SET revoked_at = ?1 WHERE id = ?2",
+                "UPDATE dynamic_lease SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
                 params![revoked_at, lease_id],
             )?;
+
+            // If changed == 0 the lease was already revoked — no duplicate audit.
             if changed == 0 {
-                return Err(CoreError::NotFound(format!("dynamic_lease:{lease_id}")));
+                return Ok(());
             }
 
             self.record_event(
                 c,
-                None,
+                actor_id,
                 "dynamic:lease-revoke",
                 Some(&project_id),
                 None,
@@ -697,7 +708,9 @@ mod tests {
         let active = seed_lease(&storage, &project_id, &cfg.id);
         let to_revoke = seed_lease(&storage, &project_id, &cfg.id);
 
-        storage.mark_lease_revoked(&to_revoke.id, now_ms()).unwrap();
+        storage
+            .mark_lease_revoked(&to_revoke.id, now_ms(), None)
+            .unwrap();
 
         let active_only = storage.list_leases("acme", false).unwrap();
         assert_eq!(active_only.len(), 1);
@@ -734,7 +747,9 @@ mod tests {
         let revoked = storage
             .record_lease(&cfg.id, &project_id, "user_rev", 1, past, None)
             .unwrap();
-        storage.mark_lease_revoked(&revoked.id, now_ms()).unwrap();
+        storage
+            .mark_lease_revoked(&revoked.id, now_ms(), None)
+            .unwrap();
 
         let expired = storage.list_expired_unrevoked_leases(now_ts, 100).unwrap();
 
@@ -769,7 +784,9 @@ mod tests {
         let lease = seed_lease(&storage, &project_id, &cfg.id);
 
         let revoke_ts = now_ms();
-        storage.mark_lease_revoked(&lease.id, revoke_ts).unwrap();
+        storage
+            .mark_lease_revoked(&lease.id, revoke_ts, None)
+            .unwrap();
 
         let fetched = storage.get_lease(&lease.id).unwrap();
         assert_eq!(fetched.revoked_at, Some(revoke_ts));
@@ -803,7 +820,7 @@ mod tests {
     fn mark_lease_revoked_not_found_returns_error() {
         let (storage, _) = open_storage_with_project();
         let err = storage
-            .mark_lease_revoked("01JNONEXISTENT", now_ms())
+            .mark_lease_revoked("01JNONEXISTENT", now_ms(), None)
             .unwrap_err();
         assert!(matches!(err, CoreError::NotFound(_)));
     }
@@ -874,7 +891,9 @@ mod tests {
         let cfg = put_config(&storage);
         let lease = seed_lease(&storage, &project_id, &cfg.id);
 
-        storage.mark_lease_revoked(&lease.id, now_ms()).unwrap();
+        storage
+            .mark_lease_revoked(&lease.id, now_ms(), Some("test-actor"))
+            .unwrap();
 
         let events = storage
             .list_audit_events(
@@ -888,7 +907,8 @@ mod tests {
             )
             .unwrap();
         assert!(!events.is_empty());
-        let meta = events[0].metadata_json.as_deref().unwrap_or("");
+        let ev = &events[0];
+        let meta = ev.metadata_json.as_deref().unwrap_or("");
         assert!(
             meta.contains(&lease.id),
             "expected lease_id in revoke audit: {meta}"
@@ -896,6 +916,45 @@ mod tests {
         assert!(
             !meta.contains("password"),
             "password in revoke audit: {meta}"
+        );
+        assert_eq!(
+            ev.actor_id.as_deref(),
+            Some("test-actor"),
+            "actor_id must be threaded to audit event"
+        );
+    }
+
+    #[test]
+    fn mark_lease_revoked_idempotent_single_audit() {
+        let (storage, project_id) = open_storage_with_project();
+        let cfg = put_config(&storage);
+        let lease = seed_lease(&storage, &project_id, &cfg.id);
+
+        // First revocation — succeeds and emits audit.
+        storage
+            .mark_lease_revoked(&lease.id, now_ms(), Some("actor1"))
+            .unwrap();
+        // Second revocation on already-revoked lease — must succeed without error.
+        storage
+            .mark_lease_revoked(&lease.id, now_ms(), Some("actor2"))
+            .unwrap();
+
+        // Only one audit row should have been emitted.
+        let events = storage
+            .list_audit_events(
+                Some(&project_id),
+                None,
+                Some("dynamic:lease-revoke"),
+                None,
+                None,
+                10,
+                0,
+            )
+            .unwrap();
+        assert_eq!(
+            events.len(),
+            1,
+            "expected exactly one revoke audit event for idempotent revocation"
         );
     }
 }

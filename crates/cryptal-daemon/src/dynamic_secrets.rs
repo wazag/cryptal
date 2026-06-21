@@ -1,12 +1,13 @@
 // crates/cryptal-daemon/src/dynamic_secrets.rs
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     response::IntoResponse,
     routing::{get, post, put},
 };
+use cryptal_core::Identity;
 use cryptal_proto::{
     IssueCredsRequest, IssuedCredsResponse, LeaseListResponse, LeaseView, ProviderConfigView,
     ProviderListResponse, PutProviderRequest,
@@ -14,7 +15,7 @@ use cryptal_proto::{
 use serde::Deserialize;
 
 use crate::{
-    dynamic::{issue_lease, postgres::PostgresProvider, revoke_lease},
+    dynamic::{extract_dsn, issue_lease, postgres::PostgresProvider, revoke_lease},
     error::ApiError,
     state::AppState,
 };
@@ -49,9 +50,18 @@ pub fn router() -> Router<AppState> {
 
 async fn put_provider(
     State(state): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((slug, name)): Path<(String, String)>,
     Json(req): Json<PutProviderRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+
+    if !(1..=315_360_000).contains(&req.default_ttl_secs) {
+        return Err(ApiError::Core(cryptal_core::CoreError::Invalid(
+            "ttl_secs out of range (1..=315360000)".into(),
+        )));
+    }
+
     let creation_sql = req
         .creation_sql
         .unwrap_or_else(|| DEFAULT_CREATION_SQL.to_string());
@@ -71,7 +81,7 @@ async fn put_provider(
         &dsn_bytes,
         &creation_sql,
         &revocation_sql,
-        None,
+        actor_id,
     )?;
 
     let view = ProviderConfigView {
@@ -108,34 +118,39 @@ async fn list_providers(
 
 async fn delete_provider(
     State(state): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((slug, name)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
-    state.storage.delete_provider_config(&slug, &name, None)?;
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+    state
+        .storage
+        .delete_provider_config(&slug, &name, actor_id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn issue_creds(
     State(state): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((slug, name)): Path<(String, String)>,
     Json(req): Json<IssueCredsRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+
     let config = state.storage.get_provider_config(&slug, &name)?;
     let ttl = req.ttl_secs.unwrap_or(config.default_ttl_secs);
 
+    if !(1..=315_360_000).contains(&ttl) {
+        return Err(ApiError::Core(cryptal_core::CoreError::Invalid(
+            "ttl_secs out of range (1..=315360000)".into(),
+        )));
+    }
+
     let conn_bytes = state.storage.open_provider_connection(&config.id)?;
-    let conn_val: serde_json::Value = serde_json::from_slice(&conn_bytes)
+    let dsn = extract_dsn(&conn_bytes)
         .map_err(|e| ApiError::Core(cryptal_core::CoreError::Invalid(e.to_string())))?;
-    let dsn = conn_val["dsn"]
-        .as_str()
-        .ok_or_else(|| {
-            ApiError::Core(cryptal_core::CoreError::Invalid(
-                "provider connection missing dsn field".to_string(),
-            ))
-        })?
-        .to_string();
 
     let provider = PostgresProvider::from_config(&dsn, &config);
-    let cred = issue_lease(&state.storage, &provider, &config, ttl, None).await?;
+    let cred = issue_lease(&state.storage, &provider, &config, ttl, actor_id).await?;
 
     Ok((
         StatusCode::OK,
@@ -177,16 +192,15 @@ async fn list_leases(
 
 async fn revoke_lease_route(
     State(state): State<AppState>,
+    identity: Option<Extension<Identity>>,
     Path((slug, lease_id)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
+    let actor_id = identity.as_ref().map(|e| e.0.id.as_str());
+
     let lease = state.storage.get_lease(&lease_id)?;
 
     // Verify the lease belongs to the project identified by slug.
-    let project = state.storage.get_project(&slug).map_err(|_| {
-        ApiError::Core(cryptal_core::CoreError::NotFound(format!(
-            "project '{slug}' not found"
-        )))
-    })?;
+    let project = state.storage.get_project(&slug)?;
     if lease.project_id != project.id {
         return Err(ApiError::Core(cryptal_core::CoreError::NotFound(
             "lease not found in project".to_string(),
@@ -196,19 +210,11 @@ async fn revoke_lease_route(
     let config = state.storage.get_provider_config_by_id(&lease.config_id)?;
 
     let conn_bytes = state.storage.open_provider_connection(&config.id)?;
-    let conn_val: serde_json::Value = serde_json::from_slice(&conn_bytes)
+    let dsn = extract_dsn(&conn_bytes)
         .map_err(|e| ApiError::Core(cryptal_core::CoreError::Invalid(e.to_string())))?;
-    let dsn = conn_val["dsn"]
-        .as_str()
-        .ok_or_else(|| {
-            ApiError::Core(cryptal_core::CoreError::Invalid(
-                "provider connection missing dsn field".to_string(),
-            ))
-        })?
-        .to_string();
 
     let provider = PostgresProvider::from_config(&dsn, &config);
-    revoke_lease(&state.storage, &provider, &lease, None).await?;
+    revoke_lease(&state.storage, &provider, &lease, actor_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -621,6 +621,150 @@ async fn member_cannot_issue_creds() {
     assert_403(err);
 }
 
+/// Viewer cannot issue creds (POST /creds is write).
+#[tokio::test]
+async fn viewer_cannot_issue_creds() {
+    let tls_dir = tempdir().unwrap();
+    let data_dir = tempdir().unwrap();
+    let sock_dir = tempdir().unwrap();
+    let uds_path = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds_path);
+    wait_socket(&uds_path).await;
+    wait_tcp_listening(h.tcp_port).await;
+
+    let uds = Client::unix(&h.uds_socket);
+    uds.create_project("proj-nocreds-v", "No Creds Viewer Project")
+        .await
+        .unwrap();
+
+    // Create the provider via UDS.
+    uds.dynamic_put_provider(
+        "proj-nocreds-v",
+        "primary",
+        "postgres",
+        3600,
+        "postgres://admin:s3cr3t@localhost/db",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+
+    let viewer_ident = uds
+        .create_identity("v-nocreds", "service-account")
+        .await
+        .unwrap();
+    let viewer_mint = uds
+        .mint_token(&viewer_ident.id, &["*:*:*".to_string()], None)
+        .await
+        .unwrap();
+
+    open_storage(&h)
+        .assign_role(&viewer_ident.id, Some("proj-nocreds-v"), Role::Viewer, None)
+        .unwrap();
+
+    let viewer_client = tcp_client(&h, &viewer_mint.token);
+
+    // Viewer: POST creds → 403 (viewer only has dynamic-secrets:*:read).
+    let err = viewer_client
+        .dynamic_issue_creds("proj-nocreds-v", "primary", None)
+        .await
+        .unwrap_err();
+    assert_403(err);
+}
+
+/// Member and Viewer cannot revoke a lease (POST /leases/{id}/revoke is write).
+#[tokio::test]
+async fn member_and_viewer_cannot_revoke_lease() {
+    let tls_dir = tempdir().unwrap();
+    let data_dir = tempdir().unwrap();
+    let sock_dir = tempdir().unwrap();
+    let uds_path = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds_path);
+    wait_socket(&uds_path).await;
+    wait_tcp_listening(h.tcp_port).await;
+
+    let uds = Client::unix(&h.uds_socket);
+    uds.create_project("proj-norevoke", "No Revoke Project")
+        .await
+        .unwrap();
+
+    // Create the provider via UDS.
+    uds.dynamic_put_provider(
+        "proj-norevoke",
+        "primary",
+        "postgres",
+        3600,
+        "postgres://admin:s3cr3t@localhost/db",
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+
+    // Seed a lease directly into storage (avoid needing a live Postgres).
+    let storage = open_storage(&h);
+    let config = storage
+        .get_provider_config("proj-norevoke", "primary")
+        .unwrap();
+    let project = storage.get_project("proj-norevoke").unwrap();
+    let now = cryptal_core::now_ms();
+    let lease = storage
+        .record_lease(
+            &config.id,
+            &project.id,
+            "cryptal_testuser_norevoke",
+            now,
+            now + 3_600_000,
+            None,
+        )
+        .unwrap();
+
+    let member_ident = uds
+        .create_identity("m-norevoke", "service-account")
+        .await
+        .unwrap();
+    let member_mint = uds
+        .mint_token(&member_ident.id, &["*:*:*".to_string()], None)
+        .await
+        .unwrap();
+
+    let viewer_ident = uds
+        .create_identity("v-norevoke", "service-account")
+        .await
+        .unwrap();
+    let viewer_mint = uds
+        .mint_token(&viewer_ident.id, &["*:*:*".to_string()], None)
+        .await
+        .unwrap();
+
+    // Assign roles (re-open storage since the previous handle already dropped).
+    let storage2 = open_storage(&h);
+    storage2
+        .assign_role(&member_ident.id, Some("proj-norevoke"), Role::Member, None)
+        .unwrap();
+    storage2
+        .assign_role(&viewer_ident.id, Some("proj-norevoke"), Role::Viewer, None)
+        .unwrap();
+
+    let member_client = tcp_client(&h, &member_mint.token);
+    let viewer_client = tcp_client(&h, &viewer_mint.token);
+
+    // Member: POST /leases/{id}/revoke → 403.
+    let err = member_client
+        .dynamic_revoke_lease("proj-norevoke", &lease.id)
+        .await
+        .unwrap_err();
+    assert_403(err);
+
+    // Viewer: POST /leases/{id}/revoke → 403.
+    let err = viewer_client
+        .dynamic_revoke_lease("proj-norevoke", &lease.id)
+        .await
+        .unwrap_err();
+    assert_403(err);
+}
+
 /// POST /creds against a config with a dead DSN → 502 Bad Gateway.
 #[tokio::test]
 async fn issue_creds_dead_dsn_returns_502() {

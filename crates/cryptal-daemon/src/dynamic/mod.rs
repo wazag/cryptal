@@ -45,28 +45,20 @@ pub fn gen_password() -> String {
 /// Format an epoch-ms timestamp as RFC3339 UTC (e.g. "2026-06-21T14:30:00Z").
 /// Postgres accepts this for VALID UNTIL.
 pub fn rfc3339_utc(epoch_ms: i64) -> String {
-    let epoch_secs = epoch_ms / 1000;
-    let secs = epoch_secs;
-    // Days since epoch
-    let days = secs / 86400;
-    let rem_secs = secs % 86400;
-    let hour = rem_secs / 3600;
-    let min = (rem_secs % 3600) / 60;
-    let sec = rem_secs % 60;
+    time::OffsetDateTime::from_unix_timestamp(epoch_ms / 1000)
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH)
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default()
+}
 
-    // Compute year/month/day from days (civil calendar algorithm)
-    let z = days + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-
-    format!("{y:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}Z")
+/// Extract the `dsn` field from a `{"dsn":"..."}` JSON payload.
+pub(crate) fn extract_dsn(conn_json: &[u8]) -> anyhow::Result<String> {
+    #[derive(serde::Deserialize)]
+    struct DsnOnly {
+        dsn: String,
+    }
+    let parsed: DsnOnly = serde_json::from_slice(conn_json)?;
+    Ok(parsed.dsn)
 }
 
 pub async fn issue_lease(
@@ -79,7 +71,14 @@ pub async fn issue_lease(
     let username = gen_username();
     let password = gen_password();
     let now = now_ms();
-    let expires_at = now + ttl_secs * 1000;
+    let ttl_ms = ttl_secs.checked_mul(1000).ok_or_else(|| {
+        ApiError::Core(cryptal_core::CoreError::Invalid("ttl_secs overflow".into()))
+    })?;
+    let expires_at = now.checked_add(ttl_ms).ok_or_else(|| {
+        ApiError::Core(cryptal_core::CoreError::Invalid(
+            "expires_at overflow".into(),
+        ))
+    })?;
     let exp = rfc3339_utc(expires_at);
 
     if let Err(e) = provider.create_credential(&username, &password, &exp).await {
@@ -114,7 +113,7 @@ pub async fn revoke_lease(
     storage: &Storage,
     provider: &dyn DynamicProvider,
     lease: &DynamicLease,
-    _actor_id: Option<&str>,
+    actor_id: Option<&str>,
 ) -> Result<(), ApiError> {
     if lease.revoked_at.is_some() {
         return Ok(());
@@ -122,7 +121,7 @@ pub async fn revoke_lease(
 
     match provider.revoke_credential(&lease.username).await {
         Ok(()) => {
-            storage.mark_lease_revoked(&lease.id, now_ms())?;
+            storage.mark_lease_revoked(&lease.id, now_ms(), actor_id)?;
         }
         Err(e) => {
             tracing::error!(error = %e, lease_id = %lease.id, "dynamic provider revoke_credential failed");

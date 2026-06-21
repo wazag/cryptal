@@ -27,7 +27,7 @@
 //!   failures are logged and the lease is left for the next sweep pass.
 
 use crate::dynamic::postgres::PostgresProvider;
-use crate::dynamic::{DynamicProvider, revoke_lease};
+use crate::dynamic::{DynamicProvider, extract_dsn, revoke_lease};
 use crate::state::AppState;
 use cryptal_core::now_ms;
 use std::future::Future;
@@ -184,16 +184,6 @@ where
     }
 
     tracing::info!(total_expired = total, revoked, "lease-sweep: pass complete");
-}
-
-/// Extract the `dsn` field from a `{"dsn":"..."}` JSON payload.
-fn extract_dsn(json: &[u8]) -> anyhow::Result<String> {
-    #[derive(serde::Deserialize)]
-    struct DsnOnly {
-        dsn: String,
-    }
-    let parsed: DsnOnly = serde_json::from_slice(json)?;
-    Ok(parsed.dsn)
 }
 
 /// Run a single sweep pass using the live `PostgresProvider`.
