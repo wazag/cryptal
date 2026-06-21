@@ -176,13 +176,14 @@ Handler for `creds`/`revoke`: load config → build `PostgresProvider` from the 
 
 ## RBAC
 
-Add `dynamic-secrets:*:{read,write,delete}` to **Admin** and **Member**? No — issuing DB credentials is privileged. Decision: **Admin** and **Owner** get full `dynamic-secrets:*:*`; **Member** gets `dynamic-secrets:*:read` + `:write` (can request creds) but **not** `:delete`/config management; **Viewer** gets `:read` only. Concretely in `role_capabilities`:
-- Admin: `dynamic-secrets:*:*`
-- Member: `dynamic-secrets:*:read`, `dynamic-secrets:*:write` (issue creds + list; cannot delete configs/leases-config)
-- Viewer: `dynamic-secrets:*:read`
-- Owner: already `*:*:*`.
+Issuing DB credentials and registering provider admin-DSNs are both privileged. The capability model can't cleanly separate "issue creds" (POST→write) from "manage provider config" (PUT→write) by verb alone, and the known `RouteCapabilityTable` limitation (per-route `(Domain,Action)` overrides don't fire for **parameterised** paths) makes a resource-segment split unreliable here. So this cut uses the **verb-default-safe** model:
 
-(Config PUT/DELETE require Write/Delete; since Member lacks Delete, only Admin/Owner manage provider configs — Member can still issue creds via the `creds` POST which is Write. This matches "members consume, admins configure".)
+- **Admin / Owner** — full `dynamic-secrets:*:*` (manage providers, issue creds, revoke, list).
+- **Member / Viewer** — `dynamic-secrets:*:read` only (list providers + leases; never the sealed DSN/password).
+
+Concretely in `role_capabilities`: add `dynamic-secrets:*:*` to Admin; `dynamic-secrets:*:read` to Member and Viewer (Owner already has `*:*:*`). All mutating routes (PUT/POST/DELETE) then resolve to write/delete actions only Admin/Owner satisfy — **no dependence on the override path**. A machine identity that must issue credentials is given the **Admin** role (or a future custom role). Finer-grained "members may issue but not configure" is deferred until the route-override limitation is fixed.
+
+e2e must prove: Member/Viewer get 403 on `creds` POST and provider `PUT`/`DELETE`; Admin/Owner get 200; Member/Viewer 200 on the `GET` list routes.
 
 ## Scheduler — lease sweep
 
@@ -220,7 +221,7 @@ Run `cargo audit` + `cargo deny check` after adding. **No TLS to the database in
 - **`issue_lease` (mock):** generates a `[a-z0-9_]` username + strong password, calls `provider.create_credential` exactly once with a valid RFC3339 expiration, records a lease with `expires_at == now + ttl`, returns the password; provider-create failure → NO lease recorded and error propagated.
 - **`revoke_lease` (mock):** calls `provider.revoke_credential(username)`, marks revoked; provider failure → `revoke_error` set, `revoked_at` stays NULL; idempotent on already-revoked.
 - **`run_sweep` (mock):** seed 2 expired + 1 active lease; after sweep, the 2 expired are revoked (mock saw 2 revokes), the active is untouched; a provider failure marks `revoke_error` and leaves the lease for retry.
-- **Daemon e2e (mock provider injected, or UDS happy-path with a config whose DSN points nowhere → expect a 502 on `creds`):** RBAC — Member can `creds` (Write) but gets 403 on provider `DELETE`; Viewer 403 on `creds`; non-member 403. `GET providers`/`leases` never leak DSN/password (assert response JSON has no `dsn`/`password` fields for list endpoints).
+- **Daemon e2e (mock provider injected, or UDS happy-path with a config whose DSN points nowhere → expect a 502 on `creds`):** RBAC — Member AND Viewer get 403 on `creds` POST and provider `PUT`/`DELETE`; Member/Viewer get 200 on `GET providers`/`GET leases`; non-member 403 everywhere. `GET providers`/`leases` never leak DSN/password (assert response JSON has no `dsn`/`password` fields).
 - **CLI:** `provider set` then `provider list` shows it (no secret); `creds --json` round-trips `{username,password,expires_at}` against a mock-backed daemon (or assert the 502 path if no mock injection in the binary — prefer injecting a mock via a test-only env/feature; if that's too invasive, test the no-DB error path and cover happy-path at the `issue_lease` unit level).
 - **Security:** no password/DSN in audit metadata, logs, or list responses; password appears only in the `creds` POST response (documented one-time transit).
 - **PostgresProvider itself** is integration-only (needs a real DB) — **not** in the local gate; covered by the trait contract + a `#[ignore]` integration test documenting how to run it against a local Postgres.
