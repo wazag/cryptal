@@ -1456,6 +1456,10 @@ impl Client {
 
         /// Open an HTTP/1.1 connection over `io`, send `GET /v1/events`, and
         /// return the streaming response body.
+        ///
+        /// Returns `Err(ClientError::Api { .. })` if the server responds with a
+        /// non-2xx status (e.g. 401 Unauthorized), mirroring the pattern used
+        /// by `send_over_io` / `raw()`.
         async fn open_sse_connection<S>(io: S, host: &str, token: Option<&str>) -> Result<Incoming>
         where
             S: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
@@ -1480,6 +1484,25 @@ impl Client {
                 .expect("valid request");
 
             let response = sender.send_request(req).await?;
+            let status = response.status();
+            if !status.is_success() {
+                // Collect the error body and parse ProblemDetails, mirroring
+                // the pattern in `send_over_io` / `raw()`.
+                let full = response.into_body().collect().await?.to_bytes();
+                let problem: ProblemDetails =
+                    serde_json::from_slice(&full).unwrap_or(ProblemDetails {
+                        type_: "/errors/unknown".into(),
+                        title: status.canonical_reason().unwrap_or("Unknown").into(),
+                        status: status.as_u16(),
+                        detail: None,
+                        instance: None,
+                    });
+                return Err(ClientError::Api {
+                    status: problem.status,
+                    title: problem.title,
+                    detail: problem.detail,
+                });
+            }
             Ok(response.into_body())
         }
 

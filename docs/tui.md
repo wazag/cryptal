@@ -24,8 +24,9 @@ The same connection flags as the `cryptal` CLI are accepted:
 | `--socket <PATH>` | `CRYPTAL_SOCKET` | OS default UDS path | Unix-domain socket path |
 | `--url <URL>` | `CRYPTAL_URL` | — | TCP/TLS server URL (e.g. `https://host:7100`) |
 | `--token <TOKEN>` | `CRYPTAL_TOKEN` | — | Bearer token for TCP connections |
-| `--cert <FILE>` | `CRYPTAL_CERT` | — | PEM certificate to pin (TLS) |
-| `--fingerprint <HEX>` | `CRYPTAL_FINGERPRINT` | — | SHA-256 fingerprint to pin (TLS) |
+| `--trust-cert <PATH>` | `CRYPTAL_TRUST_CERT` | — | Trust a PEM CA/server certificate for TLS |
+| `--trust-fingerprint <HEX>` | `CRYPTAL_TRUST_FINGERPRINT` | — | Trust a server cert by SHA-256 fingerprint (64 hex chars) |
+| `--trust-system` | `CRYPTAL_TRUST_SYSTEM` | — | Trust the OS certificate store for TLS verification |
 
 ### Quick-start flags
 
@@ -112,7 +113,7 @@ Press `e` to toggle the live SSE feed pane at the bottom of the screen. The pane
 
 When an event matches the current screen's project/environment/path, a yellow `●` indicator appears and the status bar suggests pressing `R` to refresh.
 
-The feed requires a UDS connection (TCP without TLS may not support streaming in all configurations). If the SSE subscription fails at startup, the feed is silently disabled and a status hint is shown.
+The feed works over both UDS and TCP connections; on TCP the bearer token is attached automatically. If the SSE subscription fails at startup (e.g. auth error or network issue), the feed is silently disabled and a status hint is shown.
 
 ## Audit screen
 

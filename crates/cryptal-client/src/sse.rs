@@ -162,4 +162,47 @@ mod tests {
         assert_eq!(events[0].project, "crlf");
         assert!(buf.is_empty());
     }
+
+    /// An SSE frame that has only `data:` (empty value) and a blank-line
+    /// terminator must produce zero events — the empty JSON cannot be
+    /// deserialized as a `ServerEvent`.
+    #[test]
+    fn test_empty_data_field_yields_no_event() {
+        // `data:\n\n` — empty data value, terminated by blank line.
+        let mut buf = b"data:\n\n".to_vec();
+        let events = parse_sse_chunk(&mut buf);
+        assert_eq!(
+            events.len(),
+            0,
+            "empty data field must produce no ServerEvent"
+        );
+        assert!(
+            buf.is_empty(),
+            "buf must be drained after the complete frame"
+        );
+    }
+
+    /// A frame that contains `id:` and `event:` lines alongside a valid
+    /// `data: <json>` line must produce exactly one event; unknown SSE fields
+    /// must be skipped rather than causing the frame to be dropped.
+    #[test]
+    fn test_extra_sse_fields_skipped_event_still_emitted() {
+        let kind = "secret.delete";
+        let project = "extras";
+        let json = format!(
+            r#"{{"kind":"{kind}","project":"{project}","env":"dev","path":"/","name":"x","ts":0}}"#
+        );
+        // Frame with id: and event: fields that our parser doesn't act on.
+        let frame = format!("id: 42\nevent: {kind}\ndata: {json}\n\n");
+        let mut buf = frame.into_bytes();
+        let events = parse_sse_chunk(&mut buf);
+        assert_eq!(
+            events.len(),
+            1,
+            "id:/event: fields must not cause the frame to be dropped"
+        );
+        assert_eq!(events[0].kind, "secret.delete");
+        assert_eq!(events[0].project, "extras");
+        assert!(buf.is_empty());
+    }
 }

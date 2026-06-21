@@ -72,6 +72,7 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
 fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
     // Ctrl-C always quits regardless of screen.
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        app.clear_reveal();
         app.should_quit = true;
         return vec![];
     }
@@ -105,6 +106,7 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
     match key.code {
         // ---- quit ----
         KeyCode::Char('q') => {
+            app.clear_reveal();
             app.should_quit = true;
             vec![]
         }
@@ -496,7 +498,12 @@ fn apply_loaded(app: &mut App, loaded: Loaded) {
             app.changed_hint = false;
         }
         Loaded::Reveal(value) => {
-            app.reveal = Some(value);
+            // Only apply if still on the SecretDetail screen; otherwise the
+            // user navigated away before the in-flight cmd completed, and we
+            // must not repopulate plaintext into stale state.
+            if app.screen == Screen::SecretDetail {
+                app.reveal = Some(value);
+            }
         }
         Loaded::Audit(events) => {
             app.selected = 0;
@@ -796,6 +803,25 @@ mod tests {
     }
 
     #[test]
+    fn stale_reveal_dropped_when_not_on_detail_screen() {
+        // An in-flight Reveal cmd completes after the user navigated to Browser.
+        // The value must NOT be set — that would silently repopulate plaintext
+        // into off-screen state.
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Reveal("supersecret".to_string())),
+        );
+
+        assert_eq!(
+            app.reveal, None,
+            "stale reveal must be dropped when not on SecretDetail screen"
+        );
+    }
+
+    #[test]
     fn r_again_clears_reveal() {
         let mut app = App::new();
         app.screen = Screen::SecretDetail;
@@ -1087,6 +1113,33 @@ mod tests {
         let mut app = App::new();
         update(&mut app, key(KeyCode::Char('q')));
         assert!(app.should_quit);
+    }
+
+    #[test]
+    fn q_clears_reveal_before_quit() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.reveal = Some("plaintext".to_string());
+
+        update(&mut app, key(KeyCode::Char('q')));
+
+        assert!(app.should_quit, "q must set should_quit");
+        assert!(app.reveal.is_none(), "q must clear reveal before quitting");
+    }
+
+    #[test]
+    fn ctrl_c_clears_reveal_before_quit() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.reveal = Some("plaintext".to_string());
+
+        update(&mut app, key_ctrl(KeyCode::Char('c')));
+
+        assert!(app.should_quit, "Ctrl-C must set should_quit");
+        assert!(
+            app.reveal.is_none(),
+            "Ctrl-C must clear reveal before quitting"
+        );
     }
 
     #[test]

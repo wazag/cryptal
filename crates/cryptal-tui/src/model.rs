@@ -136,7 +136,6 @@ pub enum Cmd {
 pub const EVENTS_CAP: usize = 200;
 
 /// The entire application state. Plain data, no I/O.
-#[derive(Debug)]
 pub struct App {
     // --- navigation breadcrumb ---
     pub project: Option<String>,
@@ -302,5 +301,82 @@ impl App {
 impl Default for App {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Hand-written `Debug` that redacts the `reveal` field so that a panic dump
+/// or accidental `dbg!(app)` never leaks a plaintext secret value.
+///
+/// Mirrors the approach used for `SecretWithValueDto` in `cryptal-proto`.
+impl std::fmt::Debug for App {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App")
+            .field("project", &self.project)
+            .field("env", &self.env)
+            .field("path", &self.path)
+            .field("screen", &self.screen)
+            .field("selected", &self.selected)
+            .field("loading", &self.loading)
+            .field("status", &self.status)
+            .field("should_quit", &self.should_quit)
+            .field("show_help", &self.show_help)
+            .field(
+                "reveal",
+                if self.reveal.is_some() {
+                    &"<redacted>"
+                } else {
+                    &"None"
+                },
+            )
+            .field("reveal_mode", &self.reveal_mode)
+            .field("audit_limit", &self.audit_limit)
+            .field("audit_offset", &self.audit_offset)
+            .field("show_feed", &self.show_feed)
+            .field("filter", &self.filter)
+            .field("filter_input_mode", &self.filter_input_mode)
+            .field("changed_hint", &self.changed_hint)
+            .finish_non_exhaustive()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `format!("{app:?}")` must never contain plaintext when `reveal` is set.
+    #[test]
+    fn debug_redacts_reveal_when_some() {
+        let mut app = App::new();
+        app.reveal = Some("super_secret_value_1234".to_string());
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("super_secret_value_1234"),
+            "Debug output must not contain the plaintext reveal value"
+        );
+        assert!(
+            debug_str.contains("<redacted>"),
+            "Debug output must contain the redaction marker"
+        );
+    }
+
+    /// When `reveal` is `None`, the debug output should say `None` (not leak
+    /// any previous value).
+    #[test]
+    fn debug_shows_none_when_reveal_is_none() {
+        let app = App::new();
+        let debug_str = format!("{app:?}");
+        // The field should appear with the sentinel "None" string.
+        assert!(
+            debug_str.contains("None"),
+            "Debug output should indicate reveal is None"
+        );
+        assert!(
+            !debug_str.contains("<redacted>"),
+            "No redaction marker when reveal is None"
+        );
     }
 }
