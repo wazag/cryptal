@@ -3,6 +3,7 @@
 //! This is the only module that performs I/O.  All state transitions are
 //! delegated to `update::update`, all rendering to `view::view`.
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use crossterm::event::{Event, EventStream, KeyEventKind};
@@ -11,9 +12,9 @@ use tokio::sync::mpsc;
 use tokio::time::interval;
 
 use cryptal_client::Client;
-use cryptal_proto::{SecretDto, SecretWithValueDto};
+use cryptal_proto::{SecretDto, SecretWithValueDto, ServerEvent};
 
-use crate::model::{App, Cmd, Loaded, Msg};
+use crate::model::{App, Cmd, Loaded, Msg, RevealMode};
 use crate::update::update;
 use crate::view::view;
 
@@ -64,8 +65,29 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
     // Crossterm async event stream.
     let mut events = EventStream::new();
 
+    // Try to subscribe to SSE live events.  If the daemon doesn't support it
+    // (or the connection is TCP without event support), we gracefully degrade.
+    #[allow(clippy::type_complexity)]
+    let mut sse_stream: Option<
+        Pin<
+            Box<
+                dyn futures_util::Stream<Item = Result<ServerEvent, cryptal_client::ClientError>>
+                    + Send
+                    + 'static,
+            >,
+        >,
+    > = match client.subscribe_events().await {
+        Ok(s) => Some(Box::pin(s)),
+        Err(e) => {
+            let _ = update(
+                &mut app,
+                Msg::Failed(format!("events: {e} (live feed disabled)")),
+            );
+            None
+        }
+    };
+
     // On startup: load projects (or seed from context).
-    // --- 5.A.2 seam: SSE stream would be started here via subscribe_events() ---
     let initial_cmds = vec![Cmd::Projects];
     for cmd in initial_cmds {
         spawn_cmd(cmd, client.clone(), tx.clone());
@@ -111,6 +133,36 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
                     spawn_cmd(cmd, client.clone(), tx.clone());
                 }
                 terminal.draw(|f| view(&app, f))?;
+            }
+
+            // SSE live event stream — only polled when the stream is active.
+            sse_event = async {
+                match sse_stream {
+                    Some(ref mut s) => s.next().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match sse_event {
+                    Some(Ok(event)) => {
+                        let cmds = update(&mut app, Msg::Event(event));
+                        debug_assert!(cmds.is_empty());
+                        terminal.draw(|f| view(&app, f))?;
+                    }
+                    Some(Err(e)) => {
+                        sse_stream = None;
+                        let _ = update(
+                            &mut app,
+                            Msg::Failed(format!("events disconnected: {e}")),
+                        );
+                        terminal.draw(|f| view(&app, f))?;
+                    }
+                    None => {
+                        // Stream ended cleanly.
+                        sse_stream = None;
+                        app.status = Some("events stream ended".to_string());
+                        terminal.draw(|f| view(&app, f))?;
+                    }
+                }
             }
         }
 
@@ -169,6 +221,70 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
                 }
                 (Err(e), _) => Msg::Failed(format!("load folders: {e}")),
                 (_, Err(e)) => Msg::Failed(format!("load secrets: {e}")),
+            }
+        }
+
+        Cmd::LoadSecretDetail {
+            project,
+            env,
+            path,
+            name,
+        } => match client
+            .list_versions_for_secret(&project, &env, &path, &name)
+            .await
+        {
+            Ok(resp) => Msg::Loaded(Loaded::SecretDetail {
+                versions: resp.versions,
+            }),
+            Err(e) => Msg::Failed(format!("load secret detail: {e}")),
+        },
+
+        Cmd::Reveal {
+            project,
+            env,
+            path,
+            name,
+            mode,
+        } => {
+            let result = match mode {
+                RevealMode::Raw => client
+                    .get_secret(&project, &env, &path, &name, false, false)
+                    .await
+                    .map(|s| s.value),
+                RevealMode::Resolved => client
+                    .get_secret_resolved(&project, &env, &path, &name)
+                    .await
+                    .map(|s| s.value),
+                RevealMode::Expanded => client
+                    .get_secret_expanded(&project, &env, &path, &name, true)
+                    .await
+                    .map(|s| s.value),
+            };
+            match result {
+                Ok(value) => Msg::Loaded(Loaded::Reveal(value)),
+                Err(e) => Msg::Failed(format!("reveal: {e}")),
+            }
+        }
+
+        Cmd::LoadAudit {
+            project,
+            limit,
+            offset,
+        } => {
+            match client
+                .list_audit_events(
+                    project.as_deref(),
+                    None,
+                    None,
+                    None,
+                    None,
+                    Some(limit),
+                    Some(offset),
+                )
+                .await
+            {
+                Ok(resp) => Msg::Loaded(Loaded::Audit(resp.events)),
+                Err(e) => Msg::Failed(format!("load audit: {e}")),
             }
         }
     }

@@ -1,6 +1,9 @@
 //! Pure application state — no I/O, fully unit-testable.
 
-use cryptal_proto::{EnvironmentDto, FolderDto, ProjectDto, SecretDto};
+use cryptal_proto::{
+    AuditEventDto, EnvironmentDto, FolderDto, ProjectDto, SecretDto, SecretVersionMetaDto,
+    ServerEvent,
+};
 
 // ---------------------------------------------------------------------------
 // Browser list item
@@ -26,7 +29,10 @@ pub enum Screen {
     Environments,
     /// Folder + secret browser at the current path.
     Browser,
-    // Future screens (5.A.2): SecretDetail, Audit, LiveFeed
+    /// Version history and metadata for a single secret.
+    SecretDetail,
+    /// Audit event log.
+    Audit,
 }
 
 // ---------------------------------------------------------------------------
@@ -43,6 +49,15 @@ pub enum Loaded {
         folders: Vec<FolderDto>,
         secrets: Vec<SecretDto>,
     },
+    /// Version history for the currently selected secret.
+    /// The `SecretDto` itself is already stored in `App.detail_secret`.
+    SecretDetail {
+        versions: Vec<SecretVersionMetaDto>,
+    },
+    /// Plaintext value of a revealed secret.
+    Reveal(String),
+    /// Audit event listing.
+    Audit(Vec<AuditEventDto>),
 }
 
 // ---------------------------------------------------------------------------
@@ -54,10 +69,24 @@ pub enum Msg {
     Key(crossterm::event::KeyEvent),
     Loaded(Loaded),
     Failed(String),
+    /// Live server-sent event received from the SSE feed.
+    Event(ServerEvent),
     /// Programmatic quit signal — constructed in tests; reserved for the
     /// runtime to send a clean-shutdown message via its mpsc channel.
     #[allow(dead_code)]
     Quit,
+}
+
+// ---------------------------------------------------------------------------
+// Reveal mode
+// ---------------------------------------------------------------------------
+
+/// Controls how a secret value is rendered when revealed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevealMode {
+    Raw,
+    Resolved,
+    Expanded,
 }
 
 // ---------------------------------------------------------------------------
@@ -76,11 +105,35 @@ pub enum Cmd {
         env: String,
         path: String,
     },
+    /// Fetch version history for a single secret.
+    LoadSecretDetail {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+    },
+    /// Reveal a secret value in the given mode.
+    Reveal {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+        mode: RevealMode,
+    },
+    /// Fetch the audit event log.
+    LoadAudit {
+        project: Option<String>,
+        limit: i64,
+        offset: i64,
+    },
 }
 
 // ---------------------------------------------------------------------------
 // App — the full application state
 // ---------------------------------------------------------------------------
+
+/// Maximum number of live SSE events held in memory.
+pub const EVENTS_CAP: usize = 200;
 
 /// The entire application state. Plain data, no I/O.
 #[derive(Debug)]
@@ -112,6 +165,39 @@ pub struct App {
     pub should_quit: bool,
     /// Show the help overlay.
     pub show_help: bool,
+
+    // --- secret detail ---
+    /// The secret whose detail screen is being displayed.
+    pub detail_secret: Option<SecretDto>,
+    /// Version metadata list for the detail screen.
+    pub detail_versions: Vec<SecretVersionMetaDto>,
+    /// Revealed plaintext value; cleared on any navigation away.
+    pub reveal: Option<String>,
+    /// How the revealed value should be rendered.
+    pub reveal_mode: RevealMode,
+
+    // --- audit ---
+    pub audit_events: Vec<AuditEventDto>,
+    /// Page size for audit log fetches (default 50).
+    pub audit_limit: i64,
+    /// Current offset into the audit log (default 0).
+    pub audit_offset: i64,
+
+    // --- live SSE feed ---
+    /// Ring buffer of recent server events, capped at [`EVENTS_CAP`].
+    pub events: std::collections::VecDeque<ServerEvent>,
+    /// Whether the live-feed overlay is visible; toggled by `e`.
+    pub show_feed: bool,
+
+    // --- filter ---
+    /// Active filter string; `None` means no filter is applied.
+    pub filter: Option<String>,
+    /// `true` while the user is typing a filter expression.
+    pub filter_input_mode: bool,
+
+    // --- SSE change hint ---
+    /// Set when an incoming event matches the current screen's data.
+    pub changed_hint: bool,
 }
 
 impl App {
@@ -130,6 +216,18 @@ impl App {
             status: None,
             should_quit: false,
             show_help: false,
+            detail_secret: None,
+            detail_versions: Vec::new(),
+            reveal: None,
+            reveal_mode: RevealMode::Raw,
+            audit_events: Vec::new(),
+            audit_limit: 50,
+            audit_offset: 0,
+            events: std::collections::VecDeque::new(),
+            show_feed: false,
+            filter: None,
+            filter_input_mode: false,
+            changed_hint: false,
         }
     }
 
@@ -159,7 +257,14 @@ impl App {
             Screen::Projects => self.projects.len(),
             Screen::Environments => self.environments.len(),
             Screen::Browser => self.browser_items.len(),
+            Screen::SecretDetail => self.detail_versions.len(),
+            Screen::Audit => self.audit_events.len(),
         }
+    }
+
+    /// Clear the revealed secret value.
+    pub fn clear_reveal(&mut self) {
+        self.reveal = None;
     }
 
     /// Move selection down by 1, clamped.

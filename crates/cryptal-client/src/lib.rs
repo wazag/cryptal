@@ -1447,7 +1447,7 @@ impl Client {
     /// connection.
     pub async fn subscribe_events(
         &self,
-    ) -> Result<impl futures_core::Stream<Item = Result<ServerEvent>> + Send> {
+    ) -> Result<impl futures_core::Stream<Item = Result<ServerEvent>> + Send + use<>> {
         use http_body_util::BodyExt;
         use hyper::body::Incoming;
         use tokio_stream::wrappers::ReceiverStream;

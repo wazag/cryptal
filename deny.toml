@@ -16,6 +16,23 @@ version = 2
 yanked = "deny"
 unmaintained = "all"   # treat unmaintained advisories as errors for all crates
 
+# Accepted advisories. Each entry is a known, assessed RUSTSEC ID with a reason.
+# Both below are pulled ONLY by `ratatui` (0.29) into the `cryptal-tui` binary —
+# they are absent from cryptal-core/proto/client/cli/daemon, i.e. nothing that
+# handles key material or runs as the daemon. ratatui pins these transitively;
+# we cannot swap them without forking ratatui.
+ignore = [
+    # paste: proc-macro, unmaintained (author archived it). No vulnerability —
+    # compile-time-only macro, no runtime/network surface. Revisit if ratatui
+    # migrates off it (e.g. to `pastey`). Accepted 2026-06-22.
+    "RUSTSEC-2024-0436",
+    # lru: `IterMut` Stacked-Borrows unsoundness. Used by ratatui's internal
+    # layout cache; cryptal-tui never calls lru directly and the unsound path
+    # (IterMut) is not on any cryptal code path. TUI-only, read-only client.
+    # Revisit when ratatui bumps to a patched lru. Accepted 2026-06-22.
+    "RUSTSEC-2026-0002",
+]
+
 # ---------------------------------------------------------------------------
 # Licenses — allowlist of SPDX identifiers present in the dependency tree.
 # Every entry below is justified by at least one crate in Cargo.lock.

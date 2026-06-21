@@ -6,10 +6,10 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap},
 };
 
-use crate::model::{App, BrowserItem, Screen};
+use crate::model::{App, BrowserItem, RevealMode, Screen};
 
 // ---------------------------------------------------------------------------
 // Top-level entry point
@@ -30,7 +30,17 @@ pub fn view(app: &App, frame: &mut Frame) {
         .split(area);
 
     render_breadcrumb(app, frame, chunks[0]);
-    render_main(app, frame, chunks[1]);
+
+    // Optionally split main area to include the live feed pane at the bottom.
+    if app.show_feed && !app.events.is_empty() {
+        let main_chunks =
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(8)]).split(chunks[1]);
+        render_main(app, frame, main_chunks[0]);
+        render_feed_pane(app, frame, main_chunks[1]);
+    } else {
+        render_main(app, frame, chunks[1]);
+    }
+
     render_status_bar(app, frame, chunks[2]);
 
     // Overlays (drawn last so they appear on top)
@@ -46,20 +56,43 @@ pub fn view(app: &App, frame: &mut Frame) {
 fn render_breadcrumb(app: &App, frame: &mut Frame, area: Rect) {
     let parts: Vec<Span> = {
         let mut v = vec![Span::styled("cryptal", Style::default().bold())];
-        if let Some(proj) = &app.project {
-            v.push(Span::raw(" › "));
-            v.push(Span::styled(proj.clone(), Style::default().fg(Color::Cyan)));
-        }
-        if let Some(env) = &app.env {
-            v.push(Span::raw(" › "));
-            v.push(Span::styled(env.clone(), Style::default().fg(Color::Green)));
-        }
-        if app.screen == Screen::Browser {
-            v.push(Span::raw(" › "));
-            v.push(Span::styled(
-                app.path.clone(),
-                Style::default().fg(Color::Yellow),
-            ));
+
+        match app.screen {
+            Screen::Audit => {
+                v.push(Span::raw(" › "));
+                v.push(Span::styled("Audit", Style::default().fg(Color::Magenta)));
+            }
+            _ => {
+                if let Some(proj) = &app.project {
+                    v.push(Span::raw(" › "));
+                    v.push(Span::styled(proj.clone(), Style::default().fg(Color::Cyan)));
+                }
+                if let Some(env) = &app.env {
+                    v.push(Span::raw(" › "));
+                    v.push(Span::styled(env.clone(), Style::default().fg(Color::Green)));
+                }
+                if app.screen == Screen::Browser {
+                    v.push(Span::raw(" › "));
+                    v.push(Span::styled(
+                        app.path.clone(),
+                        Style::default().fg(Color::Yellow),
+                    ));
+                }
+                if app.screen == Screen::SecretDetail {
+                    v.push(Span::raw(" › "));
+                    v.push(Span::styled(
+                        app.path.clone(),
+                        Style::default().fg(Color::Yellow),
+                    ));
+                    if let Some(s) = &app.detail_secret {
+                        v.push(Span::raw(" › "));
+                        v.push(Span::styled(
+                            s.name.clone(),
+                            Style::default().fg(Color::White).bold(),
+                        ));
+                    }
+                }
+            }
         }
         v
     };
@@ -84,15 +117,23 @@ fn render_main(app: &App, frame: &mut Frame, area: Rect) {
         Screen::Projects => render_projects(app, frame, area),
         Screen::Environments => render_environments(app, frame, area),
         Screen::Browser => render_browser(app, frame, area),
+        Screen::SecretDetail => render_secret_detail(app, frame, area),
+        Screen::Audit => render_audit(app, frame, area),
     }
 }
 
 // ---- Projects ----
 
 fn render_projects(app: &App, frame: &mut Frame, area: Rect) {
+    let filter = active_filter(app);
     let items: Vec<ListItem> = app
         .projects
         .iter()
+        .filter(|p| {
+            filter
+                .map(|f| p.slug.to_lowercase().contains(f) || p.name.to_lowercase().contains(f))
+                .unwrap_or(true)
+        })
         .map(|p| {
             ListItem::new(Line::from(vec![
                 Span::styled(p.slug.clone(), Style::default().bold()),
@@ -125,9 +166,15 @@ fn render_projects(app: &App, frame: &mut Frame, area: Rect) {
 // ---- Environments ----
 
 fn render_environments(app: &App, frame: &mut Frame, area: Rect) {
+    let filter = active_filter(app);
     let items: Vec<ListItem> = app
         .environments
         .iter()
+        .filter(|e| {
+            filter
+                .map(|f| e.slug.to_lowercase().contains(f) || e.name.to_lowercase().contains(f))
+                .unwrap_or(true)
+        })
         .map(|e| {
             ListItem::new(Line::from(vec![
                 Span::styled(e.slug.clone(), Style::default().bold()),
@@ -161,9 +208,22 @@ fn render_environments(app: &App, frame: &mut Frame, area: Rect) {
 // ---- Browser ----
 
 fn render_browser(app: &App, frame: &mut Frame, area: Rect) {
+    let filter = active_filter(app);
     let items: Vec<ListItem> = app
         .browser_items
         .iter()
+        .filter(|item| {
+            filter
+                .map(|f| match item {
+                    BrowserItem::Folder(fd) => {
+                        fd.name.to_lowercase().contains(f) || fd.path.to_lowercase().contains(f)
+                    }
+                    BrowserItem::Secret(s) => {
+                        s.name.to_lowercase().contains(f) || s.path.to_lowercase().contains(f)
+                    }
+                })
+                .unwrap_or(true)
+        })
         .map(|item| match item {
             BrowserItem::Folder(f) => ListItem::new(Line::from(vec![
                 Span::styled("[dir] ", Style::default().fg(Color::Yellow)),
@@ -178,11 +238,21 @@ fn render_browser(app: &App, frame: &mut Frame, area: Rect) {
 
     let proj = app.project.as_deref().unwrap_or("?");
     let env = app.env.as_deref().unwrap_or("?");
-    let title = format!(" {proj}/{env}{} ({}) ", app.path, app.browser_items.len());
+    let changed_marker = if app.changed_hint { " ●" } else { "" };
+    let title = format!(
+        " {proj}/{env}{}{changed_marker} ({}) ",
+        app.path,
+        app.browser_items.len()
+    );
+    let border_color = if app.changed_hint {
+        Color::LightYellow
+    } else {
+        Color::Yellow
+    };
     let block = Block::default()
         .title(title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::Yellow));
+        .border_style(Style::default().fg(border_color));
 
     let list = List::new(items)
         .block(block)
@@ -198,23 +268,298 @@ fn render_browser(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_stateful_widget(list, area, &mut state);
 }
 
+// ---- Secret Detail ----
+
+fn render_secret_detail(app: &App, frame: &mut Frame, area: Rect) {
+    let Some(secret) = &app.detail_secret else {
+        let para =
+            Paragraph::new("No secret selected.").block(Block::default().borders(Borders::ALL));
+        frame.render_widget(para, area);
+        return;
+    };
+
+    let name = secret.name.clone();
+    let title = format!(" Secret: {name} ");
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Cyan));
+
+    let created_str = format_epoch_ms(secret.created_at);
+    let updated_str = format_epoch_ms(secret.updated_at);
+
+    // Reveal mode indicator
+    let mode_line = {
+        let modes = [
+            ("raw", RevealMode::Raw),
+            ("resolved", RevealMode::Resolved),
+            ("expanded", RevealMode::Expanded),
+        ];
+        let mut spans = vec![Span::raw("  Mode: ")];
+        for (i, (label, mode)) in modes.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span::raw(" | "));
+            }
+            if mode == &app.reveal_mode {
+                spans.push(Span::styled(
+                    *label,
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD)
+                        .add_modifier(Modifier::UNDERLINED),
+                ));
+            } else {
+                spans.push(Span::styled(*label, Style::default().fg(Color::DarkGray)));
+            }
+        }
+        Line::from(spans)
+    };
+
+    // Revealed value line
+    let value_line = if let Some(val) = &app.reveal {
+        Line::from(vec![
+            Span::raw("  Value: "),
+            Span::styled(
+                val.clone(),
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+            ),
+        ])
+    } else {
+        Line::from(vec![
+            Span::raw("  Value: "),
+            Span::styled(
+                "«hidden — press r to reveal»",
+                Style::default().fg(Color::DarkGray),
+            ),
+        ])
+    };
+
+    // Changed hint
+    let changed_line = if app.changed_hint {
+        Line::from(Span::styled(
+            "  ● Secret has changed remotely — press R to refresh",
+            Style::default().fg(Color::Yellow),
+        ))
+    } else {
+        Line::from("")
+    };
+
+    // Version list
+    let version_header = Line::from(vec![Span::styled(
+        format!("  Versions ({}):", app.detail_versions.len()),
+        Style::default().bold(),
+    )]);
+
+    let mut lines: Vec<Line> = vec![
+        Line::from(vec![
+            Span::raw("  Path:    "),
+            Span::styled(secret.path.clone(), Style::default().fg(Color::Cyan)),
+        ]),
+        Line::from(vec![
+            Span::raw("  Version: "),
+            Span::styled(
+                secret.current_version.to_string(),
+                Style::default().fg(Color::Green),
+            ),
+        ]),
+        Line::from(vec![
+            Span::raw("  Created: "),
+            Span::styled(created_str, Style::default().fg(Color::DarkGray)),
+        ]),
+        Line::from(vec![
+            Span::raw("  Updated: "),
+            Span::styled(updated_str, Style::default().fg(Color::DarkGray)),
+        ]),
+        Line::from(""),
+        value_line,
+        mode_line,
+        Line::from(""),
+        changed_line,
+        Line::from(""),
+        version_header,
+    ];
+
+    for (idx, ver) in app.detail_versions.iter().enumerate() {
+        let ts = format_epoch_ms(ver.created_at);
+        let comment = ver
+            .comment
+            .as_deref()
+            .map(|c| format!("  — {c}"))
+            .unwrap_or_default();
+        let line_style = if idx == app.selected {
+            Style::default()
+                .bg(Color::Cyan)
+                .fg(Color::Black)
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        let prefix = if idx == app.selected { "> " } else { "  " };
+        lines.push(Line::from(vec![Span::styled(
+            format!("{prefix}v{} — {ts}{comment}", ver.version),
+            line_style,
+        )]));
+    }
+
+    let para = Paragraph::new(lines)
+        .block(block)
+        .wrap(Wrap { trim: false });
+    frame.render_widget(para, area);
+}
+
+// ---- Audit ----
+
+fn render_audit(app: &App, frame: &mut Frame, area: Rect) {
+    let filter = active_filter(app);
+
+    let rows: Vec<Row> = app
+        .audit_events
+        .iter()
+        .filter(|ev| {
+            filter
+                .map(|f| {
+                    ev.action.to_lowercase().contains(f)
+                        || ev
+                            .actor_id
+                            .as_deref()
+                            .unwrap_or("")
+                            .to_lowercase()
+                            .contains(f)
+                        || ev
+                            .resource_path
+                            .as_deref()
+                            .unwrap_or("")
+                            .to_lowercase()
+                            .contains(f)
+                })
+                .unwrap_or(true)
+        })
+        .map(|ev| {
+            let ts = format_epoch_ms(ev.ts);
+            let actor = ev.actor_id.as_deref().unwrap_or("—");
+            let resource = ev.resource_path.as_deref().unwrap_or("—");
+            Row::new(vec![
+                ts,
+                actor.to_string(),
+                ev.action.clone(),
+                resource.to_string(),
+            ])
+        })
+        .collect();
+
+    let page = app.audit_offset / app.audit_limit + 1;
+    let title = format!(" Audit Log — page {page} (offset {}) ", app.audit_offset);
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::Magenta));
+
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(19), // timestamp
+            Constraint::Length(20), // actor
+            Constraint::Length(24), // action
+            Constraint::Fill(1),    // resource
+        ],
+    )
+    .header(
+        Row::new(["Timestamp", "Actor", "Action", "Resource"])
+            .style(Style::default().bold().fg(Color::White)),
+    )
+    .block(block)
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::Magenta)
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
+    frame.render_stateful_widget(table, area, &mut state);
+}
+
+// ---- Live Feed pane ----
+
+fn render_feed_pane(app: &App, frame: &mut Frame, area: Rect) {
+    let block = Block::default()
+        .title(" Live Feed (press e to hide) ")
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::LightBlue));
+
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    // Show newest events first (iterate in reverse).
+    let max_lines = inner.height as usize;
+    let lines: Vec<Line> = app
+        .events
+        .iter()
+        .rev()
+        .take(max_lines)
+        .map(|ev| {
+            let hms = format_hms(ev.ts);
+            Line::from(vec![
+                Span::styled(hms, Style::default().fg(Color::DarkGray)),
+                Span::raw(" "),
+                Span::styled(ev.kind.clone(), Style::default().fg(Color::LightBlue)),
+                Span::raw(" "),
+                Span::styled(
+                    format!("{}/{}{}/{}", ev.project, ev.env, ev.path, ev.name),
+                    Style::default().fg(Color::White),
+                ),
+            ])
+        })
+        .collect();
+
+    let para = Paragraph::new(lines);
+    frame.render_widget(para, inner);
+}
+
 // ---------------------------------------------------------------------------
 // Status bar
 // ---------------------------------------------------------------------------
 
 fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
-    let hint = match app.screen {
-        Screen::Projects => " j/k move  Enter/l select  ?  help  q quit ",
-        Screen::Environments => " j/k move  Enter/l select  h/Esc back  ?  help  q quit ",
-        Screen::Browser => " j/k move  Enter/l select  h/Esc back  ?  help  q quit ",
+    // Build hint string for the current screen.
+    let hint: String = if app.filter_input_mode {
+        let f = app.filter.as_deref().unwrap_or("");
+        format!(" Filter: {f}█  Enter confirm  Esc cancel ")
+    } else {
+        let changed = if app.changed_hint { " R refresh |" } else { "" };
+        let base = match app.screen {
+            Screen::Projects => {
+                " j/k move  Enter/l select  / filter  a audit  e feed  ?  help  q quit "
+            }
+            Screen::Environments => {
+                " j/k move  Enter/l select  h/Esc back  / filter  a audit  e feed  ?  help  q quit "
+            }
+            Screen::Browser => {
+                " j/k move  Enter/l select  h/Esc back  / filter  a audit  e feed  ?  help  q quit "
+            }
+            Screen::SecretDetail => {
+                " j/k move  r reveal  i mode  h/Esc back  a audit  e feed  ?  help  q quit "
+            }
+            Screen::Audit => {
+                " j/k move  n next  p prev  h/Esc back  / filter  e feed  ?  help  q quit "
+            }
+        };
+        format!("{changed}{base}")
     };
 
     let status_text = app.status.as_deref().unwrap_or("");
 
-    let left = Span::styled(status_text, Style::default().fg(Color::Red));
-    let right = Span::styled(hint, Style::default().fg(Color::DarkGray));
+    let (status_color, hint_color) = if app.filter_input_mode {
+        (Color::White, Color::Yellow)
+    } else {
+        (Color::Red, Color::DarkGray)
+    };
 
-    // Split status bar into left (error) and right (hints).
+    let left = Span::styled(status_text, Style::default().fg(status_color));
+    let right = Span::styled(hint.clone(), Style::default().fg(hint_color));
+
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([Constraint::Fill(1), Constraint::Min(hint.len() as u16 + 2)])
@@ -232,9 +577,9 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 // ---------------------------------------------------------------------------
 
 fn render_help_overlay(frame: &mut Frame, area: Rect) {
-    // Centre a 50×18 popup.
-    let popup_width = 52u16.min(area.width.saturating_sub(4));
-    let popup_height = 20u16.min(area.height.saturating_sub(4));
+    // Centre a popup.
+    let popup_width = 58u16.min(area.width.saturating_sub(4));
+    let popup_height = 28u16.min(area.height.saturating_sub(4));
     let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
     let popup_area = Rect::new(x, y, popup_width, popup_height);
@@ -247,38 +592,65 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
         Line::from(""),
         Line::from(vec![
             Span::styled("  j / ↓", Style::default().fg(Color::Cyan)),
-            Span::raw("         Move down"),
+            Span::raw("              Move down"),
         ]),
         Line::from(vec![
             Span::styled("  k / ↑", Style::default().fg(Color::Cyan)),
-            Span::raw("         Move up"),
+            Span::raw("              Move up"),
         ]),
         Line::from(vec![
             Span::styled("  Enter / l / →", Style::default().fg(Color::Cyan)),
-            Span::raw("  Select / descend"),
+            Span::raw("      Select / descend"),
         ]),
         Line::from(vec![
             Span::styled("  Esc / h / ←", Style::default().fg(Color::Cyan)),
-            Span::raw("    Back / ascend"),
+            Span::raw("        Back / ascend"),
         ]),
         Line::from(vec![
             Span::styled("  g", Style::default().fg(Color::Cyan)),
-            Span::raw("              Jump to first"),
+            Span::raw("                  Jump to first"),
         ]),
         Line::from(vec![
             Span::styled("  G", Style::default().fg(Color::Cyan)),
-            Span::raw("              Jump to last"),
+            Span::raw("                  Jump to last"),
         ]),
         Line::from(""),
-        Line::from(" General ".bold()),
+        Line::from(" Secret Detail ".bold()),
         Line::from(""),
         Line::from(vec![
+            Span::styled("  r", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Toggle reveal value"),
+        ]),
+        Line::from(vec![
+            Span::styled("  i", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Cycle reveal mode (raw/resolved/expanded)"),
+        ]),
+        Line::from(""),
+        Line::from(" Global ".bold()),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("  a", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Jump to Audit log"),
+        ]),
+        Line::from(vec![
+            Span::styled("  e", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Toggle live SSE feed"),
+        ]),
+        Line::from(vec![
+            Span::styled("  R", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Refresh current screen"),
+        ]),
+        Line::from(vec![
+            Span::styled("  /", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Filter current list"),
+        ]),
+        Line::from(vec![
             Span::styled("  ?", Style::default().fg(Color::Cyan)),
-            Span::raw("              Toggle this help"),
+            Span::raw("                  Toggle this help"),
         ]),
         Line::from(vec![
             Span::styled("  q / Ctrl-C", Style::default().fg(Color::Cyan)),
-            Span::raw("     Quit"),
+            Span::raw("         Quit"),
         ]),
         Line::from(""),
         Line::from(vec![
@@ -301,4 +673,53 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
         .wrap(Wrap { trim: false });
 
     frame.render_widget(para, popup_area);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// Return the active filter string when non-empty, or `None`.
+///
+/// The filter is matched case-insensitively in each caller.
+fn active_filter(app: &App) -> Option<&str> {
+    app.filter.as_deref().filter(|f| !f.is_empty())
+}
+
+/// Format epoch milliseconds as `YYYY-MM-DD HH:MM:SS` (UTC, no external crates).
+pub fn format_epoch_ms(ms: i64) -> String {
+    let total_secs = (ms / 1000) as u64;
+    let h = total_secs / 3600 % 24;
+    let m = total_secs / 60 % 60;
+    let s = total_secs % 60;
+    let days = total_secs / 86400;
+    let (year, month, day) = days_to_ymd(days);
+    format!("{year:04}-{month:02}-{day:02} {h:02}:{m:02}:{s:02}")
+}
+
+/// Format epoch milliseconds as `HH:MM:SS` (UTC).
+fn format_hms(ms: i64) -> String {
+    let total_secs = (ms.max(0) as u64) / 1000;
+    // Wait — ms is epoch millis, so we need the time-of-day.
+    let h = total_secs / 3600 % 24;
+    let m = total_secs / 60 % 60;
+    let s = total_secs % 60;
+    format!("{h:02}:{m:02}:{s:02}")
+}
+
+/// Convert days-since-Unix-epoch to (year, month, day) using the civil calendar
+/// algorithm by Howard Hinnant (public domain).
+/// <http://howardhinnant.com/date_algorithms.html#civil_from_days>
+fn days_to_ymd(days: u64) -> (u64, u64, u64) {
+    let z = days as i64 + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mo <= 2 { y + 1 } else { y };
+    (y as u64, mo, d)
 }
