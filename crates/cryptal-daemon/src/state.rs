@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
-/// Policy controlling automatic KMS rotation and root-key reminder warnings.
+/// Policy controlling automatic KMS rotation, root-key reminder warnings, and
+/// dynamic-secret lease sweeping.
 ///
 /// All fields default to disabled (`None`); a background scheduler task only
 /// spawns when at least one policy is active.
@@ -20,12 +21,17 @@ pub struct RotationPolicy {
     pub root_remind_days: Option<u32>,
     /// How often the background task wakes up to check ages.
     pub check_interval: Duration,
+    /// How often the lease-sweep pass runs to revoke expired dynamic-secret
+    /// leases.  `None` = disabled (default).
+    pub lease_sweep_interval: Option<Duration>,
 }
 
 impl RotationPolicy {
-    /// Returns `true` when both policies are disabled (no task should spawn).
+    /// Returns `true` when all policies are disabled (no task should spawn).
     pub fn is_disabled(&self) -> bool {
-        self.kms_rotate_days.is_none() && self.root_remind_days.is_none()
+        self.kms_rotate_days.is_none()
+            && self.root_remind_days.is_none()
+            && self.lease_sweep_interval.is_none()
     }
 }
 

@@ -30,6 +30,7 @@ Full feature and delivery details: [delivery plan](2026-06-01-cryptal-delivery-p
 | [cli.md](cli.md) | `cryptal` CLI reference: install, connection model, all commands and flags |
 | [security-model.md](security-model.md) | Threat model, key hierarchy, token hashing, audit, TLS pinning |
 | [operations.md](operations.md) | File locations, daemon lifecycle, backup, troubleshooting |
+| [dynamic-secrets.md](dynamic-secrets.md) | Dynamic-secret providers, credential issuance, lease lifecycle, sweeper, RBAC |
 | [roadmap.md](roadmap.md) | Phase history and forward plan |
 | [2026-04-22-cryptal-design.md](2026-04-22-cryptal-design.md) | Original design document (preserved) |
 | [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) | Living delivery plan (detailed phases + workstreams) |

@@ -3,6 +3,7 @@
 pub mod admin;
 pub mod audit;
 pub mod auth;
+pub mod dynamic_secrets;
 pub mod environments;
 pub mod export;
 pub mod folders;

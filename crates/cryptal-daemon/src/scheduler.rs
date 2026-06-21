@@ -1,10 +1,12 @@
-//! Background task that enforces key-rotation policies.
+//! Background task that enforces key-rotation policies and sweeps expired
+//! dynamic-secret leases.
 //!
-//! The scheduler is **opt-in**: if both `kms_rotate_days` and
-//! `root_remind_days` are `None` (or `0` after normalisation in `main.rs`)
-//! then [`spawn`] returns `None` and no background task is started.
+//! The scheduler is **opt-in**: if all of `kms_rotate_days`,
+//! `root_remind_days`, and `lease_sweep_interval` are `None` (or `0` after
+//! normalisation in `main.rs`) then [`spawn`] returns `None` and no background
+//! task is started.
 //!
-//! Two policies are supported:
+//! Three policies are supported:
 //!
 //! * **KMS key auto-rotation** — when the KMS key age (in whole days) meets or
 //!   exceeds `kms_rotate_days`, [`run_once`] calls
@@ -17,7 +19,15 @@
 //!   key is old enough, [`run_once`] logs a `warn!` and writes one audit row
 //!   via `Storage::audit_reminder`.  A `last_reminded_age` guard prevents
 //!   flooding: the reminder fires at most once per distinct age-day value.
+//!
+//! * **Lease sweeper** — when `lease_sweep_interval` is `Some`, a second
+//!   ticker fires and calls [`run_sweep`].  Each sweep loads up to 100 expired
+//!   unrevoked leases, connects to the upstream provider (one per-lease),
+//!   revokes the credential, and marks the lease revoked in SQLite.  Per-lease
+//!   failures are logged and the lease is left for the next sweep pass.
 
+use crate::dynamic::postgres::PostgresProvider;
+use crate::dynamic::{DynamicProvider, revoke_lease};
 use crate::state::AppState;
 use cryptal_core::now_ms;
 use std::future::Future;
@@ -92,6 +102,110 @@ pub fn run_once(state: &AppState, last_reminded_age: &mut Option<u64>) {
     }
 }
 
+// ── lease sweeper ─────────────────────────────────────────────────────────────
+
+/// Core sweep logic with an injected `DynamicProvider` factory function.
+///
+/// Extracted so tests can inject a `MockProvider` without touching a live
+/// database.  The closure receives the decrypted DSN bytes and the
+/// `DynamicProviderConfig` and returns a boxed provider.
+pub async fn run_sweep_inner<F>(state: &AppState, make_provider: F)
+where
+    F: Fn(&str, &cryptal_core::DynamicProviderConfig) -> Box<dyn DynamicProvider>,
+{
+    let now = now_ms();
+    let expired = match state.storage.list_expired_unrevoked_leases(now, 100) {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::error!(err=?e, "lease-sweep: failed to query expired leases");
+            return;
+        }
+    };
+
+    let total = expired.len();
+    let mut revoked = 0usize;
+
+    for lease in expired {
+        // Load the provider config.
+        let config = match state.storage.get_provider_config_by_id(&lease.config_id) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(
+                    lease_id = %lease.id,
+                    config_id = %lease.config_id,
+                    err=?e,
+                    "lease-sweep: failed to load provider config for lease — skipping"
+                );
+                continue;
+            }
+        };
+
+        // Decrypt the DSN.
+        let conn_json = match state.storage.open_provider_connection(&config.id) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(
+                    lease_id = %lease.id,
+                    config_id = %config.id,
+                    err=?e,
+                    "lease-sweep: failed to decrypt provider connection — skipping"
+                );
+                continue;
+            }
+        };
+        let dsn = match extract_dsn(&conn_json) {
+            Ok(d) => d,
+            Err(e) => {
+                tracing::warn!(
+                    lease_id = %lease.id,
+                    config_id = %config.id,
+                    err=?e,
+                    "lease-sweep: failed to parse DSN JSON — skipping"
+                );
+                continue;
+            }
+        };
+
+        let provider = make_provider(&dsn, &config);
+
+        match revoke_lease(&state.storage, provider.as_ref(), &lease, Some("scheduler")).await {
+            Ok(()) => {
+                revoked += 1;
+                tracing::debug!(lease_id = %lease.id, "lease-sweep: revoked lease");
+            }
+            Err(e) => {
+                tracing::warn!(
+                    lease_id = %lease.id,
+                    err=?e,
+                    "lease-sweep: revoke failed — lease marked with revoke_error, will retry"
+                );
+            }
+        }
+    }
+
+    tracing::info!(total_expired = total, revoked, "lease-sweep: pass complete");
+}
+
+/// Extract the `dsn` field from a `{"dsn":"..."}` JSON payload.
+fn extract_dsn(json: &[u8]) -> anyhow::Result<String> {
+    #[derive(serde::Deserialize)]
+    struct DsnOnly {
+        dsn: String,
+    }
+    let parsed: DsnOnly = serde_json::from_slice(json)?;
+    Ok(parsed.dsn)
+}
+
+/// Run a single sweep pass using the live `PostgresProvider`.
+///
+/// Called by the scheduler task on each `lease_sweep_interval` tick.
+pub async fn run_sweep(state: &AppState) {
+    run_sweep_inner(state, |dsn, config| {
+        Box::new(PostgresProvider::from_config(dsn, config))
+    })
+    .await;
+}
+
 // ── spawner ───────────────────────────────────────────────────────────────────
 
 /// Spawn the background scheduler task.
@@ -109,21 +223,41 @@ where
         return None;
     }
 
-    let interval = state.rotation_policy.check_interval;
+    let rotation_interval = state.rotation_policy.check_interval;
+    let sweep_interval = state.rotation_policy.lease_sweep_interval;
+
     let handle = tokio::spawn(async move {
         tokio::pin!(shutdown);
-        let mut ticker = tokio::time::interval(interval);
+        let mut ticker = tokio::time::interval(rotation_interval);
         // The first tick fires immediately; skip it so the daemon has a moment
         // to finish starting before doing any work.
         ticker.tick().await;
 
         let mut last_reminded_age: Option<u64> = None;
 
+        // Optional lease-sweep ticker (the first tick fires immediately, so skip
+        // it to match the rotation ticker). When the sweeper is disabled the
+        // select! arm below falls back to a never-resolving future.
+        let mut sweep_ticker = match sweep_interval {
+            Some(dur) => {
+                let mut t = tokio::time::interval(dur);
+                t.tick().await;
+                Some(t)
+            }
+            None => None,
+        };
+
         loop {
-            tokio::select! {
-                _ = ticker.tick() => {
-                    run_once(&state, &mut last_reminded_age);
+            // Resolves on the next sweep tick, or never when the sweeper is off.
+            let sweep_tick = async {
+                match sweep_ticker.as_mut() {
+                    Some(t) => t.tick().await,
+                    None => std::future::pending().await,
                 }
+            };
+            tokio::select! {
+                _ = ticker.tick() => run_once(&state, &mut last_reminded_age),
+                _ = sweep_tick => run_sweep(&state).await,
                 _ = &mut shutdown => {
                     tracing::info!("scheduler: shutdown signal received, exiting");
                     break;
@@ -150,6 +284,7 @@ mod tests {
             kms_rotate_days: None,
             root_remind_days: None,
             check_interval: Duration::from_secs(3600),
+            lease_sweep_interval: None,
         }
     }
 
@@ -172,6 +307,7 @@ mod tests {
             kms_rotate_days: Some(0), // age 0 >= 0 → immediately due
             root_remind_days: None,
             check_interval: Duration::from_secs(3600),
+            lease_sweep_interval: None,
         };
         let (state, _dir) = make_state(policy);
 
@@ -213,6 +349,7 @@ mod tests {
             kms_rotate_days: None, // disabled
             root_remind_days: None,
             check_interval: Duration::from_secs(3600),
+            lease_sweep_interval: None,
         };
         let (state, _dir) = make_state(policy);
 
@@ -233,6 +370,7 @@ mod tests {
             kms_rotate_days: None,
             root_remind_days: Some(0), // immediately due
             check_interval: Duration::from_secs(3600),
+            lease_sweep_interval: None,
         };
         let (state, _dir) = make_state(policy);
 
@@ -272,5 +410,223 @@ mod tests {
             handle.is_none(),
             "spawn should return None when policy is disabled"
         );
+    }
+
+    // ── spawn_returns_some_when_only_sweep_enabled ────────────────────────────
+
+    #[tokio::test]
+    async fn spawn_returns_some_when_only_sweep_enabled() {
+        let policy = RotationPolicy {
+            kms_rotate_days: None,
+            root_remind_days: None,
+            check_interval: Duration::from_secs(3600),
+            lease_sweep_interval: Some(Duration::from_secs(60)),
+        };
+        let (state, _dir) = make_state(policy);
+        let handle = spawn(state, async {});
+        assert!(
+            handle.is_some(),
+            "spawn should return Some when only sweep is enabled"
+        );
+        if let Some(h) = handle {
+            h.abort();
+        }
+    }
+
+    // ── lease sweeper tests ───────────────────────────────────────────────────
+
+    use cryptal_core::Storage;
+
+    fn setup_sweep_storage() -> (Storage, cryptal_core::DynamicProviderConfig) {
+        let dir = tempdir().unwrap();
+        let rk = Key32::random();
+        let storage = Storage::open(dir.path().join("cryptal.db"), rk).unwrap();
+        let _project = storage
+            .create_project("sweep-test", "Sweep Test", None)
+            .unwrap();
+        let config = storage
+            .put_provider_config(
+                "sweep-test",
+                "primary",
+                "postgres",
+                3600,
+                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                "DROP ROLE IF EXISTS \"{{username}}\";",
+                Some("operator"),
+            )
+            .unwrap();
+        (storage, config)
+    }
+
+    /// Seed a lease with a custom `expires_at` directly in storage.
+    fn seed_lease(
+        storage: &Storage,
+        config: &cryptal_core::DynamicProviderConfig,
+        expires_at: i64,
+    ) -> cryptal_core::DynamicLease {
+        let username = format!("cryptal_{}", ulid::Ulid::new().to_string().to_lowercase());
+        storage
+            .record_lease(
+                &config.id,
+                &config.project_id,
+                &username,
+                expires_at - 100_000,
+                expires_at,
+                Some("test"),
+            )
+            .unwrap()
+    }
+
+    // Track how many revokes a provider receives across multiple instances.
+    // We use an Arc<AtomicUsize> shared across the closure invocations.
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn sweep_revokes_expired_leaves_active_untouched() {
+        let (storage, _) = setup_sweep_storage();
+        let (state, _dir) = make_state(disabled_policy());
+        // Replace storage with our pre-seeded one — not possible via AppState
+        // constructor. Instead build a fresh state sharing the same temp DB.
+        // We use the setup_sweep_storage-returned storage and construct a new
+        // AppState that points to the same DB file.  Simplest: call setup_sweep_storage
+        // but use the state's storage directly.
+        drop(storage); // close; we'll use state.storage below
+
+        // Re-seed using state.storage.
+        let _project = state
+            .storage
+            .create_project("sweep-test", "Sweep Test", None)
+            .unwrap();
+        let config = state
+            .storage
+            .put_provider_config(
+                "sweep-test",
+                "primary",
+                "postgres",
+                3600,
+                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                "DROP ROLE IF EXISTS \"{{username}}\";",
+                Some("operator"),
+            )
+            .unwrap();
+
+        let now = now_ms();
+        let past = now - 10_000;
+        let lease1 = seed_lease(&state.storage, &config, past);
+        let lease2 = seed_lease(&state.storage, &config, past);
+        let future_expiry = now + 3_600_000;
+        let lease_future = seed_lease(&state.storage, &config, future_expiry);
+
+        let revoke_count = std::sync::Arc::new(AtomicUsize::new(0));
+        let revoke_count_clone = revoke_count.clone();
+
+        run_sweep_inner(&state, move |_dsn, _cfg| {
+            let count = revoke_count_clone.clone();
+            Box::new(CountingProvider { count, fail: false })
+        })
+        .await;
+
+        // The two expired leases should be revoked.
+        let updated1 = state.storage.get_lease(&lease1.id).unwrap();
+        let updated2 = state.storage.get_lease(&lease2.id).unwrap();
+        let future_unchanged = state.storage.get_lease(&lease_future.id).unwrap();
+
+        assert!(
+            updated1.revoked_at.is_some(),
+            "expired lease 1 must be revoked"
+        );
+        assert!(
+            updated2.revoked_at.is_some(),
+            "expired lease 2 must be revoked"
+        );
+        assert!(
+            future_unchanged.revoked_at.is_none(),
+            "active lease must be untouched"
+        );
+        assert!(
+            future_unchanged.revoke_error.is_none(),
+            "active lease must have no revoke_error"
+        );
+        // The mock was called exactly twice (one per expired lease).
+        assert_eq!(
+            revoke_count.load(Ordering::SeqCst),
+            2,
+            "provider should have seen exactly 2 revoke calls"
+        );
+    }
+
+    #[tokio::test]
+    async fn sweep_provider_failure_sets_revoke_error_not_revoked_at() {
+        let (state, _dir) = make_state(disabled_policy());
+
+        let _project = state
+            .storage
+            .create_project("sweep-fail", "Sweep Fail", None)
+            .unwrap();
+        let config = state
+            .storage
+            .put_provider_config(
+                "sweep-fail",
+                "primary",
+                "postgres",
+                3600,
+                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                "DROP ROLE IF EXISTS \"{{username}}\";",
+                Some("operator"),
+            )
+            .unwrap();
+
+        let now = now_ms();
+        let past = now - 10_000;
+        let lease = seed_lease(&state.storage, &config, past);
+
+        run_sweep_inner(&state, move |_dsn, _cfg| {
+            Box::new(CountingProvider {
+                count: std::sync::Arc::new(AtomicUsize::new(0)),
+                fail: true,
+            })
+        })
+        .await;
+
+        let updated = state.storage.get_lease(&lease.id).unwrap();
+        assert!(
+            updated.revoked_at.is_none(),
+            "revoked_at must stay NULL on provider failure"
+        );
+        assert!(
+            updated.revoke_error.is_some(),
+            "revoke_error must be set on provider failure"
+        );
+    }
+
+    /// A test-only mock provider that counts `revoke_credential` calls and can
+    /// be configured to fail.  Unlike `MockProvider`, it is `Clone`-friendly
+    /// via an `Arc<AtomicUsize>` counter.
+    struct CountingProvider {
+        count: std::sync::Arc<AtomicUsize>,
+        fail: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::dynamic::DynamicProvider for CountingProvider {
+        async fn create_credential(
+            &self,
+            _username: &str,
+            _password: &str,
+            _expiration: &str,
+        ) -> anyhow::Result<()> {
+            Ok(())
+        }
+
+        async fn revoke_credential(&self, _username: &str) -> anyhow::Result<()> {
+            if self.fail {
+                return Err(anyhow::anyhow!("counting provider: forced failure"));
+            }
+            self.count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
     }
 }
