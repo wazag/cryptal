@@ -1,22 +1,33 @@
 //! Admin-only routes: key rotation.
 //!
-//! Both routes require `admin:*:write` which only the `owner` role (`*:*:*`)
-//! satisfies. Access from UDS is always allowed (trusted local connection —
-//! no auth middleware on UDS path).
+//! All routes require an `admin:*` capability which only the `owner` role
+//! (`*:*:*`) satisfies (the POSTs need `admin:*:write`, the GET `admin:*:read`).
+//! Access from UDS is always allowed (trusted local connection — no auth
+//! middleware on UDS path).
 //!
-//! `POST /v1/admin/rotate-kms-key`  — re-wraps all project DEKs under a new KMS key.
-//! `POST /v1/admin/rotate-root-key` — rotates the root key and optionally persists it.
+//! `POST /v1/admin/rotate-kms-key`   — re-wraps all project DEKs under a new KMS key.
+//! `POST /v1/admin/rotate-root-key`  — rotates the root key and optionally persists it.
+//! `GET  /v1/admin/rotation-status`  — reports per-key rotation age, policy, and due state.
 
 use crate::{error::ApiError, state::AppState, state::RootKeySource};
-use axum::{Extension, Json, Router, extract::State, http::StatusCode, routing::post};
-use cryptal_core::Identity;
+use axum::{
+    Extension, Json, Router,
+    extract::State,
+    http::StatusCode,
+    routing::{get, post},
+};
 use cryptal_core::crypto::Key32;
-use cryptal_proto::{RotateKmsResponse, RotateRootKeyRequest, RotateRootKeyResponse};
+use cryptal_core::{Identity, RotationRecord, now_ms};
+use cryptal_proto::{
+    KeyRotationStatus, RotateKmsResponse, RotateRootKeyRequest, RotateRootKeyResponse,
+    RotationStatusResponse,
+};
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/v1/admin/rotate-kms-key", post(rotate_kms_key))
         .route("/v1/admin/rotate-root-key", post(rotate_root_key))
+        .route("/v1/admin/rotation-status", get(rotation_status))
 }
 
 async fn rotate_kms_key(
@@ -74,4 +85,37 @@ async fn rotate_root_key(
     };
 
     Ok((StatusCode::OK, Json(response)))
+}
+
+async fn rotation_status(
+    State(state): State<AppState>,
+    _identity: Option<Extension<Identity>>,
+) -> Result<(StatusCode, Json<RotationStatusResponse>), ApiError> {
+    let now = now_ms();
+    let kms_rec = state.storage.rotation_record("kms")?;
+    let root_rec = state.storage.rotation_record("root")?;
+
+    let build_status = |rec: RotationRecord, policy_days: Option<u32>, auto: bool| {
+        let age_days = ((now - rec.last_rotated_at).max(0) / 86_400_000) as u64;
+        let due = policy_days.is_some_and(|d| age_days >= d as u64);
+        KeyRotationStatus {
+            last_rotated_at: rec.last_rotated_at,
+            age_days,
+            policy_days,
+            auto,
+            due,
+            rotation_count: rec.rotation_count,
+        }
+    };
+
+    let kms_policy = state.rotation_policy.kms_rotate_days;
+    let root_policy = state.rotation_policy.root_remind_days;
+
+    Ok((
+        StatusCode::OK,
+        Json(RotationStatusResponse {
+            kms: build_status(kms_rec, kms_policy, kms_policy.is_some()),
+            root: build_status(root_rec, root_policy, false),
+        }),
+    ))
 }

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Key rotation (Phase 4.A)** — `POST /v1/admin/rotate-kms-key` re-wraps all project DEKs under a new KMS key; `POST /v1/admin/rotate-root-key` rotates the root key with automatic persistence for file-backed deployments (returns the new key in the response for env-backed deployments). Both routes require `owner` role over TCP; UDS is always allowed. CLI: `cryptal admin rotate-kms-key [--yes]`, `cryptal admin rotate-root-key [--new-key <b64>] [--yes]`. Python SDK unaffected (#21).
 
+- **Scheduled rotation + status (Phase 4.B)** — daemon scheduler proactively rotates the KMS key (`CRYPTAL_KMS_ROTATE_DAYS`) and emits audit warnings for the root key (`CRYPTAL_ROOT_REMIND_DAYS`). New `GET /v1/admin/rotation-status` endpoint returns current rotation state (age, policy, due status, count) for both keys. CLI: `cryptal admin rotation-status [--json] [--quiet]`. Requires `owner` role over TCP; UDS always allowed.
+
 - **Personal overrides compose through folder imports** — `secrets.get(resolve=True, include_imports=True)` (Python SDK) and `secrets get --resolve --imports` (CLI) now return the personal override for an imported secret when one exists, falling back to the shared import value otherwise (#39).
 
 - **Secret references (`${...}` expansion)** — secret values can embed references

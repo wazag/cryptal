@@ -3,8 +3,31 @@ use crate::events::{EVENT_BUS_CAPACITY, ServerEvent};
 use cryptal_core::{Storage, crypto::Key32};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
+
+/// Policy controlling automatic KMS rotation and root-key reminder warnings.
+///
+/// All fields default to disabled (`None`); a background scheduler task only
+/// spawns when at least one policy is active.
+#[derive(Debug, Clone)]
+pub struct RotationPolicy {
+    /// Rotate the KMS key automatically when it is this many days old.
+    /// `None` = disabled.
+    pub kms_rotate_days: Option<u32>,
+    /// Emit a warning audit row when the root key is this many days old.
+    /// `None` = disabled.  The root key is **never** rotated automatically.
+    pub root_remind_days: Option<u32>,
+    /// How often the background task wakes up to check ages.
+    pub check_interval: Duration,
+}
+
+impl RotationPolicy {
+    /// Returns `true` when both policies are disabled (no task should spawn).
+    pub fn is_disabled(&self) -> bool {
+        self.kms_rotate_days.is_none() && self.root_remind_days.is_none()
+    }
+}
 
 /// Describes how the root key was loaded at startup.
 ///
@@ -29,6 +52,9 @@ pub struct AppState {
     pub events: broadcast::Sender<ServerEvent>,
     /// How the root key was loaded — governs rotation persistence behaviour.
     pub root_key_source: RootKeySource,
+    /// Key-rotation scheduling policy.  When both fields are `None` the
+    /// background scheduler task is not spawned.
+    pub rotation_policy: RotationPolicy,
 }
 
 impl AppState {
@@ -36,6 +62,7 @@ impl AppState {
         db_path: PathBuf,
         root_key: Key32,
         root_key_source: RootKeySource,
+        rotation_policy: RotationPolicy,
     ) -> cryptal_core::Result<Self> {
         let (events, _) = broadcast::channel(EVENT_BUS_CAPACITY);
         Ok(Self {
@@ -44,6 +71,7 @@ impl AppState {
             cap_table: RouteCapabilityTable::new(),
             events,
             root_key_source,
+            rotation_policy,
         })
     }
 

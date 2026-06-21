@@ -19,6 +19,15 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
 
+/// A snapshot of one row in the `key_rotation` table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RotationRecord {
+    /// Unix timestamp (milliseconds) of the last rotation.
+    pub last_rotated_at: i64,
+    /// Number of rotations performed since the DB was first opened.
+    pub rotation_count: u64,
+}
+
 pub struct Storage {
     conn: Mutex<Connection>,
     /// Interior-mutable so that `rotate_kms_key` can swap it after committing
@@ -56,6 +65,22 @@ impl Storage {
         crate::migrations::run(&mut conn)?;
 
         let kms_key = load_or_create_kms_key(&conn, &root_key)?;
+
+        // Seed the key_rotation tracking rows (idempotent: INSERT OR IGNORE).
+        let kms_created_at: i64 =
+            conn.query_row("SELECT created_at FROM kms_key WHERE id = 1", [], |r| {
+                r.get(0)
+            })?;
+        let now = now_ms();
+        conn.execute(
+            "INSERT OR IGNORE INTO key_rotation (kind, last_rotated_at, rotation_count) VALUES ('kms', ?1, 0)",
+            params![kms_created_at],
+        )?;
+        conn.execute(
+            "INSERT OR IGNORE INTO key_rotation (kind, last_rotated_at, rotation_count) VALUES ('root', ?1, 0)",
+            params![now],
+        )?;
+
         Ok(Self {
             conn: Mutex::new(conn),
             kms_key: RwLock::new(kms_key),
@@ -90,6 +115,25 @@ impl Storage {
 
     pub(crate) fn pdk_cache(&self) -> &PdkCache {
         &self.pdk_cache
+    }
+
+    /// Return the rotation record for `kind` (`"kms"` or `"root"`).
+    ///
+    /// Returns an error if `kind` is not present in the `key_rotation` table
+    /// (e.g. an unknown/misspelled kind).
+    pub fn rotation_record(&self, kind: &str) -> Result<RotationRecord> {
+        self.with_conn(|c| {
+            c.query_row(
+                "SELECT last_rotated_at, rotation_count FROM key_rotation WHERE kind = ?1",
+                params![kind],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )
+            .map_err(crate::error::CoreError::Storage)
+            .map(|(last_rotated_at, rotation_count)| RotationRecord {
+                last_rotated_at,
+                rotation_count: rotation_count as u64,
+            })
+        })
     }
 
     // ── Key rotation ─────────────────────────────────────────────────────────
@@ -143,7 +187,13 @@ impl Storage {
                 params![new_kk_wrapped, now],
             )?;
 
-            // 3. Audit (no key material — only counts).
+            // 3. Bump the KMS rotation tracking record.
+            c.execute(
+                "UPDATE key_rotation SET last_rotated_at = ?1, rotation_count = rotation_count + 1 WHERE kind = 'kms'",
+                params![now],
+            )?;
+
+            // 4. Audit (no key material — only counts).
             self.record_event(
                 c,
                 actor_id,
@@ -182,6 +232,12 @@ impl Storage {
             c.execute(
                 "UPDATE kms_key SET key_wrapped = ?1, created_at = ?2 WHERE id = 1",
                 params![new_kk_wrapped, now],
+            )?;
+
+            // Bump the root rotation tracking record.
+            c.execute(
+                "UPDATE key_rotation SET last_rotated_at = ?1, rotation_count = rotation_count + 1 WHERE kind = 'root'",
+                params![now],
             )?;
 
             self.record_event(
@@ -223,7 +279,7 @@ fn load_or_create_kms_key(conn: &Connection, root_key: &Key32) -> Result<Key32> 
     Ok(new_kk)
 }
 
-pub(crate) fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -258,5 +314,99 @@ mod tests {
         let rk2 = Key32::random();
         let err = Storage::open(dir.path().join("cryptal.db"), rk2).unwrap_err();
         assert!(matches!(err, CoreError::Crypto(_)));
+    }
+
+    // ── key_rotation table tests ──────────────────────────────────────────────
+
+    #[test]
+    fn key_rotation_seeded_on_open() {
+        let dir = tempdir().unwrap();
+        let rk = Key32::random();
+        let s = Storage::open(dir.path().join("cryptal.db"), rk).unwrap();
+
+        // Read the kms_key.created_at directly to compare.
+        let kms_created_at: i64 = s
+            .with_conn(|c| {
+                c.query_row("SELECT created_at FROM kms_key WHERE id = 1", [], |r| {
+                    r.get(0)
+                })
+                .map_err(CoreError::Storage)
+            })
+            .unwrap();
+
+        let kms_rec = s.rotation_record("kms").unwrap();
+        assert_eq!(kms_rec.rotation_count, 0);
+        assert_eq!(kms_rec.last_rotated_at, kms_created_at);
+
+        let root_rec = s.rotation_record("root").unwrap();
+        assert_eq!(root_rec.rotation_count, 0);
+    }
+
+    #[test]
+    fn rotate_kms_bumps_only_kms_record() {
+        let dir = tempdir().unwrap();
+        let rk = Key32::random();
+        let s = Storage::open(dir.path().join("cryptal.db"), rk).unwrap();
+
+        let kms_before = s.rotation_record("kms").unwrap();
+        let root_before = s.rotation_record("root").unwrap();
+
+        s.rotate_kms_key(None).unwrap();
+
+        let kms_after = s.rotation_record("kms").unwrap();
+        let root_after = s.rotation_record("root").unwrap();
+
+        assert_eq!(kms_after.rotation_count, 1);
+        assert!(kms_after.last_rotated_at >= kms_before.last_rotated_at);
+
+        // Root record must be completely unchanged.
+        assert_eq!(root_after, root_before);
+    }
+
+    #[test]
+    fn rotate_root_bumps_only_root_record() {
+        let dir = tempdir().unwrap();
+        let rk = Key32::random();
+        let s = Storage::open(dir.path().join("cryptal.db"), rk).unwrap();
+
+        let kms_before = s.rotation_record("kms").unwrap();
+        let root_before = s.rotation_record("root").unwrap();
+
+        s.rotate_root_key(Key32::random(), None).unwrap();
+
+        let kms_after = s.rotation_record("kms").unwrap();
+        let root_after = s.rotation_record("root").unwrap();
+
+        assert_eq!(root_after.rotation_count, 1);
+        assert!(root_after.last_rotated_at >= root_before.last_rotated_at);
+
+        // KMS record must be completely unchanged.
+        assert_eq!(kms_after, kms_before);
+    }
+
+    #[test]
+    fn rotation_record_unknown_kind_errors() {
+        let dir = tempdir().unwrap();
+        let rk = Key32::random();
+        let s = Storage::open(dir.path().join("cryptal.db"), rk).unwrap();
+
+        assert!(s.rotation_record("bogus").is_err());
+    }
+
+    #[test]
+    fn key_rotation_persisted_and_idempotent_on_reopen() {
+        let dir = tempdir().unwrap();
+        let rk = Key32::random();
+        let db_path = dir.path().join("cryptal.db");
+
+        {
+            let s = Storage::open(&db_path, rk.clone()).unwrap();
+            s.rotate_kms_key(None).unwrap();
+            assert_eq!(s.rotation_record("kms").unwrap().rotation_count, 1);
+        }
+
+        // Reopen — INSERT OR IGNORE must NOT reset the count.
+        let s2 = Storage::open(&db_path, rk).unwrap();
+        assert_eq!(s2.rotation_record("kms").unwrap().rotation_count, 1);
     }
 }

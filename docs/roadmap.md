@@ -61,4 +61,5 @@ Phase 2 is complete. All items have been shipped.
 | Sub-phase | Deliverable | Status |
 |---|---|---|
 | 4.A | Key rotation (RK + KK) — daemon admin routes, client, CLI, runbook | Done |
-| 4.B | Dynamic secret generation (short-lived credentials) | Planned |
+| 4.B | Scheduled rotation + reminders — daemon scheduler, `rotation-status` surface | Done |
+| 4.C | Dynamic secret generation (short-lived credentials) | Planned |

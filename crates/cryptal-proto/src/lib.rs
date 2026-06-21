@@ -479,6 +479,24 @@ impl fmt::Debug for RotateRootKeyResponse {
     }
 }
 
+// ---- Rotation status ----
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, ToSchema)]
+pub struct KeyRotationStatus {
+    pub last_rotated_at: i64,
+    pub age_days: u64,
+    pub policy_days: Option<u32>,
+    pub auto: bool,
+    pub due: bool,
+    pub rotation_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct RotationStatusResponse {
+    pub kms: KeyRotationStatus,
+    pub root: KeyRotationStatus,
+}
+
 #[cfg(test)]
 mod identity_dto_tests {
     use super::*;

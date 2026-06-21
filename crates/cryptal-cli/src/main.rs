@@ -775,6 +775,9 @@ enum AdminCmd {
     /// Rotate the root key.
     #[command(name = "rotate-root-key")]
     RotateRootKey(AdminRotateRootKeyArgs),
+    /// Show rotation status for KMS and root keys.
+    #[command(name = "rotation-status")]
+    RotationStatus,
 }
 
 #[derive(Parser)]
@@ -1328,5 +1331,6 @@ async fn dispatch_admin(cmd: AdminCmd, json: bool, quiet: bool) -> Result<(), Cl
         AdminCmd::RotateRootKey(a) => {
             commands::admin::rotate_root_key(a.new_key.as_deref(), a.yes, json, quiet).await
         }
+        AdminCmd::RotationStatus => commands::admin::rotation_status(json, quiet).await,
     }
 }

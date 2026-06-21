@@ -227,3 +227,34 @@ Update your deployment configuration and restart the daemon before the old key i
 ### Authorization
 
 Both rotation commands require the `owner` role (or a token with `*:*:*` scope). Over TCP, any identity without owner-level capabilities receives `403 Forbidden`. Over UDS the local trust model applies (always allowed).
+
+### Scheduled rotation & reminders
+
+The daemon supports proactive rotation via three environment variables (all optional; `0` or unset = disabled):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CRYPTAL_KMS_ROTATE_DAYS` | unset | Auto-rotate KMS key when it is ≥ N days old |
+| `CRYPTAL_ROOT_REMIND_DAYS` | unset | Emit a `WARN` log when root key is ≥ N days old |
+| `CRYPTAL_ROTATION_CHECK_INTERVAL_SECS` | 3600 | How often the scheduler wakes to check (minimum 1 s) |
+
+**KMS key** — the daemon automatically re-wraps all project DEKs when the key reaches the configured age. No operator action required.
+
+**Root key** — the daemon cannot safely persist a new root key without operator involvement when the key is env-backed (loaded from `CRYPTAL_ROOT_KEY`). Instead, the scheduler emits a warning log entry with audit action `key:rotate-root-due` (metadata: `age_days`, `policy_days`, actor `scheduler`) so that operators can act on it via `cryptal admin rotate-root-key`.
+
+### Querying rotation status
+
+```bash
+cryptal admin rotation-status
+```
+
+Output:
+
+```
+KIND  LAST ROTATED      AGE   POLICY  DUE  COUNT
+----  ----------------  ----  ------  ---  -----
+kms   2026-06-21 12:00  0d    90d     no   1
+root  2026-03-01 09:00  112d  -       no   0
+```
+
+Use `--json` for machine-readable output. Use `--quiet` to suppress the table (exit-code only).

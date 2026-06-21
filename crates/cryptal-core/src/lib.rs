@@ -15,4 +15,4 @@ pub use error::{CoreError, Result};
 pub use path::FolderPath;
 pub use rbac::{Role, role_capabilities};
 pub use references::{Reference, parse_reference};
-pub use storage::Storage;
+pub use storage::{RotationRecord, Storage, now_ms};
