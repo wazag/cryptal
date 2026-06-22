@@ -37,7 +37,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       # maturin-action installs Rust internally and respects rust-toolchain.toml.
       # `manylinux: auto` builds inside a manylinux container on Linux so the
