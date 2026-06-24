@@ -1,6 +1,6 @@
 # cryptal-tui — Terminal UI
 
-`cryptal-tui` is an interactive terminal user interface for browsing and inspecting secrets stored in the cryptal daemon. It is **read-only**: the TUI never writes, mutates, or deletes secrets.
+`cryptal-tui` is an interactive terminal user interface for browsing and managing secrets stored in the cryptal daemon. It supports both read and write operations: navigate the secret tree, reveal values, and mutate secrets (set/edit, create folder, delete, restore version) — all from the keyboard, with a confirm step guarding every destructive action.
 
 ## Running
 
@@ -72,12 +72,54 @@ cryptal › <project> › <env> › <path> › <secret-name>
 | `R` | All | Refresh current screen (useful after SSE change hint) |
 | `r` | Secret Detail | Toggle reveal/hide plaintext value |
 | `i` | Secret Detail | Cycle reveal mode: raw → resolved → expanded |
+| `s` | Secret Detail | Set / edit the current secret's value (opens input overlay) |
+| `d` | Browser | Delete the selected secret (opens confirm overlay) |
+| `d` | Secret Detail | Delete the current secret (opens confirm overlay) |
+| `u` | Secret Detail | Restore the selected version (opens confirm overlay) |
+| `n` | Browser | New secret (opens input overlay — prompts name, then value) |
+| `N` | Browser | New folder (opens input overlay) |
 | `n` | Audit | Next page |
 | `p` | Audit | Previous page |
 
 ### Filter mode
 
 Press `/` to enter filter mode. Type to filter the current list by name/path. Press `Enter` to confirm (filter stays active), `Esc` to cancel (filter cleared). The active filter is shown in the status bar.
+
+## Write operations
+
+The TUI supports mutating secrets from the keyboard. All write operations are RBAC-gated server-side (`member` role or above required); a 403 from the daemon surfaces as an error in the status bar.
+
+### Input overlay
+
+Triggered by `n` (new secret), `N` (new folder), or `s` (set/edit value on Secret Detail). A small centred popup captures text input:
+
+- **New secret** (`n` on Browser) — two-step: first prompts for the name, then re-opens with the value prompt. The secret name is carried automatically into step 2.
+- **New folder** (`N` on Browser) — single-step: prompts for the folder name.
+- **Set / edit value** (`s` on Secret Detail) — single-step: prompts for the new value; the secret name is taken from the current detail screen.
+
+Press `Enter` to confirm, `Esc` to cancel (clears the buffer).
+
+The typed value is **not masked on screen** while you type — this matches the CLI behaviour and avoids usability issues when self-entering secrets. The value is **redacted in `Debug` output and logs** and is never persisted or placed on the SSE feed.
+
+### Confirm overlay
+
+Triggered by `d` (delete) or `u` (restore version). A red-bordered popup presents the pending action:
+
+```
+┌─ Confirm ──────────────────────────────────────────────────────┐
+│  Delete secret 'API_KEY'? (y/N)                                │
+│                                                                │
+│  y confirm   n/Esc cancel                                      │
+└────────────────────────────────────────────────────────────────┘
+```
+
+- Press `y` or `Y` to confirm — the action is dispatched, the screen refreshes on success.
+- Press `n`, `N`, or `Esc` to cancel — no action is taken, the overlay closes.
+- All other keys are absorbed by the overlay (navigation, quit etc. are blocked while confirming).
+
+`d` on a folder row in Browser does nothing (only secrets can be deleted); a status hint is shown instead.
+
+After deleting a secret from Secret Detail, the screen attempts to reload (which may surface a 404 in the status bar — this is expected and acceptable in this cut).
 
 ## Secret Detail screen
 
@@ -105,7 +147,9 @@ The revealed plaintext value is held **only in RAM** for the lifetime of the TUI
 - **never logged** or included in error messages
 - **automatically cleared** whenever you navigate away from the Secret Detail screen (Esc, `h`, `a`, or any other navigation key)
 
-The TUI is strictly read-only: it calls only `GET` endpoints on the daemon. No secrets are created, modified, or deleted through the TUI.
+When setting a secret value via the input overlay, the typed text is **not masked on screen** (consistent with the CLI), but is **redacted in `Debug` output and log dumps** (prints `<redacted>` instead of the buffer). The value is never written to disk, never placed on the SSE feed, and is cleared from memory immediately on submit or cancel.
+
+All destructive actions (delete, restore) require an explicit `y` confirmation in the confirm overlay — single-keystroke deletion is not possible.
 
 ## Live event feed
 

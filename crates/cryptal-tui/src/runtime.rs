@@ -287,6 +287,61 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
                 Err(e) => Msg::Failed(format!("load audit: {e}")),
             }
         }
+
+        Cmd::PutSecret {
+            project,
+            env,
+            path,
+            name,
+            value,
+        } => {
+            match client
+                .put_secret(&project, &env, &path, &name, &value, None)
+                .await
+            {
+                Ok(_dto) => Msg::Saved(format!("set {name}")), // drop returned plaintext
+                Err(e) => Msg::Failed(format!("set secret: {e}")),
+            }
+        }
+
+        Cmd::CreateFolder {
+            project,
+            env,
+            parent_path,
+            name,
+        } => match client
+            .create_folder(&project, &env, &parent_path, &name)
+            .await
+        {
+            Ok(_) => Msg::Saved(format!("created folder {name}")),
+            Err(e) => Msg::Failed(format!("create folder: {e}")),
+        },
+
+        Cmd::DeleteSecret {
+            project,
+            env,
+            path,
+            name,
+        } => match client.delete_secret(&project, &env, &path, &name).await {
+            Ok(()) => Msg::Saved(format!("deleted {name}")),
+            Err(e) => Msg::Failed(format!("delete secret: {e}")),
+        },
+
+        Cmd::RestoreVersion {
+            project,
+            env,
+            path,
+            name,
+            version,
+        } => {
+            match client
+                .restore_secret_version(&project, &env, &path, &name, version, None)
+                .await
+            {
+                Ok(_) => Msg::Saved(format!("restored {name} to v{version}")),
+                Err(e) => Msg::Failed(format!("restore version: {e}")),
+            }
+        }
     }
 }
 
