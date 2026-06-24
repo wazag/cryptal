@@ -935,7 +935,7 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
             Screen::Audit => {
                 " j/k move  n next  p prev  h/Esc back  / filter  e feed  ?  help  q quit "
             }
-            Screen::Admin => " j/k move  Enter open  Esc back  ?  help  q quit ",
+            Screen::Admin => " j/k move  Enter open  Esc back  e feed  ?  help  q quit ",
             Screen::Members | Screen::Rotation => {
                 " j/k move  R refresh  Esc back  e feed  ?  help  q quit "
             }

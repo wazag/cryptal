@@ -568,7 +568,7 @@ impl App {
             Screen::Admin => ADMIN_MENU.len(),
             Screen::Members => self.members.len(),
             Screen::Identities => self.identities.len(),
-            Screen::Rotation => 2, // kms + root rows
+            Screen::Rotation => self.rotation.as_ref().map_or(0, |_| 2), // kms + root rows
             Screen::Tokens => self.tokens.len(),
             Screen::DynamicSecrets => 0, // two stacked read-only tables; no row selection
         }
@@ -652,15 +652,15 @@ impl std::fmt::Debug for App {
             // so delegating to it is sufficient to keep the plaintext out.
             .field("input", &self.input)
             .field("confirm", &self.confirm)
-            // Admin data: non-sensitive metadata; include for completeness.
-            .field("members", &self.members)
-            .field("identities", &self.identities)
-            .field("rotation", &self.rotation)
-            // Tokens/Dynamic: non-sensitive metadata (no plaintext token, password, or DSN).
+            // The bulky loaded lists (members/identities/tokens/dyn_providers/
+            // dyn_leases) are intentionally omitted via `finish_non_exhaustive`,
+            // consistent with how `projects`/`environments`/`events` are already
+            // dropped. In particular `dyn_providers`'s `ProviderConfigView` carries
+            // `creation_sql`/`revocation_sql` templates that may embed literal
+            // credentials — keeping them out of the Debug body avoids leaking them
+            // to stderr/logs on a panic backtrace.
             .field("tokens_identity", &self.tokens_identity)
-            .field("tokens", &self.tokens)
-            .field("dyn_providers", &self.dyn_providers)
-            .field("dyn_leases", &self.dyn_leases)
+            .field("rotation", &self.rotation)
             .finish_non_exhaustive()
     }
 }
@@ -686,6 +686,32 @@ mod tests {
         assert!(
             debug_str.contains("<redacted>"),
             "Debug output must contain the redaction marker"
+        );
+    }
+
+    /// A panic backtrace dumps `{app:?}`. `ProviderConfigView` carries
+    /// `creation_sql`/`revocation_sql` templates that may embed literal
+    /// credentials, so `dyn_providers` must NOT appear in the Debug body.
+    #[test]
+    fn debug_omits_provider_sql_templates() {
+        let mut app = App::new();
+        app.dyn_providers = vec![ProviderConfigView {
+            name: "pg-main".to_string(),
+            kind: "postgres".to_string(),
+            default_ttl_secs: 3600,
+            creation_sql: "CREATE USER x PASSWORD 'leaky_password_123'".to_string(),
+            revocation_sql: "DROP USER x".to_string(),
+            created_at: 0,
+            updated_at: 0,
+        }];
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("leaky_password_123"),
+            "App Debug must not contain provider SQL templates"
+        );
+        assert!(
+            !debug_str.contains("dyn_providers"),
+            "dyn_providers must be omitted from the Debug body"
         );
     }
 

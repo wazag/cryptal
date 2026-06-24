@@ -590,6 +590,7 @@ fn refresh_current(app: &mut App) -> Vec<Cmd> {
                 app.loading = true;
                 vec![Cmd::LoadTokens { identity_id }]
             } else {
+                app.status = Some("no context to refresh".to_string());
                 vec![]
             }
         }
@@ -598,6 +599,7 @@ fn refresh_current(app: &mut App) -> Vec<Cmd> {
                 app.loading = true;
                 vec![Cmd::LoadDynamic { project }]
             } else {
+                app.status = Some("no context to refresh".to_string());
                 vec![]
             }
         }
@@ -691,13 +693,16 @@ fn descend(app: &mut App) -> Vec<Cmd> {
         // Audit has no sub-items to descend into
         Screen::Audit => vec![],
 
-        // Admin hub: dispatch to the selected sub-screen
+        // Admin hub: dispatch to the selected sub-screen by index so the menu
+        // label and the action stay structurally in sync (renaming a label in
+        // ADMIN_MENU can't silently no-op the dispatch).
         Screen::Admin => {
-            let Some(entry) = ADMIN_MENU.get(app.selected) else {
+            // Bounds guard: ignore a selection past the end of the menu.
+            if ADMIN_MENU.get(app.selected).is_none() {
                 return vec![];
-            };
-            match *entry {
-                "Members" => {
+            }
+            match app.selected {
+                0 => {
                     app.screen = Screen::Members;
                     app.selected = 0;
                     app.loading = true;
@@ -706,21 +711,21 @@ fn descend(app: &mut App) -> Vec<Cmd> {
                         project: app.project.clone(),
                     }]
                 }
-                "Identities" => {
+                1 => {
                     app.screen = Screen::Identities;
                     app.selected = 0;
                     app.loading = true;
                     app.status = None;
                     vec![Cmd::LoadIdentities]
                 }
-                "Rotation" => {
+                2 => {
                     app.screen = Screen::Rotation;
                     app.selected = 0;
                     app.loading = true;
                     app.status = None;
                     vec![Cmd::LoadRotation]
                 }
-                "Dynamic Secrets" => match app.project.clone() {
+                3 => match app.project.clone() {
                     Some(project) => {
                         app.screen = Screen::DynamicSecrets;
                         app.selected = 0;
@@ -746,6 +751,9 @@ fn descend(app: &mut App) -> Vec<Cmd> {
             };
             let identity = identity.clone();
             app.tokens_identity = Some(identity.clone());
+            // Clear the previous identity's tokens so they are not shown under
+            // the new identity's name until the fresh Loaded::Tokens arrives.
+            app.tokens.clear();
             app.screen = Screen::Tokens;
             app.selected = 0;
             app.loading = true;
@@ -920,6 +928,7 @@ fn apply_loaded(app: &mut App, loaded: Loaded) {
             app.identities = i;
         }
         Loaded::Rotation(r) => {
+            app.selected = 0;
             app.rotation = Some(r);
         }
         Loaded::Tokens(t) => {
@@ -2361,11 +2370,13 @@ mod tests {
         app.screen = Screen::Rotation;
         app.loading = true;
 
+        app.selected = 3; // pretend a stale cursor from a prior screen
         let rs = rotation_status();
         update(&mut app, Msg::Loaded(Loaded::Rotation(rs)));
 
         assert!(app.rotation.is_some(), "rotation must be set");
         assert!(!app.loading);
+        assert_eq!(app.selected, 0, "selected must reset to 0 on load");
         // Check kms age_days
         assert_eq!(app.rotation.as_ref().unwrap().kms.age_days, 10);
     }
@@ -2398,9 +2409,13 @@ mod tests {
     }
 
     #[test]
-    fn active_list_len_rotation_is_2() {
+    fn active_list_len_rotation_is_0_before_load_and_2_after() {
         let mut app = App::new();
         app.screen = Screen::Rotation;
+        // Before data loads, there are no rows — avoid a phantom cursor.
+        assert_eq!(app.active_list_len(), 0, "no rows until rotation loads");
+        // Once the status is loaded, two rows (kms + root) exist.
+        app.rotation = Some(rotation_status());
         assert_eq!(app.active_list_len(), 2);
     }
 
@@ -2497,6 +2512,8 @@ mod tests {
         app.screen = Screen::Identities;
         app.identities = vec![identity("id-alice", "alice", "human")];
         app.selected = 0;
+        // Stale tokens from a previously-viewed identity must NOT leak through.
+        app.tokens = vec![access_token("t-old", "id-bob")];
 
         let cmds = update(&mut app, key(KeyCode::Enter));
 
@@ -2509,6 +2526,10 @@ mod tests {
         assert!(app.loading);
         assert!(app.tokens_identity.is_some(), "tokens_identity must be set");
         assert_eq!(app.tokens_identity.as_ref().unwrap().id, "id-alice");
+        assert!(
+            app.tokens.is_empty(),
+            "previous identity's tokens must be cleared on drill"
+        );
         assert_eq!(cmds.len(), 1);
         assert!(
             matches!(&cmds[0], Cmd::LoadTokens { identity_id } if identity_id == "id-alice"),
