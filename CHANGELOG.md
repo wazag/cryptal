@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Terminal UI Phase 5.C** — TUI admin read surfaces: `m` opens an admin hub with read-only Members, Identities, Tokens (per identity), key-rotation status, and dynamic-secret providers/leases screens. No secret material is displayed (token/lease/provider DTOs are metadata-only). Dynamic Secrets requires a project context; Tokens is reached by pressing `Enter` on an identity row. All screens support `R` to refresh; `Esc` returns up the admin navigation stack. **Mutations are deferred to 5.D.** See [docs/tui.md](docs/tui.md).
+
 - **Terminal UI Phase 5.B** — TUI secret mutations: set/edit secret value, create folder (`n`/`N`/`s` keys), delete secret, restore version (`d`/`u` keys), with an input overlay for text capture and a confirm overlay (yes/no gate) for all destructive actions. The input overlay redacts secret buffers in `Debug`/logs; the confirm overlay uses a red border to signal destructive intent. See [docs/tui.md](docs/tui.md).
 
 - **Terminal UI Phase 5.A.2** — `cryptal-tui` now supports: secret detail screen with on-demand reveal (raw / resolved / expanded modes); audit log screen with pagination (`n`/`p`) and filters; live SSE event feed pane (press `e`) with 200-event ring buffer and change-hint indicator (`●`); case-insensitive filter mode (press `/`); `R` key to refresh the current screen on demand. Reveal plaintext is held in RAM only and is cleared automatically on any navigation away from the Secret Detail screen. See [docs/tui.md](docs/tui.md).

@@ -1,8 +1,9 @@
 //! Pure application state — no I/O, fully unit-testable.
 
 use cryptal_proto::{
-    AuditEventDto, EnvironmentDto, FolderDto, ProjectDto, SecretDto, SecretVersionMetaDto,
-    ServerEvent,
+    AccessTokenMetaDto, AuditEventDto, EnvironmentDto, FolderDto, IdentityDto, LeaseView,
+    ProjectDto, ProviderConfigView, RoleAssignmentDto, RotationStatusResponse, SecretDto,
+    SecretVersionMetaDto, ServerEvent,
 };
 
 // ---------------------------------------------------------------------------
@@ -33,7 +34,26 @@ pub enum Screen {
     SecretDetail,
     /// Audit event log.
     Audit,
+    /// Admin hub menu — entry point for admin sub-screens.
+    Admin,
+    /// Role-assignment / member listing.
+    Members,
+    /// Identity listing.
+    Identities,
+    /// Key-rotation status (KMS + root).
+    Rotation,
+    /// Access tokens for a selected identity.
+    Tokens,
+    /// Dynamic-secret providers + leases (per-project).
+    DynamicSecrets,
 }
+
+// ---------------------------------------------------------------------------
+// Admin hub
+// ---------------------------------------------------------------------------
+
+/// Admin hub menu entries, in display order.
+pub const ADMIN_MENU: &[&str] = &["Members", "Identities", "Rotation", "Dynamic Secrets"];
 
 // ---------------------------------------------------------------------------
 // Loaded payload
@@ -58,6 +78,19 @@ pub enum Loaded {
     Reveal(String),
     /// Audit event listing.
     Audit(Vec<AuditEventDto>),
+    /// Role-assignment / member listing.
+    Members(Vec<RoleAssignmentDto>),
+    /// Identity listing.
+    Identities(Vec<IdentityDto>),
+    /// Key-rotation status.
+    Rotation(RotationStatusResponse),
+    /// Access token listing for a single identity.
+    Tokens(Vec<AccessTokenMetaDto>),
+    /// Dynamic-secret providers and leases for the current project.
+    Dynamic {
+        providers: Vec<ProviderConfigView>,
+        leases: Vec<LeaseView>,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +271,16 @@ pub enum Cmd {
         name: String,
         version: i64,
     },
+    /// Fetch role assignments (members).  `project` is `None` for instance-scope.
+    LoadMembers { project: Option<String> },
+    /// Fetch identity listing.
+    LoadIdentities,
+    /// Fetch key-rotation status.
+    LoadRotation,
+    /// Fetch access tokens for the given identity.
+    LoadTokens { identity_id: String },
+    /// Fetch dynamic-secret providers + leases for the given project.
+    LoadDynamic { project: String },
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -340,6 +383,20 @@ impl std::fmt::Debug for Cmd {
                 .field("name", name)
                 .field("version", version)
                 .finish(),
+            Cmd::LoadMembers { project } => f
+                .debug_struct("LoadMembers")
+                .field("project", project)
+                .finish(),
+            Cmd::LoadIdentities => write!(f, "LoadIdentities"),
+            Cmd::LoadRotation => write!(f, "LoadRotation"),
+            Cmd::LoadTokens { identity_id } => f
+                .debug_struct("LoadTokens")
+                .field("identity_id", identity_id)
+                .finish(),
+            Cmd::LoadDynamic { project } => f
+                .debug_struct("LoadDynamic")
+                .field("project", project)
+                .finish(),
         }
     }
 }
@@ -422,6 +479,22 @@ pub struct App {
     /// Active confirm overlay (yes/no gate for destructive actions); `None` means
     /// no overlay is open.
     pub confirm: Option<ConfirmState>,
+
+    // --- admin screens ---
+    /// Role-assignment listing (Members screen).
+    pub members: Vec<RoleAssignmentDto>,
+    /// Identity listing (Identities screen).
+    pub identities: Vec<IdentityDto>,
+    /// Key-rotation status (Rotation screen); `None` until first load.
+    pub rotation: Option<RotationStatusResponse>,
+    /// Access-token listing for the Tokens screen (metadata only — no plaintext).
+    pub tokens: Vec<AccessTokenMetaDto>,
+    /// The identity whose tokens are displayed; set when entering the Tokens screen.
+    pub tokens_identity: Option<IdentityDto>,
+    /// Dynamic-secret provider configurations for the DynamicSecrets screen.
+    pub dyn_providers: Vec<ProviderConfigView>,
+    /// Dynamic-secret lease listing for the DynamicSecrets screen.
+    pub dyn_leases: Vec<LeaseView>,
 }
 
 impl App {
@@ -454,6 +527,13 @@ impl App {
             changed_hint: false,
             input: None,
             confirm: None,
+            members: Vec::new(),
+            identities: Vec::new(),
+            rotation: None,
+            tokens: Vec::new(),
+            tokens_identity: None,
+            dyn_providers: Vec::new(),
+            dyn_leases: Vec::new(),
         }
     }
 
@@ -485,6 +565,12 @@ impl App {
             Screen::Browser => self.browser_items.len(),
             Screen::SecretDetail => self.detail_versions.len(),
             Screen::Audit => self.audit_events.len(),
+            Screen::Admin => ADMIN_MENU.len(),
+            Screen::Members => self.members.len(),
+            Screen::Identities => self.identities.len(),
+            Screen::Rotation => self.rotation.as_ref().map_or(0, |_| 2), // kms + root rows
+            Screen::Tokens => self.tokens.len(),
+            Screen::DynamicSecrets => 0, // two stacked read-only tables; no row selection
         }
     }
 
@@ -566,6 +652,15 @@ impl std::fmt::Debug for App {
             // so delegating to it is sufficient to keep the plaintext out.
             .field("input", &self.input)
             .field("confirm", &self.confirm)
+            // The bulky loaded lists (members/identities/tokens/dyn_providers/
+            // dyn_leases) are intentionally omitted via `finish_non_exhaustive`,
+            // consistent with how `projects`/`environments`/`events` are already
+            // dropped. In particular `dyn_providers`'s `ProviderConfigView` carries
+            // `creation_sql`/`revocation_sql` templates that may embed literal
+            // credentials — keeping them out of the Debug body avoids leaking them
+            // to stderr/logs on a panic backtrace.
+            .field("tokens_identity", &self.tokens_identity)
+            .field("rotation", &self.rotation)
             .finish_non_exhaustive()
     }
 }
@@ -591,6 +686,32 @@ mod tests {
         assert!(
             debug_str.contains("<redacted>"),
             "Debug output must contain the redaction marker"
+        );
+    }
+
+    /// A panic backtrace dumps `{app:?}`. `ProviderConfigView` carries
+    /// `creation_sql`/`revocation_sql` templates that may embed literal
+    /// credentials, so `dyn_providers` must NOT appear in the Debug body.
+    #[test]
+    fn debug_omits_provider_sql_templates() {
+        let mut app = App::new();
+        app.dyn_providers = vec![ProviderConfigView {
+            name: "pg-main".to_string(),
+            kind: "postgres".to_string(),
+            default_ttl_secs: 3600,
+            creation_sql: "CREATE USER x PASSWORD 'leaky_password_123'".to_string(),
+            revocation_sql: "DROP USER x".to_string(),
+            created_at: 0,
+            updated_at: 0,
+        }];
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("leaky_password_123"),
+            "App Debug must not contain provider SQL templates"
+        );
+        assert!(
+            !debug_str.contains("dyn_providers"),
+            "dyn_providers must be omitted from the Debug body"
         );
     }
 

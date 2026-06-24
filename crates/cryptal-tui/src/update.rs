@@ -4,8 +4,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::model::{
-    App, BrowserItem, Cmd, ConfirmAction, ConfirmState, EVENTS_CAP, InputAction, InputState,
-    Loaded, Msg, RevealMode, Screen,
+    ADMIN_MENU, App, BrowserItem, Cmd, ConfirmAction, ConfirmState, EVENTS_CAP, InputAction,
+    InputState, Loaded, Msg, RevealMode, Screen,
 };
 
 /// Apply `msg` to `app` and return any async commands that should be spawned.
@@ -191,6 +191,15 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
                 limit: app.audit_limit,
                 offset: 0,
             }]
+        }
+
+        // ---- jump to Admin hub ----
+        KeyCode::Char('m') => {
+            app.clear_reveal();
+            app.screen = Screen::Admin;
+            app.selected = 0;
+            app.status = None;
+            vec![]
         }
 
         // ---- 'R' — re-fetch current screen data ----
@@ -560,6 +569,40 @@ fn refresh_current(app: &mut App) -> Vec<Cmd> {
                 offset: app.audit_offset,
             }]
         }
+        Screen::Admin => vec![],
+        Screen::Members => {
+            app.loading = true;
+            vec![Cmd::LoadMembers {
+                project: app.project.clone(),
+            }]
+        }
+        Screen::Identities => {
+            app.loading = true;
+            vec![Cmd::LoadIdentities]
+        }
+        Screen::Rotation => {
+            app.loading = true;
+            vec![Cmd::LoadRotation]
+        }
+        Screen::Tokens => {
+            if let Some(ref identity) = app.tokens_identity {
+                let identity_id = identity.id.clone();
+                app.loading = true;
+                vec![Cmd::LoadTokens { identity_id }]
+            } else {
+                app.status = Some("no context to refresh".to_string());
+                vec![]
+            }
+        }
+        Screen::DynamicSecrets => {
+            if let Some(project) = app.project.clone() {
+                app.loading = true;
+                vec![Cmd::LoadDynamic { project }]
+            } else {
+                app.status = Some("no context to refresh".to_string());
+                vec![]
+            }
+        }
     }
 }
 
@@ -649,6 +692,79 @@ fn descend(app: &mut App) -> Vec<Cmd> {
 
         // Audit has no sub-items to descend into
         Screen::Audit => vec![],
+
+        // Admin hub: dispatch to the selected sub-screen by index so the menu
+        // label and the action stay structurally in sync (renaming a label in
+        // ADMIN_MENU can't silently no-op the dispatch).
+        Screen::Admin => {
+            // Bounds guard: ignore a selection past the end of the menu.
+            if ADMIN_MENU.get(app.selected).is_none() {
+                return vec![];
+            }
+            match app.selected {
+                0 => {
+                    app.screen = Screen::Members;
+                    app.selected = 0;
+                    app.loading = true;
+                    app.status = None;
+                    vec![Cmd::LoadMembers {
+                        project: app.project.clone(),
+                    }]
+                }
+                1 => {
+                    app.screen = Screen::Identities;
+                    app.selected = 0;
+                    app.loading = true;
+                    app.status = None;
+                    vec![Cmd::LoadIdentities]
+                }
+                2 => {
+                    app.screen = Screen::Rotation;
+                    app.selected = 0;
+                    app.loading = true;
+                    app.status = None;
+                    vec![Cmd::LoadRotation]
+                }
+                3 => match app.project.clone() {
+                    Some(project) => {
+                        app.screen = Screen::DynamicSecrets;
+                        app.selected = 0;
+                        app.loading = true;
+                        app.status = None;
+                        vec![Cmd::LoadDynamic { project }]
+                    }
+                    None => {
+                        app.status = Some(
+                            "dynamic secrets are per-project — open a project first".to_string(),
+                        );
+                        vec![]
+                    }
+                },
+                _ => vec![],
+            }
+        }
+
+        // Identities drills into Tokens for the selected identity
+        Screen::Identities => {
+            let Some(identity) = app.identities.get(app.selected) else {
+                return vec![];
+            };
+            let identity = identity.clone();
+            app.tokens_identity = Some(identity.clone());
+            // Clear the previous identity's tokens so they are not shown under
+            // the new identity's name until the fresh Loaded::Tokens arrives.
+            app.tokens.clear();
+            app.screen = Screen::Tokens;
+            app.selected = 0;
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::LoadTokens {
+                identity_id: identity.id.clone(),
+            }]
+        }
+
+        // Admin leaf screens have no further sub-items
+        Screen::Members | Screen::Rotation | Screen::Tokens | Screen::DynamicSecrets => vec![],
     }
 }
 
@@ -712,6 +828,38 @@ fn go_back(app: &mut App) -> Vec<Cmd> {
             app.status = None;
             vec![]
         }
+
+        Screen::Admin => {
+            // Admin hub is a global jump — go back to Projects
+            app.screen = Screen::Projects;
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
+
+        Screen::Members | Screen::Rotation | Screen::DynamicSecrets => {
+            // Admin sub-screens go back to the hub
+            app.screen = Screen::Admin;
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
+
+        Screen::Identities => {
+            // Also goes back to the hub (Tokens drills from here, not hub)
+            app.screen = Screen::Admin;
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
+
+        Screen::Tokens => {
+            // Tokens goes back to Identities
+            app.screen = Screen::Identities;
+            app.selected = 0;
+            app.status = None;
+            vec![]
+        }
     }
 }
 
@@ -771,6 +919,27 @@ fn apply_loaded(app: &mut App, loaded: Loaded) {
             app.selected = 0;
             app.audit_events = events;
         }
+        Loaded::Members(m) => {
+            app.selected = 0;
+            app.members = m;
+        }
+        Loaded::Identities(i) => {
+            app.selected = 0;
+            app.identities = i;
+        }
+        Loaded::Rotation(r) => {
+            app.selected = 0;
+            app.rotation = Some(r);
+        }
+        Loaded::Tokens(t) => {
+            app.selected = 0;
+            app.tokens = t;
+        }
+        Loaded::Dynamic { providers, leases } => {
+            app.selected = 0;
+            app.dyn_providers = providers;
+            app.dyn_leases = leases;
+        }
     }
 }
 
@@ -787,6 +956,8 @@ mod tests {
         AuditEventDto, EnvironmentDto, FolderDto, ProjectDto, SecretDto, SecretVersionMetaDto,
         ServerEvent,
     };
+    // Note: RoleAssignmentDto, IdentityDto, KeyRotationStatus, RotationStatusResponse
+    // are referenced via cryptal_proto:: in the admin helper functions below.
 
     fn key(code: KeyCode) -> Msg {
         Msg::Key(KeyEvent {
@@ -1958,6 +2129,589 @@ mod tests {
         assert!(
             app.confirm.is_none(),
             "confirm must NOT open with empty versions"
+        );
+    }
+
+    // ---- admin hub (5.C.1) ----
+
+    fn role_assignment(
+        id: &str,
+        identity_id: &str,
+        role: &str,
+    ) -> cryptal_proto::RoleAssignmentDto {
+        cryptal_proto::RoleAssignmentDto {
+            id: id.to_string(),
+            identity_id: identity_id.to_string(),
+            project: None,
+            role: role.to_string(),
+            created_at: 0,
+        }
+    }
+
+    fn identity(id: &str, name: &str, kind: &str) -> cryptal_proto::IdentityDto {
+        cryptal_proto::IdentityDto {
+            id: id.to_string(),
+            name: name.to_string(),
+            kind: kind.to_string(),
+            created_at: 0,
+        }
+    }
+
+    fn rotation_status() -> cryptal_proto::RotationStatusResponse {
+        cryptal_proto::RotationStatusResponse {
+            kms: cryptal_proto::KeyRotationStatus {
+                last_rotated_at: 0,
+                age_days: 10,
+                policy_days: Some(30),
+                auto: false,
+                due: false,
+                rotation_count: 1,
+            },
+            root: cryptal_proto::KeyRotationStatus {
+                last_rotated_at: 0,
+                age_days: 60,
+                policy_days: None,
+                auto: false,
+                due: true,
+                rotation_count: 0,
+            },
+        }
+    }
+
+    // Test 1: 'm' from Projects sets Screen::Admin, selected=0, emits no Cmd
+    #[test]
+    fn m_from_projects_opens_admin_hub() {
+        let mut app = App::new();
+        assert_eq!(app.screen, Screen::Projects);
+
+        let cmds = update(&mut app, key(KeyCode::Char('m')));
+
+        assert_eq!(app.screen, Screen::Admin, "m must navigate to Admin screen");
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty(), "m emits no Cmd");
+    }
+
+    // Test 2: Esc from Admin returns to Projects
+    #[test]
+    fn esc_from_admin_goes_back_to_projects() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 1;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Projects);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    // Test 3a: Admin Enter on "Members" (index 0) sets screen Members, emits LoadMembers with project
+    #[test]
+    fn admin_enter_members_with_project_emits_load_members() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 0; // "Members"
+        app.project = Some("myproj".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::Members);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadMembers { project } if *project == Some("myproj".to_string())),
+            "must emit LoadMembers with Some(project), got: {:?}",
+            cmds
+        );
+    }
+
+    // Test 3b: Admin Enter on "Members" (index 0) with no project emits LoadMembers { project: None }
+    #[test]
+    fn admin_enter_members_without_project_emits_load_members_none() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 0; // "Members"
+        app.project = None;
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::Members);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadMembers { project } if project.is_none()),
+            "must emit LoadMembers with None project, got: {:?}",
+            cmds
+        );
+    }
+
+    // Test 4: Admin Enter on "Identities" (index 1) → Screen::Identities + Cmd::LoadIdentities
+    #[test]
+    fn admin_enter_identities_emits_load_identities() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 1; // "Identities"
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::Identities);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadIdentities),
+            "must emit LoadIdentities, got: {:?}",
+            cmds
+        );
+    }
+
+    // Test 5: Admin Enter on "Rotation" (index 2) → Screen::Rotation + Cmd::LoadRotation
+    #[test]
+    fn admin_enter_rotation_emits_load_rotation() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 2; // "Rotation"
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::Rotation);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadRotation),
+            "must emit LoadRotation, got: {:?}",
+            cmds
+        );
+    }
+
+    // Test 6: Esc from Members/Identities/Rotation returns to Admin
+    #[test]
+    fn esc_from_members_goes_to_admin() {
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        app.selected = 2;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Admin);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn esc_from_identities_goes_to_admin() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Admin);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    #[test]
+    fn esc_from_rotation_goes_to_admin() {
+        let mut app = App::new();
+        app.screen = Screen::Rotation;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Admin);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    // Test 7: Loaded::Members populates app.members and resets selected
+    #[test]
+    fn loaded_members_populates_and_resets_selection() {
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        app.loading = true;
+        app.selected = 3;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Members(vec![
+                role_assignment("r1", "i1", "admin"),
+                role_assignment("r2", "i2", "viewer"),
+            ])),
+        );
+
+        assert_eq!(app.members.len(), 2);
+        assert_eq!(app.selected, 0, "selected must reset to 0");
+        assert!(!app.loading);
+    }
+
+    // Test 7b: Loaded::Identities populates app.identities and resets selected
+    #[test]
+    fn loaded_identities_populates_and_resets_selection() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        app.loading = true;
+        app.selected = 5;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Identities(vec![
+                identity("id1", "alice", "human"),
+                identity("id2", "ci-bot", "machine"),
+                identity("id3", "admin", "human"),
+            ])),
+        );
+
+        assert_eq!(app.identities.len(), 3);
+        assert_eq!(app.selected, 0);
+        assert!(!app.loading);
+    }
+
+    // Test 7c: Loaded::Rotation sets app.rotation
+    #[test]
+    fn loaded_rotation_sets_rotation_field() {
+        let mut app = App::new();
+        app.screen = Screen::Rotation;
+        app.loading = true;
+
+        app.selected = 3; // pretend a stale cursor from a prior screen
+        let rs = rotation_status();
+        update(&mut app, Msg::Loaded(Loaded::Rotation(rs)));
+
+        assert!(app.rotation.is_some(), "rotation must be set");
+        assert!(!app.loading);
+        assert_eq!(app.selected, 0, "selected must reset to 0 on load");
+        // Check kms age_days
+        assert_eq!(app.rotation.as_ref().unwrap().kms.age_days, 10);
+    }
+
+    // Test 8: active_list_len for Admin=4 (Members/Identities/Rotation/DynamicSecrets), Members=members.len(), Rotation=2
+    #[test]
+    fn active_list_len_admin_is_4() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        assert_eq!(app.active_list_len(), 4);
+    }
+
+    #[test]
+    fn active_list_len_members_matches_data() {
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        app.members = vec![
+            role_assignment("r1", "i1", "admin"),
+            role_assignment("r2", "i2", "viewer"),
+        ];
+        assert_eq!(app.active_list_len(), 2);
+    }
+
+    #[test]
+    fn active_list_len_identities_matches_data() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        app.identities = vec![identity("id1", "alice", "human")];
+        assert_eq!(app.active_list_len(), 1);
+    }
+
+    #[test]
+    fn active_list_len_rotation_is_0_before_load_and_2_after() {
+        let mut app = App::new();
+        app.screen = Screen::Rotation;
+        // Before data loads, there are no rows — avoid a phantom cursor.
+        assert_eq!(app.active_list_len(), 0, "no rows until rotation loads");
+        // Once the status is loaded, two rows (kms + root) exist.
+        app.rotation = Some(rotation_status());
+        assert_eq!(app.active_list_len(), 2);
+    }
+
+    // Test 9: R on Members emits LoadMembers; on Identities emits LoadIdentities; on Rotation emits LoadRotation
+    #[test]
+    fn r_on_members_emits_load_members() {
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        app.project = Some("proj".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Char('R')));
+
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadMembers { project } if *project == Some("proj".to_string())),
+            "R on Members must emit LoadMembers, got: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn r_on_identities_emits_load_identities() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+
+        let cmds = update(&mut app, key(KeyCode::Char('R')));
+
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadIdentities),
+            "R on Identities must emit LoadIdentities, got: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn r_on_rotation_emits_load_rotation() {
+        let mut app = App::new();
+        app.screen = Screen::Rotation;
+
+        let cmds = update(&mut app, key(KeyCode::Char('R')));
+
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadRotation),
+            "R on Rotation must emit LoadRotation, got: {:?}",
+            cmds
+        );
+    }
+
+    // ---- admin hub — tokens + dynamic secrets (5.C.2) ----
+
+    fn access_token(id: &str, identity_id: &str) -> cryptal_proto::AccessTokenMetaDto {
+        cryptal_proto::AccessTokenMetaDto {
+            id: id.to_string(),
+            identity_id: identity_id.to_string(),
+            scope: vec!["project:*:read".to_string()],
+            expires_at: None,
+            created_at: 1_000,
+            last_used_at: Some(2_000),
+        }
+    }
+
+    fn provider_config(name: &str, kind: &str) -> cryptal_proto::ProviderConfigView {
+        cryptal_proto::ProviderConfigView {
+            name: name.to_string(),
+            kind: kind.to_string(),
+            default_ttl_secs: 3600,
+            creation_sql: "CREATE USER ...".to_string(),
+            revocation_sql: "DROP USER ...".to_string(),
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    fn lease_view(id: &str, username: &str) -> cryptal_proto::LeaseView {
+        cryptal_proto::LeaseView {
+            id: id.to_string(),
+            config_id: "cfg1".to_string(),
+            username: username.to_string(),
+            created_at: 0,
+            expires_at: 9_999_999,
+            revoked_at: None,
+        }
+    }
+
+    // 5.C.2 Test 1: Enter on Identities row drills into Tokens screen
+    #[test]
+    fn enter_on_identities_row_opens_tokens_screen() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        app.identities = vec![identity("id-alice", "alice", "human")];
+        app.selected = 0;
+        // Stale tokens from a previously-viewed identity must NOT leak through.
+        app.tokens = vec![access_token("t-old", "id-bob")];
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(
+            app.screen,
+            Screen::Tokens,
+            "Enter on Identities must go to Tokens"
+        );
+        assert_eq!(app.selected, 0);
+        assert!(app.loading);
+        assert!(app.tokens_identity.is_some(), "tokens_identity must be set");
+        assert_eq!(app.tokens_identity.as_ref().unwrap().id, "id-alice");
+        assert!(
+            app.tokens.is_empty(),
+            "previous identity's tokens must be cleared on drill"
+        );
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadTokens { identity_id } if identity_id == "id-alice"),
+            "must emit LoadTokens with the identity's id, got: {:?}",
+            cmds
+        );
+    }
+
+    // 5.C.2 Test 2: Esc from Tokens returns to Identities
+    #[test]
+    fn esc_from_tokens_goes_to_identities() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.selected = 2;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Identities);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    // 5.C.2 Test 3: Admin Enter on "Dynamic Secrets" (index 3) WITH project → DynamicSecrets + LoadDynamic
+    #[test]
+    fn admin_enter_dynamic_secrets_with_project_emits_load_dynamic() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 3; // "Dynamic Secrets"
+        app.project = Some("p".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(app.screen, Screen::DynamicSecrets);
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadDynamic { project } if project == "p"),
+            "must emit LoadDynamic with project, got: {:?}",
+            cmds
+        );
+    }
+
+    // 5.C.2 Test 4: Admin Enter on "Dynamic Secrets" without project → stays Admin, sets status
+    #[test]
+    fn admin_enter_dynamic_secrets_without_project_stays_admin_and_sets_status() {
+        let mut app = App::new();
+        app.screen = Screen::Admin;
+        app.selected = 3; // "Dynamic Secrets"
+        app.project = None;
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert_eq!(
+            app.screen,
+            Screen::Admin,
+            "must stay on Admin screen when no project"
+        );
+        assert!(cmds.is_empty(), "must emit no Cmd when no project");
+        assert!(app.status.is_some(), "must set a status message");
+    }
+
+    // 5.C.2 Test 5: Esc from DynamicSecrets returns to Admin hub
+    #[test]
+    fn esc_from_dynamic_secrets_goes_to_admin() {
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.selected = 1;
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert_eq!(app.screen, Screen::Admin);
+        assert_eq!(app.selected, 0);
+        assert!(cmds.is_empty());
+    }
+
+    // 5.C.2 Test 6a: Loaded::Tokens populates app.tokens, resets selected
+    #[test]
+    fn loaded_tokens_populates_and_resets_selection() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.loading = true;
+        app.selected = 3;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Tokens(vec![
+                access_token("t1", "id-alice"),
+                access_token("t2", "id-alice"),
+            ])),
+        );
+
+        assert_eq!(app.tokens.len(), 2);
+        assert_eq!(app.selected, 0, "selected must reset to 0");
+        assert!(!app.loading);
+    }
+
+    // 5.C.2 Test 6b: Loaded::Dynamic populates dyn_providers + dyn_leases, resets selected
+    #[test]
+    fn loaded_dynamic_populates_providers_and_leases() {
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.loading = true;
+        app.selected = 2;
+
+        update(
+            &mut app,
+            Msg::Loaded(Loaded::Dynamic {
+                providers: vec![provider_config("pg-main", "postgres")],
+                leases: vec![lease_view("l1", "user_abc"), lease_view("l2", "user_def")],
+            }),
+        );
+
+        assert_eq!(app.dyn_providers.len(), 1);
+        assert_eq!(app.dyn_leases.len(), 2);
+        assert_eq!(app.selected, 0, "selected must reset to 0");
+        assert!(!app.loading);
+    }
+
+    // 5.C.2 Test 7a: active_list_len for Tokens = tokens.len()
+    #[test]
+    fn active_list_len_tokens_matches_data() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens = vec![access_token("t1", "id-alice"), access_token("t2", "id-bob")];
+        assert_eq!(app.active_list_len(), 2);
+    }
+
+    // 5.C.2 Test 7b: active_list_len for DynamicSecrets = 0 (no row selection)
+    #[test]
+    fn active_list_len_dynamic_secrets_is_zero() {
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.dyn_providers = vec![provider_config("pg", "postgres")];
+        app.dyn_leases = vec![lease_view("l1", "user1")];
+        // Even with data, DynamicSecrets has no row selection: 0
+        assert_eq!(app.active_list_len(), 0);
+    }
+
+    // 5.C.2 Test 8a: R on Tokens (with tokens_identity Some) emits LoadTokens
+    #[test]
+    fn r_on_tokens_with_identity_emits_load_tokens() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+
+        let cmds = update(&mut app, key(KeyCode::Char('R')));
+
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadTokens { identity_id } if identity_id == "id-alice"),
+            "R on Tokens must emit LoadTokens, got: {:?}",
+            cmds
+        );
+    }
+
+    // 5.C.2 Test 8b: R on DynamicSecrets (project Some) emits LoadDynamic
+    #[test]
+    fn r_on_dynamic_secrets_with_project_emits_load_dynamic() {
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.project = Some("proj-x".to_string());
+
+        let cmds = update(&mut app, key(KeyCode::Char('R')));
+
+        assert!(app.loading);
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::LoadDynamic { project } if project == "proj-x"),
+            "R on DynamicSecrets must emit LoadDynamic, got: {:?}",
+            cmds
+        );
+    }
+
+    // 5.C.2 Test 9: ADMIN_MENU has 4 entries and index 3 is "Dynamic Secrets"
+    #[test]
+    fn admin_menu_has_four_entries_with_dynamic_secrets_last() {
+        use crate::model::ADMIN_MENU;
+        assert_eq!(ADMIN_MENU.len(), 4, "ADMIN_MENU must have 4 entries");
+        assert_eq!(
+            ADMIN_MENU[3], "Dynamic Secrets",
+            "index 3 must be 'Dynamic Secrets'"
         );
     }
 }
