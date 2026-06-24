@@ -377,6 +377,40 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
                 (_, Err(e)) => Msg::Failed(format!("load dynamic leases: {e}")),
             }
         }
+
+        Cmd::CreateIdentity { name, kind } => match client.create_identity(&name, &kind).await {
+            Ok(id) => Msg::Saved(format!("created identity {}", id.name)),
+            Err(e) => Msg::Failed(format!("create identity: {e}")),
+        },
+
+        Cmd::DeleteIdentity { id } => match client.delete_identity(&id).await {
+            Ok(()) => Msg::Saved(format!("deleted identity {id}")),
+            Err(e) => Msg::Failed(format!("delete identity: {e}")),
+        },
+
+        Cmd::AssignMember {
+            project,
+            identity_id,
+            role,
+        } => match client
+            .assign_member(project.as_deref(), &identity_id, &role)
+            .await
+        {
+            Ok(_) => Msg::Saved(format!("assigned {role} to {identity_id}")),
+            Err(e) => Msg::Failed(format!("assign member: {e}")),
+        },
+
+        Cmd::RemoveMember {
+            project,
+            identity_id,
+            role,
+        } => match client
+            .remove_member(project.as_deref(), &identity_id, Some(&role))
+            .await
+        {
+            Ok(()) => Msg::Saved(format!("removed {role} from {identity_id}")),
+            Err(e) => Msg::Failed(format!("remove member: {e}")),
+        },
     }
 }
 

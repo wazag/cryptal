@@ -190,6 +190,14 @@ pub enum ConfirmAction {
         name: String,
         version: i64,
     },
+    /// Delete an identity by ID.
+    DeleteIdentity { id: String, name: String },
+    /// Remove a role assignment.
+    RemoveMember {
+        project: Option<String>,
+        identity_id: String,
+        role: String,
+    },
 }
 
 /// Active confirm overlay state; `None` on `App` means no overlay is open.
@@ -197,6 +205,78 @@ pub enum ConfirmAction {
 pub struct ConfirmState {
     pub prompt: String,
     pub action: ConfirmAction,
+}
+
+// ---------------------------------------------------------------------------
+// Form overlay
+// ---------------------------------------------------------------------------
+
+/// Describes what kind of input a form field accepts.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldKind {
+    /// Free text. When `secret` is true, the value is redacted in `Debug`.
+    Text { secret: bool },
+    /// Pick one of a fixed option list. `value` on `FormField` always equals
+    /// one of these options.
+    Select { options: Vec<String> },
+}
+
+/// A single field inside a form overlay.
+pub struct FormField {
+    pub label: String,
+    /// Current text value, or the selected option for `Select`.
+    pub value: String,
+    pub kind: FieldKind,
+    /// When `true`, the field may be left empty on submit.
+    pub optional: bool,
+}
+
+/// Hand-written `Debug` that redacts any `Text { secret: true }` field's value.
+impl std::fmt::Debug for FormField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let val: &dyn std::fmt::Debug = match &self.kind {
+            FieldKind::Text { secret: true } => &"<redacted>",
+            _ => &self.value,
+        };
+        f.debug_struct("FormField")
+            .field("label", &self.label)
+            .field("value", val)
+            .field("kind", &self.kind)
+            .field("optional", &self.optional)
+            .finish()
+    }
+}
+
+/// What action to perform when the form is submitted.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormAction {
+    CreateIdentity,
+    /// Scope captured at form-open time.
+    AssignMember {
+        project: Option<String>,
+    },
+    // 5.D.2/5.D.3 will add MintToken, PutProvider.
+}
+
+/// Active multi-field form overlay state; `None` on `App` means no form is open.
+pub struct FormState {
+    pub title: String,
+    pub fields: Vec<FormField>,
+    /// Which field currently has keyboard focus.
+    pub focused: usize,
+    pub action: FormAction,
+}
+
+/// Hand-written `Debug` that delegates to `FormField`'s redacting `Debug`.
+impl std::fmt::Debug for FormState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormState")
+            .field("title", &self.title)
+            .field("fields", &self.fields)
+            .field("focused", &self.focused)
+            .field("action", &self.action)
+            .finish()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -281,6 +361,22 @@ pub enum Cmd {
     LoadTokens { identity_id: String },
     /// Fetch dynamic-secret providers + leases for the given project.
     LoadDynamic { project: String },
+    /// Create a new identity.
+    CreateIdentity { name: String, kind: String },
+    /// Delete an identity.
+    DeleteIdentity { id: String },
+    /// Assign a role to an identity.
+    AssignMember {
+        project: Option<String>,
+        identity_id: String,
+        role: String,
+    },
+    /// Remove a role from an identity.
+    RemoveMember {
+        project: Option<String>,
+        identity_id: String,
+        role: String,
+    },
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -397,6 +493,32 @@ impl std::fmt::Debug for Cmd {
                 .debug_struct("LoadDynamic")
                 .field("project", project)
                 .finish(),
+            Cmd::CreateIdentity { name, kind } => f
+                .debug_struct("CreateIdentity")
+                .field("name", name)
+                .field("kind", kind)
+                .finish(),
+            Cmd::DeleteIdentity { id } => f.debug_struct("DeleteIdentity").field("id", id).finish(),
+            Cmd::AssignMember {
+                project,
+                identity_id,
+                role,
+            } => f
+                .debug_struct("AssignMember")
+                .field("project", project)
+                .field("identity_id", identity_id)
+                .field("role", role)
+                .finish(),
+            Cmd::RemoveMember {
+                project,
+                identity_id,
+                role,
+            } => f
+                .debug_struct("RemoveMember")
+                .field("project", project)
+                .field("identity_id", identity_id)
+                .field("role", role)
+                .finish(),
         }
     }
 }
@@ -480,6 +602,10 @@ pub struct App {
     /// no overlay is open.
     pub confirm: Option<ConfirmState>,
 
+    // --- form overlay ---
+    /// Active multi-field form overlay; `None` means no form is open.
+    pub form: Option<FormState>,
+
     // --- admin screens ---
     /// Role-assignment listing (Members screen).
     pub members: Vec<RoleAssignmentDto>,
@@ -527,6 +653,7 @@ impl App {
             changed_hint: false,
             input: None,
             confirm: None,
+            form: None,
             members: Vec::new(),
             identities: Vec::new(),
             rotation: None,
@@ -652,6 +779,9 @@ impl std::fmt::Debug for App {
             // so delegating to it is sufficient to keep the plaintext out.
             .field("input", &self.input)
             .field("confirm", &self.confirm)
+            // `FormState`'s own Debug redacts any `Text { secret: true }` field,
+            // so delegating to it is safe.
+            .field("form", &self.form)
             // The bulky loaded lists (members/identities/tokens/dyn_providers/
             // dyn_leases) are intentionally omitted via `finish_non_exhaustive`,
             // consistent with how `projects`/`environments`/`events` are already
@@ -793,5 +923,105 @@ mod tests {
         let s = format!("{cmd:?}");
         assert!(s.contains("RestoreVersion"));
         assert!(s.contains('3'));
+    }
+
+    #[test]
+    fn form_state_debug_redacts_secret_text_field() {
+        let form = FormState {
+            title: "Test form".into(),
+            fields: vec![FormField {
+                label: "password".into(),
+                value: "sekret".into(),
+                kind: FieldKind::Text { secret: true },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        };
+        let s = format!("{form:?}");
+        assert!(
+            !s.contains("sekret"),
+            "secret field value must be redacted; got: {s}"
+        );
+        assert!(
+            s.contains("<redacted>"),
+            "must contain redaction marker; got: {s}"
+        );
+    }
+
+    #[test]
+    fn form_state_debug_shows_non_secret_text_field() {
+        let form = FormState {
+            title: "New identity".into(),
+            fields: vec![FormField {
+                label: "name".into(),
+                value: "alice".into(),
+                kind: FieldKind::Text { secret: false },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        };
+        let s = format!("{form:?}");
+        assert!(
+            s.contains("alice"),
+            "non-secret value must appear in debug; got: {s}"
+        );
+    }
+
+    #[test]
+    fn app_debug_does_not_contain_secret_form_value() {
+        let mut app = App::new();
+        app.form = Some(FormState {
+            title: "DSN".into(),
+            fields: vec![FormField {
+                label: "dsn".into(),
+                value: "postgres://user:sekret@host/db".into(),
+                kind: FieldKind::Text { secret: true },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        });
+        let s = format!("{app:?}");
+        assert!(
+            !s.contains("sekret"),
+            "app debug must not leak secret form value; got: {s}"
+        );
+    }
+
+    #[test]
+    fn cmd_create_identity_debug_shows_fields() {
+        let cmd = Cmd::CreateIdentity {
+            name: "alice".into(),
+            kind: "user".into(),
+        };
+        let s = format!("{cmd:?}");
+        assert!(s.contains("CreateIdentity"));
+        assert!(s.contains("alice"));
+    }
+
+    #[test]
+    fn cmd_assign_member_debug_shows_fields() {
+        let cmd = Cmd::AssignMember {
+            project: Some("my-proj".into()),
+            identity_id: "id-abc".into(),
+            role: "member".into(),
+        };
+        let s = format!("{cmd:?}");
+        assert!(s.contains("AssignMember"));
+        assert!(s.contains("my-proj"));
+        assert!(s.contains("id-abc"));
+    }
+
+    #[test]
+    fn confirm_action_delete_identity_debug() {
+        let ca = ConfirmAction::DeleteIdentity {
+            id: "id-1".into(),
+            name: "alice".into(),
+        };
+        let s = format!("{ca:?}");
+        assert!(s.contains("DeleteIdentity"));
+        assert!(s.contains("alice"));
     }
 }

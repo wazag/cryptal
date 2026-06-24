@@ -9,7 +9,10 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap},
 };
 
-use crate::model::{ADMIN_MENU, App, BrowserItem, ConfirmState, InputState, RevealMode, Screen};
+use crate::model::{
+    ADMIN_MENU, App, BrowserItem, ConfirmState, FieldKind, FormState, InputState, RevealMode,
+    Screen,
+};
 
 // ---------------------------------------------------------------------------
 // Top-level entry point
@@ -46,6 +49,9 @@ pub fn view(app: &App, frame: &mut Frame) {
     // Overlays (drawn last so they appear on top)
     if app.show_help {
         render_help_overlay(frame, area);
+    }
+    if let Some(ref form) = app.form {
+        render_form_overlay(frame, area, form);
     }
     if let Some(ref input) = app.input {
         render_input_overlay(frame, area, input);
@@ -936,11 +942,12 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
                 " j/k move  n next  p prev  h/Esc back  / filter  e feed  ?  help  q quit "
             }
             Screen::Admin => " j/k move  Enter open  Esc back  e feed  ?  help  q quit ",
-            Screen::Members | Screen::Rotation => {
-                " j/k move  R refresh  Esc back  e feed  ?  help  q quit "
+            Screen::Members => {
+                " j/k move  a:assign  d:remove  R refresh  Esc back  e feed  ?  help  q quit "
             }
+            Screen::Rotation => " j/k move  R refresh  Esc back  e feed  ?  help  q quit ",
             Screen::Identities => {
-                " j/k move  Enter open tokens  R refresh  Esc back  e feed  ?  help  q quit "
+                " j/k move  a:new  d:delete  Enter open tokens  R refresh  Esc back  e feed  ?  help  q quit "
             }
             Screen::Tokens => " j/k move  R refresh  Esc back  e feed  ?  help  q quit ",
             Screen::DynamicSecrets => " R refresh  Esc back  e feed  ?  help  q quit ",
@@ -1063,11 +1070,19 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
             Span::raw("                  Toggle live SSE feed"),
         ]),
         Line::from(""),
-        Line::from(" Admin (read-only) ".bold()),
+        Line::from(" Admin ".bold()),
         Line::from(""),
         Line::from(vec![
             Span::styled("  m", Style::default().fg(Color::Cyan)),
             Span::raw("    Hub: Members · Identities · Rotation · Dynamic Secrets"),
+        ]),
+        Line::from(vec![
+            Span::styled("  a", Style::default().fg(Color::Cyan)),
+            Span::raw("    Assign member (Members) / New identity (Identities)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  d", Style::default().fg(Color::Cyan)),
+            Span::raw("    Remove member (Members) / Delete identity (Identities)"),
         ]),
         Line::from(vec![
             Span::styled("  Enter", Style::default().fg(Color::Cyan)),
@@ -1202,6 +1217,86 @@ fn render_confirm_overlay(frame: &mut Frame, area: Rect, confirm: &ConfirmState)
                 .title(" Confirm ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::Red)),
+        )
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(para, popup_area);
+}
+
+// ---------------------------------------------------------------------------
+// Form overlay
+// ---------------------------------------------------------------------------
+
+/// Render a multi-field form overlay.
+///
+/// Centered popup with one rendered row per field. The focused field is
+/// highlighted in cyan-reverse. `Select` fields show `‹ value ›` arrows.
+/// `Text { secret: true }` fields render the value as-is (see security note
+/// in `render_input_overlay`); redaction is in `Debug`/logs, not on screen.
+fn render_form_overlay(frame: &mut Frame, area: Rect, form: &FormState) {
+    // Height: 1 per field + 1 blank + 1 footer + borders (2).
+    let field_count = form.fields.len() as u16;
+    let popup_height = (field_count + 4).min(area.height.saturating_sub(4));
+    let popup_width = 60u16.min(area.width.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
+    let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
+    let popup_area = Rect::new(x, y, popup_width, popup_height);
+
+    frame.render_widget(Clear, popup_area);
+
+    let mut lines: Vec<Line> = Vec::new();
+
+    for (idx, field) in form.fields.iter().enumerate() {
+        let focused = idx == form.focused;
+
+        let value_display = match &field.kind {
+            FieldKind::Select { .. } => format!("‹ {} ›", field.value),
+            FieldKind::Text { .. } => {
+                let mut s = field.value.clone();
+                if focused {
+                    s.push('█'); // cursor
+                }
+                s
+            }
+        };
+
+        let label_span = Span::styled(
+            format!("  {:12} ", field.label),
+            if focused {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            },
+        );
+        let value_span = Span::styled(
+            value_display,
+            if focused {
+                Style::default()
+                    .bg(Color::Cyan)
+                    .fg(Color::Black)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            },
+        );
+
+        lines.push(Line::from(vec![label_span, value_span]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "  Tab/↑↓ field   ←/→ option   Enter submit   Esc cancel",
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let para = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .title(format!(" {} ", form.title))
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Cyan)),
         )
         .wrap(Wrap { trim: false });
 

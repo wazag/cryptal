@@ -4,8 +4,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::model::{
-    ADMIN_MENU, App, BrowserItem, Cmd, ConfirmAction, ConfirmState, EVENTS_CAP, InputAction,
-    InputState, Loaded, Msg, RevealMode, Screen,
+    ADMIN_MENU, App, BrowserItem, Cmd, ConfirmAction, ConfirmState, EVENTS_CAP, FieldKind,
+    FormAction, FormField, FormState, InputAction, InputState, Loaded, Msg, RevealMode, Screen,
 };
 
 /// Apply `msg` to `app` and return any async commands that should be spawned.
@@ -88,6 +88,24 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         app.clear_reveal();
         app.should_quit = true;
+        return vec![];
+    }
+
+    // ----- form overlay: route all keys to the form while it is open -----
+    if app.form.is_some() {
+        match key.code {
+            KeyCode::Esc => {
+                app.form = None;
+            }
+            KeyCode::Enter => return submit_form(app),
+            KeyCode::Tab | KeyCode::Down => form_focus_next(app),
+            KeyCode::BackTab | KeyCode::Up => form_focus_prev(app),
+            KeyCode::Left => form_select_prev(app),
+            KeyCode::Right => form_select_next(app),
+            KeyCode::Backspace => form_text_backspace(app),
+            KeyCode::Char(c) => form_text_input(app, c),
+            _ => {}
+        }
         return vec![];
     }
 
@@ -175,6 +193,63 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
         // ---- toggle live feed pane ----
         KeyCode::Char('e') => {
             app.show_feed = !app.show_feed;
+            vec![]
+        }
+
+        // ---- 'a' on Identities — open create-identity form ----
+        KeyCode::Char('a') if app.screen == Screen::Identities => {
+            app.form = Some(FormState {
+                title: "New identity".into(),
+                fields: vec![
+                    FormField {
+                        label: "name".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "kind".into(),
+                        value: "user".into(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: true,
+                    },
+                ],
+                focused: 0,
+                action: FormAction::CreateIdentity,
+            });
+            vec![]
+        }
+
+        // ---- 'a' on Members — open assign-member form ----
+        KeyCode::Char('a') if app.screen == Screen::Members => {
+            app.form = Some(FormState {
+                title: "Assign member".into(),
+                fields: vec![
+                    FormField {
+                        label: "identity_id".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "role".into(),
+                        value: "member".into(),
+                        kind: FieldKind::Select {
+                            options: vec![
+                                "viewer".into(),
+                                "member".into(),
+                                "admin".into(),
+                                "owner".into(),
+                            ],
+                        },
+                        optional: false,
+                    },
+                ],
+                focused: 0,
+                action: FormAction::AssignMember {
+                    project: app.project.clone(),
+                },
+            });
             vec![]
         }
 
@@ -294,6 +369,40 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
                 action: InputAction::SecretValue { name },
                 secret: true,
             });
+            vec![]
+        }
+
+        // ---- 'd' on Identities — delete selected identity ----
+        KeyCode::Char('d') if app.screen == Screen::Identities => {
+            if let Some(id_dto) = app.identities.get(app.selected) {
+                app.confirm = Some(ConfirmState {
+                    prompt: format!("Delete identity '{}' ({})? (y/N)", id_dto.name, id_dto.id),
+                    action: ConfirmAction::DeleteIdentity {
+                        id: id_dto.id.clone(),
+                        name: id_dto.name.clone(),
+                    },
+                });
+            }
+            vec![]
+        }
+
+        // ---- 'd' on Members — remove selected member ----
+        KeyCode::Char('d') if app.screen == Screen::Members => {
+            if let Some(m) = app.members.get(app.selected) {
+                app.confirm = Some(ConfirmState {
+                    prompt: format!(
+                        "Remove {} role '{}' from {}? (y/N)",
+                        m.project.as_deref().unwrap_or("instance"),
+                        m.role,
+                        m.identity_id
+                    ),
+                    action: ConfirmAction::RemoveMember {
+                        project: m.project.clone(),
+                        identity_id: m.identity_id.clone(),
+                        role: m.role.clone(),
+                    },
+                });
+            }
             vec![]
         }
 
@@ -523,6 +632,140 @@ fn submit_confirm(app: &mut App) -> Vec<Cmd> {
             name,
             version,
         }],
+        ConfirmAction::DeleteIdentity { id, .. } => {
+            vec![Cmd::DeleteIdentity { id }]
+        }
+        ConfirmAction::RemoveMember {
+            project,
+            identity_id,
+            role,
+        } => {
+            vec![Cmd::RemoveMember {
+                project,
+                identity_id,
+                role,
+            }]
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Form overlay helpers
+// ---------------------------------------------------------------------------
+
+/// Move focus to the next field (wraps).
+fn form_focus_next(app: &mut App) {
+    if let Some(form) = app.form.as_mut() {
+        let len = form.fields.len();
+        if len > 0 {
+            form.focused = (form.focused + 1) % len;
+        }
+    }
+}
+
+/// Move focus to the previous field (wraps).
+fn form_focus_prev(app: &mut App) {
+    if let Some(form) = app.form.as_mut() {
+        let len = form.fields.len();
+        if len > 0 {
+            form.focused = (form.focused + len - 1) % len;
+        }
+    }
+}
+
+/// Cycle the focused Select field to the next option. No-op on Text fields.
+fn form_select_next(app: &mut App) {
+    if let Some(form) = app.form.as_mut() {
+        let field = &mut form.fields[form.focused];
+        if let FieldKind::Select { options } = &field.kind {
+            let options = options.clone();
+            if options.is_empty() {
+                return;
+            }
+            let idx = options.iter().position(|o| o == &field.value).unwrap_or(0);
+            field.value = options[(idx + 1) % options.len()].clone();
+        }
+    }
+}
+
+/// Cycle the focused Select field to the previous option. No-op on Text fields.
+fn form_select_prev(app: &mut App) {
+    if let Some(form) = app.form.as_mut() {
+        let field = &mut form.fields[form.focused];
+        if let FieldKind::Select { options } = &field.kind {
+            let options = options.clone();
+            if options.is_empty() {
+                return;
+            }
+            let idx = options.iter().position(|o| o == &field.value).unwrap_or(0);
+            field.value = options[(idx + options.len() - 1) % options.len()].clone();
+        }
+    }
+}
+
+/// Append a char to the focused Text field. No-op on Select fields.
+fn form_text_input(app: &mut App, c: char) {
+    if let Some(form) = app.form.as_mut() {
+        let field = &mut form.fields[form.focused];
+        if matches!(field.kind, FieldKind::Text { .. }) {
+            field.value.push(c);
+        }
+    }
+}
+
+/// Pop the last char from the focused Text field. No-op on Select fields.
+fn form_text_backspace(app: &mut App) {
+    if let Some(form) = app.form.as_mut() {
+        let field = &mut form.fields[form.focused];
+        if matches!(field.kind, FieldKind::Text { .. }) {
+            field.value.pop();
+        }
+    }
+}
+
+/// Validate and submit the form. Returns Cmds to the runtime, or sets
+/// `app.status` and re-stores the form on validation error.
+///
+/// Pure — no I/O.
+fn submit_form(app: &mut App) -> Vec<Cmd> {
+    let Some(form) = app.form.take() else {
+        return vec![];
+    };
+
+    match form.action.clone() {
+        FormAction::CreateIdentity => {
+            let name = form.fields[0].value.trim().to_string();
+            if name.is_empty() {
+                app.status = Some("name required".to_string());
+                app.form = Some(form); // re-store so user can fix
+                return vec![];
+            }
+            let kind = form.fields[1].value.trim().to_string();
+            let kind = if kind.is_empty() {
+                "user".to_string()
+            } else {
+                kind
+            };
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::CreateIdentity { name, kind }]
+        }
+        FormAction::AssignMember { project } => {
+            let identity_id = form.fields[0].value.trim().to_string();
+            if identity_id.is_empty() {
+                app.status = Some("identity_id required".to_string());
+                app.form = Some(form);
+                return vec![];
+            }
+            let role = form.fields[1].value.clone();
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::AssignMember {
+                project,
+                identity_id,
+                role,
+            }]
+        }
     }
 }
 
@@ -1053,6 +1296,21 @@ mod tests {
             path: path.to_string(),
             name: name.to_string(),
             ts: 0,
+        }
+    }
+
+    fn role_assignment_with_project(
+        id: &str,
+        identity_id: &str,
+        project: Option<&str>,
+        role: &str,
+    ) -> cryptal_proto::RoleAssignmentDto {
+        cryptal_proto::RoleAssignmentDto {
+            id: id.to_string(),
+            identity_id: identity_id.to_string(),
+            project: project.map(|s| s.to_string()),
+            role: role.to_string(),
+            created_at: 0,
         }
     }
 
@@ -2712,6 +2970,334 @@ mod tests {
         assert_eq!(
             ADMIN_MENU[3], "Dynamic Secrets",
             "index 3 must be 'Dynamic Secrets'"
+        );
+    }
+
+    // ---- form overlay tests (5.D.1) ----
+
+    // Test 1: 'a' on Identities opens a form with 2 fields, focused=0, action=CreateIdentity
+    #[test]
+    fn a_on_identities_opens_create_identity_form() {
+        use crate::model::{FieldKind, FormAction};
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+
+        assert!(cmds.is_empty(), "opening form emits no Cmd");
+        let form = app.form.expect("form must be open");
+        assert_eq!(form.fields.len(), 2, "create-identity form has 2 fields");
+        assert_eq!(form.focused, 0, "initial focus is field 0");
+        assert_eq!(form.action, FormAction::CreateIdentity);
+        assert_eq!(form.fields[0].label, "name");
+        assert!(matches!(
+            form.fields[0].kind,
+            FieldKind::Text { secret: false }
+        ));
+        assert!(!form.fields[0].optional, "name field is required");
+        assert_eq!(form.fields[1].label, "kind");
+        assert_eq!(form.fields[1].value, "user", "kind defaults to 'user'");
+        assert!(form.fields[1].optional, "kind field is optional");
+    }
+
+    // Test 2: Tab moves focus 0→1→0 (wrap); BackTab/Up moves back
+    #[test]
+    fn form_tab_cycles_focus() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        update(&mut app, key(KeyCode::Char('a'))); // open form
+        assert_eq!(app.form.as_ref().unwrap().focused, 0);
+
+        update(&mut app, key(KeyCode::Tab));
+        assert_eq!(
+            app.form.as_ref().unwrap().focused,
+            1,
+            "Tab moves to field 1"
+        );
+
+        update(&mut app, key(KeyCode::Tab));
+        assert_eq!(app.form.as_ref().unwrap().focused, 0, "Tab wraps back to 0");
+
+        update(&mut app, key(KeyCode::BackTab));
+        assert_eq!(
+            app.form.as_ref().unwrap().focused,
+            1,
+            "BackTab moves back (wraps)"
+        );
+
+        update(&mut app, key(KeyCode::Down));
+        assert_eq!(app.form.as_ref().unwrap().focused, 0, "Down moves forward");
+
+        update(&mut app, key(KeyCode::Up));
+        assert_eq!(app.form.as_ref().unwrap().focused, 1, "Up moves back");
+    }
+
+    // Test 3: Typing on a Text field appends; Backspace pops; 'h'/'l' insert chars (NOT nav)
+    #[test]
+    fn form_text_field_typing_and_backspace() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        update(&mut app, key(KeyCode::Char('a'))); // open form; field 0 is Text
+
+        // type "hello"
+        for c in "hello".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        assert_eq!(app.form.as_ref().unwrap().fields[0].value, "hello");
+
+        // backspace pops 'o'
+        update(&mut app, key(KeyCode::Backspace));
+        assert_eq!(app.form.as_ref().unwrap().fields[0].value, "hell");
+
+        // 'h' and 'l' insert as text chars (NOT treated as nav while on a Text field)
+        update(&mut app, key(KeyCode::Char('h')));
+        update(&mut app, key(KeyCode::Char('l')));
+        assert_eq!(
+            app.form.as_ref().unwrap().fields[0].value,
+            "hellhl",
+            "h and l must be inserted as text chars on a Text field"
+        );
+    }
+
+    // Test 4: On a Select field, Right cycles to next option; Left cycles back; typed chars are ignored
+    #[test]
+    fn form_select_field_arrow_cycling_and_typed_chars_ignored() {
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        update(&mut app, key(KeyCode::Char('a'))); // open assign-member form
+        // focus field 1 (role Select with options ["viewer","member","admin","owner"], default "member")
+        update(&mut app, key(KeyCode::Tab));
+        {
+            let form = app.form.as_ref().unwrap();
+            assert_eq!(form.focused, 1, "must be on the role Select field");
+            assert_eq!(form.fields[1].value, "member", "default is 'member'");
+        }
+
+        // Right cycles forward: member -> admin
+        update(&mut app, key(KeyCode::Right));
+        assert_eq!(app.form.as_ref().unwrap().fields[1].value, "admin");
+
+        // Right again: admin -> owner
+        update(&mut app, key(KeyCode::Right));
+        assert_eq!(app.form.as_ref().unwrap().fields[1].value, "owner");
+
+        // Right wraps: owner -> viewer
+        update(&mut app, key(KeyCode::Right));
+        assert_eq!(app.form.as_ref().unwrap().fields[1].value, "viewer");
+
+        // Left wraps back: viewer -> owner
+        update(&mut app, key(KeyCode::Left));
+        assert_eq!(app.form.as_ref().unwrap().fields[1].value, "owner");
+
+        // Typing a char on a Select field is ignored
+        let val_before = app.form.as_ref().unwrap().fields[1].value.clone();
+        update(&mut app, key(KeyCode::Char('x')));
+        assert_eq!(
+            app.form.as_ref().unwrap().fields[1].value,
+            val_before,
+            "typing on a Select field must be ignored"
+        );
+    }
+
+    // Test 5: Submitting CreateIdentity with a name emits Cmd::CreateIdentity; kind defaults "user"
+    #[test]
+    fn submit_create_identity_form_emits_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        update(&mut app, key(KeyCode::Char('a'))); // open form
+
+        // type name "alice" (kind stays default "user")
+        for c in "alice".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.form.is_none(), "form must be closed after submit");
+        assert!(app.loading, "loading must be set after submit");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::CreateIdentity { name, kind }
+                if name == "alice" && kind == "user"),
+            "wrong cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 6: Submitting CreateIdentity with empty name sets status and keeps form open
+    #[test]
+    fn submit_create_identity_empty_name_keeps_form_open() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        update(&mut app, key(KeyCode::Char('a'))); // open form with empty name
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(cmds.is_empty(), "no Cmd emitted on validation error");
+        assert!(
+            app.form.is_some(),
+            "form must remain open on validation error"
+        );
+        assert!(app.status.is_some(), "status must be set");
+        assert!(!app.loading, "loading must NOT be set");
+    }
+
+    // Test 7: 'a' on Members opens assign form; role Select defaults "member"; submit emits Cmd::AssignMember
+    #[test]
+    fn a_on_members_opens_assign_form_and_submit_emits_cmd() {
+        use crate::model::FormAction;
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        app.project = Some("my-proj".into());
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+        assert!(cmds.is_empty(), "opening form emits no Cmd");
+
+        {
+            let form = app.form.as_ref().expect("form must be open");
+            assert_eq!(form.fields.len(), 2);
+            assert_eq!(form.fields[0].label, "identity_id");
+            assert_eq!(form.fields[1].label, "role");
+            assert_eq!(form.fields[1].value, "member", "role defaults to 'member'");
+            assert_eq!(
+                form.action,
+                FormAction::AssignMember {
+                    project: Some("my-proj".into())
+                },
+                "project captured at form-open time"
+            );
+        }
+
+        // type identity_id
+        for c in "id-alice".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.form.is_none(), "form closed after submit");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::AssignMember { project, identity_id, role }
+                if project == &Some("my-proj".to_string()) && identity_id == "id-alice" && role == "member"),
+            "wrong cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 8: 'd' on Identities opens ConfirmAction::DeleteIdentity; 'y' emits Cmd::DeleteIdentity
+    #[test]
+    fn d_on_identities_opens_confirm_and_y_emits_delete_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        app.identities = vec![identity("id-1", "alice", "user")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('d')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        {
+            let confirm = app.confirm.as_ref().expect("confirm must be open");
+            assert!(
+                matches!(&confirm.action, ConfirmAction::DeleteIdentity { id, name }
+                    if id == "id-1" && name == "alice"),
+                "wrong confirm action: {:?}",
+                confirm.action
+            );
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::DeleteIdentity { id } if id == "id-1"),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+        assert!(app.confirm.is_none(), "confirm must be cleared after y");
+    }
+
+    // Test 9: 'd' on Members opens ConfirmAction::RemoveMember with the assignment's own
+    // project/role/identity_id; 'y' emits Cmd::RemoveMember
+    #[test]
+    fn d_on_members_opens_confirm_and_y_emits_remove_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Members;
+        // The assignment has its own project (may differ from app.project)
+        app.members = vec![role_assignment_with_project(
+            "assign-1",
+            "id-bob",
+            Some("their-proj"),
+            "admin",
+        )];
+        app.selected = 0;
+        app.project = Some("other-proj".into()); // app.project intentionally different
+
+        let cmds = update(&mut app, key(KeyCode::Char('d')));
+        assert!(cmds.is_empty());
+        {
+            let confirm = app.confirm.as_ref().expect("confirm must be open");
+            assert!(
+                matches!(&confirm.action, ConfirmAction::RemoveMember { project, identity_id, role }
+                    if project == &Some("their-proj".to_string()) && identity_id == "id-bob" && role == "admin"),
+                "must carry assignment's own project (not app.project): {:?}",
+                confirm.action
+            );
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::RemoveMember { project, identity_id, role }
+                if project == &Some("their-proj".to_string()) && identity_id == "id-bob" && role == "admin"),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 10: While a form is open, 'q' does NOT quit and 'j' does NOT move selection
+    #[test]
+    fn while_form_open_q_does_not_quit_j_does_not_move() {
+        let mut app = App::new();
+        app.screen = Screen::Identities;
+        app.identities = vec![
+            identity("id-1", "alice", "user"),
+            identity("id-2", "bob", "user"),
+        ];
+
+        update(&mut app, key(KeyCode::Char('a'))); // open form
+        assert!(app.form.is_some());
+
+        update(&mut app, key(KeyCode::Char('q')));
+        assert!(!app.should_quit, "'q' must not quit while form is open");
+
+        let sel_before = app.selected;
+        update(&mut app, key(KeyCode::Char('j')));
+        assert_eq!(
+            app.selected, sel_before,
+            "'j' must not move selection while form is open"
+        );
+    }
+
+    // Test 11: A FormState with a Text{secret:true} field whose value is "sekret" →
+    // format!("{:?}", app) does NOT contain "sekret"
+    #[test]
+    fn app_debug_redacts_secret_form_field() {
+        use crate::model::{FieldKind, FormAction, FormField, FormState};
+        let mut app = App::new();
+        app.form = Some(FormState {
+            title: "Sensitive".into(),
+            fields: vec![FormField {
+                label: "dsn".into(),
+                value: "sekret".into(),
+                kind: FieldKind::Text { secret: true },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        });
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("sekret"),
+            "App Debug must not leak secret form field value; got: {debug_str}"
         );
     }
 }
