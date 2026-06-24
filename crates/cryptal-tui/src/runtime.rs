@@ -316,6 +316,32 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
             Ok(_) => Msg::Saved(format!("created folder {name}")),
             Err(e) => Msg::Failed(format!("create folder: {e}")),
         },
+
+        Cmd::DeleteSecret {
+            project,
+            env,
+            path,
+            name,
+        } => match client.delete_secret(&project, &env, &path, &name).await {
+            Ok(()) => Msg::Saved(format!("deleted {name}")),
+            Err(e) => Msg::Failed(format!("delete secret: {e}")),
+        },
+
+        Cmd::RestoreVersion {
+            project,
+            env,
+            path,
+            name,
+            version,
+        } => {
+            match client
+                .restore_secret_version(&project, &env, &path, &name, version, None)
+                .await
+            {
+                Ok(_) => Msg::Saved(format!("restored {name} to v{version}")),
+                Err(e) => Msg::Failed(format!("restore version: {e}")),
+            }
+        }
     }
 }
 

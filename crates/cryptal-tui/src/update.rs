@@ -4,7 +4,8 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::model::{
-    App, BrowserItem, Cmd, EVENTS_CAP, InputAction, InputState, Loaded, Msg, RevealMode, Screen,
+    App, BrowserItem, Cmd, ConfirmAction, ConfirmState, EVENTS_CAP, InputAction, InputState,
+    Loaded, Msg, RevealMode, Screen,
 };
 
 /// Apply `msg` to `app` and return any async commands that should be spawned.
@@ -27,6 +28,7 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
             app.loading = false;
             app.status = Some(s);
             app.input = None;
+            app.confirm = None;
             // Kick off a refresh of the current screen so the change shows.
             // refresh_current sets loading=true, which is correct for the
             // next render cycle — but we set it to false first so the status
@@ -106,6 +108,18 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
                 }
             }
             KeyCode::Enter => return submit_input(app),
+            _ => {}
+        }
+        return vec![];
+    }
+
+    // ----- confirm overlay: route y/n/Esc while it is open -----
+    if app.confirm.is_some() {
+        match key.code {
+            KeyCode::Char('y') | KeyCode::Char('Y') => return submit_confirm(app),
+            KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                app.confirm = None;
+            }
             _ => {}
         }
         return vec![];
@@ -274,6 +288,69 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
             vec![]
         }
 
+        // ---- delete selected secret (Browser only) ----
+        KeyCode::Char('d') if app.screen == Screen::Browser => {
+            match app.browser_items.get(app.selected) {
+                Some(BrowserItem::Secret(s)) => {
+                    let name = s.name.clone();
+                    let path = s.path.clone();
+                    app.confirm = Some(ConfirmState {
+                        prompt: format!("Delete secret '{name}'? (y/N)"),
+                        action: ConfirmAction::DeleteSecret {
+                            project: app.project.clone().unwrap_or_default(),
+                            env: app.env.clone().unwrap_or_default(),
+                            path,
+                            name,
+                        },
+                    });
+                }
+                Some(BrowserItem::Folder(_)) | None => {
+                    app.status = Some("select a secret to delete".to_string());
+                }
+            }
+            vec![]
+        }
+
+        // ---- delete current secret (SecretDetail only) ----
+        KeyCode::Char('d') if app.screen == Screen::SecretDetail => {
+            if let Some(s) = &app.detail_secret {
+                let name = s.name.clone();
+                let path = s.path.clone();
+                app.confirm = Some(ConfirmState {
+                    prompt: format!("Delete secret '{name}'? (y/N)"),
+                    action: ConfirmAction::DeleteSecret {
+                        project: app.project.clone().unwrap_or_default(),
+                        env: app.env.clone().unwrap_or_default(),
+                        path,
+                        name,
+                    },
+                });
+            }
+            vec![]
+        }
+
+        // ---- restore selected version (SecretDetail only) ----
+        KeyCode::Char('u') if app.screen == Screen::SecretDetail => {
+            let secret_info = app
+                .detail_secret
+                .as_ref()
+                .map(|s| (s.name.clone(), s.path.clone()));
+            let version = app.detail_versions.get(app.selected).map(|v| v.version);
+            if let (Some((name, path)), Some(version)) = (secret_info, version) {
+                app.confirm = Some(ConfirmState {
+                    prompt: format!("Restore '{name}' to version {version}? (y/N)"),
+                    action: ConfirmAction::RestoreVersion {
+                        project: app.project.clone().unwrap_or_default(),
+                        env: app.env.clone().unwrap_or_default(),
+                        path,
+                        name,
+                        version,
+                    },
+                });
+            }
+            vec![]
+        }
+
         // ---- Audit pagination ----
         KeyCode::Char('n') if app.screen == Screen::Audit => {
             app.audit_offset += app.audit_limit;
@@ -387,6 +464,56 @@ fn submit_input(app: &mut App) -> Vec<Cmd> {
                 name,
             }]
         }
+    }
+}
+
+/// Handle `y` inside the confirm overlay: take the pending action, clear the overlay,
+/// and emit the appropriate `Cmd`.
+///
+/// Pure — no I/O; returns `Cmd`s for the runtime to execute.
+fn submit_confirm(app: &mut App) -> Vec<Cmd> {
+    let Some(state) = app.confirm.take() else {
+        return vec![];
+    };
+    app.loading = true;
+    app.status = None;
+    match state.action {
+        ConfirmAction::DeleteSecret {
+            project,
+            env,
+            path,
+            name,
+        } => {
+            // Deleting the secret we're viewing: leave the (now-dead) detail
+            // screen so the post-delete refresh reloads the Browser instead of
+            // 404-ing on LoadSecretDetail for the deleted secret.
+            if app.screen == Screen::SecretDetail {
+                app.screen = Screen::Browser;
+                app.detail_secret = None;
+                app.detail_versions.clear();
+                app.clear_reveal();
+                app.selected = 0;
+            }
+            vec![Cmd::DeleteSecret {
+                project,
+                env,
+                path,
+                name,
+            }]
+        }
+        ConfirmAction::RestoreVersion {
+            project,
+            env,
+            path,
+            name,
+            version,
+        } => vec![Cmd::RestoreVersion {
+            project,
+            env,
+            path,
+            name,
+            version,
+        }],
     }
 }
 
@@ -1581,6 +1708,256 @@ mod tests {
         assert!(
             !debug_str.contains("topsecret"),
             "Debug must not contain the secret buffer text; got: {debug_str}"
+        );
+    }
+
+    // ---- confirm overlay tests (5.B.2) ----
+
+    #[test]
+    fn d_on_browser_with_secret_opens_delete_confirm() {
+        use crate::model::ConfirmAction;
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.browser_items = vec![BrowserItem::Secret(secret("API_KEY"))];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('d')));
+
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        let confirm = app.confirm.expect("confirm must be open");
+        assert!(
+            matches!(
+                &confirm.action,
+                ConfirmAction::DeleteSecret { name, .. } if name == "API_KEY"
+            ),
+            "action must be DeleteSecret for API_KEY"
+        );
+    }
+
+    #[test]
+    fn d_on_browser_with_folder_sets_status_no_confirm() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.browser_items = vec![BrowserItem::Folder(folder("config", "/config"))];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('d')));
+
+        assert!(cmds.is_empty(), "no Cmd on folder selection");
+        assert!(app.confirm.is_none(), "confirm must NOT open for folders");
+        assert!(app.status.is_some(), "status must be set to hint");
+    }
+
+    #[test]
+    fn confirm_y_emits_delete_secret_cmd_and_clears_confirm() {
+        use crate::model::{ConfirmAction, ConfirmState};
+        let mut app = App::new();
+        app.confirm = Some(ConfirmState {
+            prompt: "Delete 'API_KEY'? (y/N)".to_string(),
+            action: ConfirmAction::DeleteSecret {
+                project: "proj".to_string(),
+                env: "prod".to_string(),
+                path: "/".to_string(),
+                name: "API_KEY".to_string(),
+            },
+        });
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+
+        assert!(app.confirm.is_none(), "confirm must be cleared after y");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::DeleteSecret { name, .. } if name == "API_KEY"),
+            "must emit DeleteSecret, got: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn confirm_n_cancels_no_cmd() {
+        use crate::model::{ConfirmAction, ConfirmState};
+        let mut app = App::new();
+        app.confirm = Some(ConfirmState {
+            prompt: "Delete 'X'? (y/N)".to_string(),
+            action: ConfirmAction::DeleteSecret {
+                project: "p".to_string(),
+                env: "e".to_string(),
+                path: "/".to_string(),
+                name: "X".to_string(),
+            },
+        });
+
+        let cmds = update(&mut app, key(KeyCode::Char('n')));
+
+        assert!(app.confirm.is_none(), "confirm must be cleared after n");
+        assert!(cmds.is_empty(), "n must emit no Cmd");
+    }
+
+    #[test]
+    fn confirm_esc_cancels_no_cmd() {
+        use crate::model::{ConfirmAction, ConfirmState};
+        let mut app = App::new();
+        app.confirm = Some(ConfirmState {
+            prompt: "Delete 'X'? (y/N)".to_string(),
+            action: ConfirmAction::DeleteSecret {
+                project: "p".to_string(),
+                env: "e".to_string(),
+                path: "/".to_string(),
+                name: "X".to_string(),
+            },
+        });
+
+        let cmds = update(&mut app, key(KeyCode::Esc));
+
+        assert!(app.confirm.is_none(), "confirm must be cleared on Esc");
+        assert!(cmds.is_empty(), "Esc must emit no Cmd");
+    }
+
+    #[test]
+    fn while_confirm_open_q_does_not_quit_j_does_not_move() {
+        use crate::model::{ConfirmAction, ConfirmState};
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.projects = vec![project("a"), project("b")];
+        app.confirm = Some(ConfirmState {
+            prompt: "Delete? (y/N)".to_string(),
+            action: ConfirmAction::DeleteSecret {
+                project: "p".to_string(),
+                env: "e".to_string(),
+                path: "/".to_string(),
+                name: "K".to_string(),
+            },
+        });
+
+        // 'q' must NOT quit
+        update(&mut app, key(KeyCode::Char('q')));
+        assert!(!app.should_quit, "'q' must not quit while confirm is open");
+
+        // 'j' must NOT move selection
+        let sel_before = app.selected;
+        update(&mut app, key(KeyCode::Char('j')));
+        assert_eq!(
+            app.selected, sel_before,
+            "'j' must not move selection while confirm is open"
+        );
+
+        // confirm still open
+        assert!(app.confirm.is_some());
+    }
+
+    #[test]
+    fn d_on_secret_detail_opens_delete_confirm_using_secret_path() {
+        use crate::model::ConfirmAction;
+        let mut s = secret("DB_PASS");
+        s.path = "/db".to_string(); // non-root path on the secret itself
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.detail_secret = Some(s);
+
+        let cmds = update(&mut app, key(KeyCode::Char('d')));
+
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        let confirm = app.confirm.expect("confirm must be open");
+        assert!(
+            matches!(
+                &confirm.action,
+                ConfirmAction::DeleteSecret { name, path, .. }
+                    if name == "DB_PASS" && path == "/db"
+            ),
+            "action must use secret's own path, got: {:?}",
+            confirm.action
+        );
+    }
+
+    #[test]
+    fn confirm_delete_on_secret_detail_navigates_back_to_browser() {
+        // Deleting the secret being viewed must leave the (now-dead) detail
+        // screen so the post-delete refresh reloads the Browser, not a 404.
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.detail_secret = Some(secret("API_KEY"));
+        app.detail_versions = vec![version(1)];
+        app.reveal = Some("plaintext".to_string());
+
+        // 'd' opens confirm, 'y' confirms.
+        update(&mut app, key(KeyCode::Char('d')));
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+
+        assert!(
+            matches!(&cmds[0], Cmd::DeleteSecret { name, .. } if name == "API_KEY"),
+            "must emit DeleteSecret, got: {:?}",
+            cmds
+        );
+        assert_eq!(
+            app.screen,
+            Screen::Browser,
+            "must navigate back to Browser after deleting viewed secret"
+        );
+        assert!(
+            app.detail_secret.is_none(),
+            "detail_secret must be cleared after delete"
+        );
+        assert!(
+            app.detail_versions.is_empty(),
+            "detail_versions must be cleared after delete"
+        );
+        assert!(app.reveal.is_none(), "reveal must be cleared after delete");
+    }
+
+    #[test]
+    fn u_on_secret_detail_with_version_opens_restore_confirm_and_y_emits_cmd() {
+        use crate::model::ConfirmAction;
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.detail_secret = Some(secret("API_KEY"));
+        app.detail_versions = vec![version(3), version(2), version(1)];
+        app.selected = 0; // selects version 3
+
+        // 'u' opens confirm
+        let cmds = update(&mut app, key(KeyCode::Char('u')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        assert!(
+            app.confirm.is_some(),
+            "confirm must be open after 'u' with versions"
+        );
+        assert!(
+            matches!(
+                &app.confirm.as_ref().unwrap().action,
+                ConfirmAction::RestoreVersion { version: 3, .. }
+            ),
+            "action must be RestoreVersion v3"
+        );
+
+        // 'y' emits Cmd::RestoreVersion
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert!(app.confirm.is_none(), "confirm cleared after y");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::RestoreVersion { version: 3, name, .. } if name == "API_KEY"),
+            "must emit RestoreVersion v3, got: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn u_on_secret_detail_with_empty_versions_is_noop() {
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.detail_secret = Some(secret("API_KEY"));
+        app.detail_versions = vec![]; // empty
+
+        let cmds = update(&mut app, key(KeyCode::Char('u')));
+
+        assert!(cmds.is_empty(), "no Cmd emitted with empty versions");
+        assert!(
+            app.confirm.is_none(),
+            "confirm must NOT open with empty versions"
         );
     }
 }

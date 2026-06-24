@@ -9,7 +9,7 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap},
 };
 
-use crate::model::{App, BrowserItem, InputState, RevealMode, Screen};
+use crate::model::{App, BrowserItem, ConfirmState, InputState, RevealMode, Screen};
 
 // ---------------------------------------------------------------------------
 // Top-level entry point
@@ -49,6 +49,9 @@ pub fn view(app: &App, frame: &mut Frame) {
     }
     if let Some(ref input) = app.input {
         render_input_overlay(frame, area, input);
+    }
+    if let Some(ref confirm) = app.confirm {
+        render_confirm_overlay(frame, area, confirm);
     }
 }
 
@@ -540,10 +543,10 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
                 " j/k move  Enter/l select  h/Esc back  / filter  a audit  e feed  ?  help  q quit "
             }
             Screen::Browser => {
-                " j/k move  Enter/l select  h/Esc back  n:new  N:folder  / filter  a audit  e feed  ?  help  q quit "
+                " j/k move  Enter/l select  h/Esc back  n:new  N:folder  d:del  / filter  a audit  e feed  ?  help  q quit "
             }
             Screen::SecretDetail => {
-                " j/k move  r reveal  i mode  s:set  h/Esc back  a audit  e feed  ?  help  q quit "
+                " j/k move  r reveal  i mode  s:set  d:del  u:restore  h/Esc back  a audit  e feed  ?  help  q quit "
             }
             Screen::Audit => {
                 " j/k move  n next  p prev  h/Esc back  / filter  e feed  ?  help  q quit "
@@ -582,7 +585,7 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 fn render_help_overlay(frame: &mut Frame, area: Rect) {
     // Centre a popup.
     let popup_width = 58u16.min(area.width.saturating_sub(4));
-    let popup_height = 28u16.min(area.height.saturating_sub(4));
+    let popup_height = 32u16.min(area.height.saturating_sub(4));
     let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
     let popup_area = Rect::new(x, y, popup_width, popup_height);
@@ -631,6 +634,14 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
         Line::from(vec![
             Span::styled("  s", Style::default().fg(Color::Cyan)),
             Span::raw("                  Set / edit value  (Secret Detail)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  d", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Delete secret  (Browser / Secret Detail)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  u", Style::default().fg(Color::Cyan)),
+            Span::raw("                  Restore selected version  (Secret Detail)"),
         ]),
         Line::from(""),
         Line::from(" Secret Detail ".bold()),
@@ -734,6 +745,51 @@ fn render_input_overlay(frame: &mut Frame, area: Rect, input: &InputState) {
                 .title(format!(" {} ", input.prompt))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::Cyan)),
+        )
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(para, popup_area);
+}
+
+// ---------------------------------------------------------------------------
+// Confirm overlay
+// ---------------------------------------------------------------------------
+
+/// Render a yes/no confirmation overlay for destructive actions.
+///
+/// Mirrors `render_input_overlay`: clear the background, then draw a small
+/// centred popup with the prompt and `y confirm   n/Esc cancel` footer.
+/// Uses a red border to signal the destructive nature of the action.
+fn render_confirm_overlay(frame: &mut Frame, area: Rect, confirm: &ConfirmState) {
+    let popup_width = 58u16.min(area.width.saturating_sub(4));
+    let popup_height = 5u16.min(area.height.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
+    let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
+    let popup_area = Rect::new(x, y, popup_width, popup_height);
+
+    frame.render_widget(Clear, popup_area);
+
+    let text = vec![
+        Line::from(vec![
+            Span::styled("  ", Style::default()),
+            Span::styled(
+                confirm.prompt.clone(),
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            ),
+        ]),
+        Line::from(""),
+        Line::from(Span::styled(
+            "  y confirm   n/Esc cancel",
+            Style::default().fg(Color::DarkGray),
+        )),
+    ];
+
+    let para = Paragraph::new(text)
+        .block(
+            Block::default()
+                .title(" Confirm ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Red)),
         )
         .wrap(Wrap { trim: false });
 

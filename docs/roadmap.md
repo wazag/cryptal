@@ -70,4 +70,5 @@ Phase 2 is complete. All items have been shipped.
 |---|---|---|
 | 5.A.1 | TUI skeleton (`cryptal-tui`): crossterm + ratatui event loop, project/env/browser navigation | Done |
 | 5.A.2 | Secret detail screen (on-demand reveal, reveal mode cycling), Audit screen, live SSE feed, filter | Done |
-| 5.B | TUI write surface: create/update/delete secrets, import management | Planned |
+| 5.B | TUI write surface: set/edit secrets, create folder, delete, restore version | Done |
+| 5.C | TUI admin surfaces: members, tokens, identities, rotation, dynamic-secret providers | Planned |

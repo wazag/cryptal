@@ -138,6 +138,35 @@ impl std::fmt::Debug for InputState {
 }
 
 // ---------------------------------------------------------------------------
+// Confirm overlay
+// ---------------------------------------------------------------------------
+
+/// Which destructive action is pending confirmation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ConfirmAction {
+    DeleteSecret {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+    },
+    RestoreVersion {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+        version: i64,
+    },
+}
+
+/// Active confirm overlay state; `None` on `App` means no overlay is open.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfirmState {
+    pub prompt: String,
+    pub action: ConfirmAction,
+}
+
+// ---------------------------------------------------------------------------
 // Commands (output of update — async work for the runtime)
 // ---------------------------------------------------------------------------
 
@@ -193,6 +222,21 @@ pub enum Cmd {
         env: String,
         parent_path: String,
         name: String,
+    },
+    /// Delete a secret.
+    DeleteSecret {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+    },
+    /// Restore a secret to a prior version.
+    RestoreVersion {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+        version: i64,
     },
 }
 
@@ -269,6 +313,32 @@ impl std::fmt::Debug for Cmd {
                 .field("env", env)
                 .field("parent_path", parent_path)
                 .field("name", name)
+                .finish(),
+            Cmd::DeleteSecret {
+                project,
+                env,
+                path,
+                name,
+            } => f
+                .debug_struct("DeleteSecret")
+                .field("project", project)
+                .field("env", env)
+                .field("path", path)
+                .field("name", name)
+                .finish(),
+            Cmd::RestoreVersion {
+                project,
+                env,
+                path,
+                name,
+                version,
+            } => f
+                .debug_struct("RestoreVersion")
+                .field("project", project)
+                .field("env", env)
+                .field("path", path)
+                .field("name", name)
+                .field("version", version)
                 .finish(),
         }
     }
@@ -347,6 +417,11 @@ pub struct App {
     // --- input overlay ---
     /// Active text-input overlay; `None` means no overlay is open.
     pub input: Option<InputState>,
+
+    // --- confirm overlay ---
+    /// Active confirm overlay (yes/no gate for destructive actions); `None` means
+    /// no overlay is open.
+    pub confirm: Option<ConfirmState>,
 }
 
 impl App {
@@ -378,6 +453,7 @@ impl App {
             filter_input_mode: false,
             changed_hint: false,
             input: None,
+            confirm: None,
         }
     }
 
@@ -489,6 +565,7 @@ impl std::fmt::Debug for App {
             // `InputState`'s own Debug redacts the buffer when `secret=true`,
             // so delegating to it is sufficient to keep the plaintext out.
             .field("input", &self.input)
+            .field("confirm", &self.confirm)
             .finish_non_exhaustive()
     }
 }
@@ -532,5 +609,68 @@ mod tests {
             !debug_str.contains("<redacted>"),
             "No redaction marker when reveal is None"
         );
+    }
+
+    #[test]
+    fn confirm_state_debug_shows_action_fields() {
+        let cs = ConfirmState {
+            prompt: "Delete 'KEY'? (y/N)".to_string(),
+            action: ConfirmAction::DeleteSecret {
+                project: "proj".to_string(),
+                env: "prod".to_string(),
+                path: "/".to_string(),
+                name: "KEY".to_string(),
+            },
+        };
+        let s = format!("{cs:?}");
+        // All fields must be visible (no secret data in confirm).
+        assert!(s.contains("DeleteSecret"));
+        assert!(s.contains("KEY"));
+    }
+
+    #[test]
+    fn app_debug_includes_confirm_field() {
+        let mut app = App::new();
+        app.confirm = Some(ConfirmState {
+            prompt: "Delete 'X'? (y/N)".to_string(),
+            action: ConfirmAction::DeleteSecret {
+                project: "p".to_string(),
+                env: "e".to_string(),
+                path: "/".to_string(),
+                name: "X".to_string(),
+            },
+        });
+        let s = format!("{app:?}");
+        assert!(
+            s.contains("confirm"),
+            "App Debug must include the confirm field"
+        );
+    }
+
+    #[test]
+    fn cmd_delete_secret_debug_shows_all_fields() {
+        let cmd = Cmd::DeleteSecret {
+            project: "proj".to_string(),
+            env: "prod".to_string(),
+            path: "/".to_string(),
+            name: "MY_KEY".to_string(),
+        };
+        let s = format!("{cmd:?}");
+        assert!(s.contains("DeleteSecret"));
+        assert!(s.contains("MY_KEY"));
+    }
+
+    #[test]
+    fn cmd_restore_version_debug_shows_version() {
+        let cmd = Cmd::RestoreVersion {
+            project: "proj".to_string(),
+            env: "prod".to_string(),
+            path: "/".to_string(),
+            name: "MY_KEY".to_string(),
+            version: 3,
+        };
+        let s = format!("{cmd:?}");
+        assert!(s.contains("RestoreVersion"));
+        assert!(s.contains('3'));
     }
 }
