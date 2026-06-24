@@ -1,8 +1,8 @@
 //! Pure application state — no I/O, fully unit-testable.
 
 use cryptal_proto::{
-    AuditEventDto, EnvironmentDto, FolderDto, ProjectDto, SecretDto, SecretVersionMetaDto,
-    ServerEvent,
+    AuditEventDto, EnvironmentDto, FolderDto, IdentityDto, ProjectDto, RoleAssignmentDto,
+    RotationStatusResponse, SecretDto, SecretVersionMetaDto, ServerEvent,
 };
 
 // ---------------------------------------------------------------------------
@@ -33,7 +33,22 @@ pub enum Screen {
     SecretDetail,
     /// Audit event log.
     Audit,
+    /// Admin hub menu — entry point for admin sub-screens.
+    Admin,
+    /// Role-assignment / member listing.
+    Members,
+    /// Identity listing.
+    Identities,
+    /// Key-rotation status (KMS + root).
+    Rotation,
 }
+
+// ---------------------------------------------------------------------------
+// Admin hub
+// ---------------------------------------------------------------------------
+
+/// Admin hub menu entries, in display order.  5.C.2 will append more.
+pub const ADMIN_MENU: &[&str] = &["Members", "Identities", "Rotation"];
 
 // ---------------------------------------------------------------------------
 // Loaded payload
@@ -58,6 +73,12 @@ pub enum Loaded {
     Reveal(String),
     /// Audit event listing.
     Audit(Vec<AuditEventDto>),
+    /// Role-assignment / member listing.
+    Members(Vec<RoleAssignmentDto>),
+    /// Identity listing.
+    Identities(Vec<IdentityDto>),
+    /// Key-rotation status.
+    Rotation(RotationStatusResponse),
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +259,12 @@ pub enum Cmd {
         name: String,
         version: i64,
     },
+    /// Fetch role assignments (members).  `project` is `None` for instance-scope.
+    LoadMembers { project: Option<String> },
+    /// Fetch identity listing.
+    LoadIdentities,
+    /// Fetch key-rotation status.
+    LoadRotation,
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -340,6 +367,12 @@ impl std::fmt::Debug for Cmd {
                 .field("name", name)
                 .field("version", version)
                 .finish(),
+            Cmd::LoadMembers { project } => f
+                .debug_struct("LoadMembers")
+                .field("project", project)
+                .finish(),
+            Cmd::LoadIdentities => write!(f, "LoadIdentities"),
+            Cmd::LoadRotation => write!(f, "LoadRotation"),
         }
     }
 }
@@ -422,6 +455,14 @@ pub struct App {
     /// Active confirm overlay (yes/no gate for destructive actions); `None` means
     /// no overlay is open.
     pub confirm: Option<ConfirmState>,
+
+    // --- admin screens ---
+    /// Role-assignment listing (Members screen).
+    pub members: Vec<RoleAssignmentDto>,
+    /// Identity listing (Identities screen).
+    pub identities: Vec<IdentityDto>,
+    /// Key-rotation status (Rotation screen); `None` until first load.
+    pub rotation: Option<RotationStatusResponse>,
 }
 
 impl App {
@@ -454,6 +495,9 @@ impl App {
             changed_hint: false,
             input: None,
             confirm: None,
+            members: Vec::new(),
+            identities: Vec::new(),
+            rotation: None,
         }
     }
 
@@ -485,6 +529,10 @@ impl App {
             Screen::Browser => self.browser_items.len(),
             Screen::SecretDetail => self.detail_versions.len(),
             Screen::Audit => self.audit_events.len(),
+            Screen::Admin => ADMIN_MENU.len(),
+            Screen::Members => self.members.len(),
+            Screen::Identities => self.identities.len(),
+            Screen::Rotation => 2, // kms + root rows
         }
     }
 
@@ -566,6 +614,10 @@ impl std::fmt::Debug for App {
             // so delegating to it is sufficient to keep the plaintext out.
             .field("input", &self.input)
             .field("confirm", &self.confirm)
+            // Admin data: non-sensitive metadata; include for completeness.
+            .field("members", &self.members)
+            .field("identities", &self.identities)
+            .field("rotation", &self.rotation)
             .finish_non_exhaustive()
     }
 }

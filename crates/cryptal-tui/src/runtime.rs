@@ -342,6 +342,21 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
                 Err(e) => Msg::Failed(format!("restore version: {e}")),
             }
         }
+
+        Cmd::LoadMembers { project } => match client.list_members(project.as_deref()).await {
+            Ok(resp) => Msg::Loaded(Loaded::Members(resp.members)),
+            Err(e) => Msg::Failed(format!("load members: {e}")),
+        },
+
+        Cmd::LoadIdentities => match client.list_identities().await {
+            Ok(resp) => Msg::Loaded(Loaded::Identities(resp.identities)),
+            Err(e) => Msg::Failed(format!("load identities: {e}")),
+        },
+
+        Cmd::LoadRotation => match client.rotation_status().await {
+            Ok(resp) => Msg::Loaded(Loaded::Rotation(resp)),
+            Err(e) => Msg::Failed(format!("load rotation status: {e}")),
+        },
     }
 }
 
