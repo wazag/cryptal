@@ -14,7 +14,7 @@ use tokio::time::interval;
 use cryptal_client::Client;
 use cryptal_proto::{SecretDto, SecretWithValueDto, ServerEvent};
 
-use crate::model::{App, Cmd, Loaded, Msg, RevealMode};
+use crate::model::{App, Cmd, Loaded, Msg, RevealMode, SecretOnce};
 use crate::update::update;
 use crate::view::view;
 
@@ -377,6 +377,173 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
                 (_, Err(e)) => Msg::Failed(format!("load dynamic leases: {e}")),
             }
         }
+
+        Cmd::CreateIdentity { name, kind } => match client.create_identity(&name, &kind).await {
+            Ok(id) => Msg::Saved(format!("created identity {}", id.name)),
+            Err(e) => Msg::Failed(format!("create identity: {e}")),
+        },
+
+        Cmd::DeleteIdentity { id } => match client.delete_identity(&id).await {
+            Ok(()) => Msg::Saved(format!("deleted identity {id}")),
+            Err(e) => Msg::Failed(format!("delete identity: {e}")),
+        },
+
+        Cmd::AssignMember {
+            project,
+            identity_id,
+            role,
+        } => match client
+            .assign_member(project.as_deref(), &identity_id, &role)
+            .await
+        {
+            Ok(_) => Msg::Saved(format!("assigned {role} to {identity_id}")),
+            Err(e) => Msg::Failed(format!("assign member: {e}")),
+        },
+
+        Cmd::RemoveMember {
+            project,
+            identity_id,
+            role,
+        } => match client
+            .remove_member(project.as_deref(), &identity_id, Some(&role))
+            .await
+        {
+            Ok(()) => Msg::Saved(format!("removed {role} from {identity_id}")),
+            Err(e) => Msg::Failed(format!("remove member: {e}")),
+        },
+
+        Cmd::MintToken {
+            identity_id,
+            scope,
+            expires_days,
+        } => {
+            // Convert days → absolute epoch-ms.  Clock read is allowed in runtime.
+            let expires_at = expires_days.map(|d| {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|dur| dur.as_millis() as i64)
+                    .unwrap_or(0);
+                now_ms + d * 86_400_000
+            });
+            match client.mint_token(&identity_id, &scope, expires_at).await {
+                Ok(resp) => {
+                    // resp.token flows ONLY into SecretOnce.value — never into
+                    // a Saved/Failed string, a log, or the extra vec.
+                    Msg::SecretMinted(SecretOnce {
+                        title: "Access token minted".into(),
+                        label: "token".into(),
+                        value: resp.token,
+                        extra: vec![
+                            ("id".into(), resp.meta.id),
+                            ("scope".into(), resp.meta.scope.join(",")),
+                            (
+                                "expires".into(),
+                                resp.meta
+                                    .expires_at
+                                    .map(|e| e.to_string())
+                                    .unwrap_or_else(|| "never".into()),
+                            ),
+                        ],
+                    })
+                }
+                Err(e) => Msg::Failed(format!("mint token: {e}")),
+            }
+        }
+
+        Cmd::RevokeToken { token_id } => match client.revoke_token(&token_id).await {
+            Ok(()) => Msg::Saved(format!("revoked token {token_id}")),
+            Err(e) => Msg::Failed(format!("revoke token: {e}")),
+        },
+
+        Cmd::PutProvider {
+            project,
+            name,
+            kind,
+            ttl,
+            dsn,
+            creation_sql,
+            revocation_sql,
+        } => {
+            match client
+                .dynamic_put_provider(
+                    &project,
+                    &name,
+                    &kind,
+                    ttl,
+                    &dsn,
+                    creation_sql.as_deref(),
+                    revocation_sql.as_deref(),
+                )
+                .await
+            {
+                // Drop returned ProviderConfigView; never echo dsn/sql in status.
+                Ok(_) => Msg::Saved(format!("saved provider {name}")),
+                Err(e) => Msg::Failed(format!("put provider: {e}")),
+            }
+        }
+
+        Cmd::DeleteProvider { project, name } => {
+            match client.dynamic_delete_provider(&project, &name).await {
+                Ok(()) => Msg::Saved(format!("deleted provider {name}")),
+                Err(e) => Msg::Failed(format!("delete provider: {e}")),
+            }
+        }
+
+        Cmd::IssueCreds {
+            project,
+            provider,
+            ttl,
+        } => match client.dynamic_issue_creds(&project, &provider, ttl).await {
+            Ok(resp) => Msg::SecretMinted(SecretOnce {
+                title: "Dynamic credentials issued".into(),
+                label: "password".into(),
+                // password flows ONLY into SecretOnce.value — never into extra, Saved, Failed, or logs.
+                value: resp.password,
+                extra: vec![
+                    ("username".into(), resp.username),
+                    ("expires".into(), resp.expires_at.to_string()),
+                ],
+            }),
+            Err(e) => Msg::Failed(format!("issue creds: {e}")),
+        },
+
+        Cmd::RevokeLease { project, lease_id } => {
+            match client.dynamic_revoke_lease(&project, &lease_id).await {
+                Ok(()) => Msg::Saved(format!("revoked lease {lease_id}")),
+                Err(e) => Msg::Failed(format!("revoke lease: {e}")),
+            }
+        }
+
+        Cmd::RotateKmsKey => match client.rotate_kms_key().await {
+            Ok(resp) => Msg::Saved(format!("re-wrapped {} project DEKs", resp.rotated_projects)),
+            Err(e) => Msg::Failed(format!("rotate kms: {e}")),
+        },
+
+        Cmd::RotateRootKey => match client.rotate_root_key(None).await {
+            Ok(resp) => {
+                if resp.persisted {
+                    Msg::Saved("root key rotated and persisted to root.key".into())
+                } else {
+                    match resp.new_root_key {
+                        Some(key) => {
+                            // key flows ONLY into SecretOnce.value — never into
+                            // a Saved/Failed string, a log, or the extra vec.
+                            Msg::SecretMinted(SecretOnce {
+                                title: "New root key — SAVE NOW".into(),
+                                label: "root key".into(),
+                                value: key,
+                                extra: vec![
+                                    ("persisted".into(), "false".into()),
+                                    ("action".into(), "set CRYPTAL_ROOT_KEY and restart".into()),
+                                ],
+                            })
+                        }
+                        None => Msg::Saved("root key rotated".into()),
+                    }
+                }
+            }
+            Err(e) => Msg::Failed(format!("rotate root key: {e}")),
+        },
     }
 }
 

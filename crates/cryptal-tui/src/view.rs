@@ -9,7 +9,10 @@ use ratatui::{
     widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap},
 };
 
-use crate::model::{ADMIN_MENU, App, BrowserItem, ConfirmState, InputState, RevealMode, Screen};
+use crate::model::{
+    ADMIN_MENU, App, BrowserItem, ConfirmState, DynFocus, FieldKind, FormState, InputState,
+    RevealMode, Screen, SecretOnce,
+};
 
 // ---------------------------------------------------------------------------
 // Top-level entry point
@@ -47,11 +50,19 @@ pub fn view(app: &App, frame: &mut Frame) {
     if app.show_help {
         render_help_overlay(frame, area);
     }
+    if let Some(ref form) = app.form {
+        render_form_overlay(frame, area, form);
+    }
     if let Some(ref input) = app.input {
         render_input_overlay(frame, area, input);
     }
     if let Some(ref confirm) = app.confirm {
         render_confirm_overlay(frame, area, confirm);
+    }
+    // secret_once is drawn LAST (topmost) so a freshly-minted secret is always
+    // visible and copyable, regardless of any other overlay that might be open.
+    if let Some(ref secret) = app.secret_once {
+        render_secret_once_overlay(frame, area, secret);
     }
 }
 
@@ -791,6 +802,8 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
     let chunks =
         Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).split(area);
 
+    let providers_focused = app.dyn_focus == DynFocus::Providers;
+
     // --- Providers table ---
     let provider_rows: Vec<Row> = app
         .dyn_providers
@@ -802,11 +815,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let provider_title = format!(" Providers ({}) ", app.dyn_providers.len());
+    let provider_title = if providers_focused {
+        format!(" ▸ Providers ({}) ", app.dyn_providers.len())
+    } else {
+        format!(" Providers ({}) ", app.dyn_providers.len())
+    };
+    let provider_border_color = if providers_focused {
+        Color::LightBlue
+    } else {
+        Color::DarkGray
+    };
     let provider_block = Block::default()
         .title(provider_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::LightBlue));
+        .border_style(Style::default().fg(provider_border_color));
 
     let provider_table = Table::new(
         provider_rows,
@@ -821,9 +843,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         Row::new(["NAME", "KIND", "DEFAULT TTL", "UPDATED"])
             .style(Style::default().bold().fg(Color::White)),
     )
-    .block(provider_block);
+    .block(provider_block)
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::LightBlue)
+            .fg(Color::Black)
+            .add_modifier(Modifier::BOLD),
+    );
 
-    frame.render_widget(provider_table, chunks[0]);
+    if providers_focused {
+        let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
+        frame.render_stateful_widget(provider_table, chunks[0], &mut state);
+    } else {
+        frame.render_widget(provider_table, chunks[0]);
+    }
 
     // --- Leases table ---
     let lease_rows: Vec<Row> = app
@@ -846,11 +879,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let lease_title = format!(" Leases ({}) ", app.dyn_leases.len());
+    let lease_title = if !providers_focused {
+        format!(" ▸ Leases ({}) ", app.dyn_leases.len())
+    } else {
+        format!(" Leases ({}) ", app.dyn_leases.len())
+    };
+    let lease_border_color = if !providers_focused {
+        Color::LightBlue
+    } else {
+        Color::DarkGray
+    };
     let lease_block = Block::default()
         .title(lease_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::LightBlue));
+        .border_style(Style::default().fg(lease_border_color));
 
     let lease_table = Table::new(
         lease_rows,
@@ -866,9 +908,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         Row::new(["ID", "USERNAME", "CREATED", "EXPIRES", "REVOKED"])
             .style(Style::default().bold().fg(Color::White)),
     )
-    .block(lease_block);
+    .block(lease_block)
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::LightBlue)
+            .fg(Color::Black)
+            .add_modifier(Modifier::BOLD),
+    );
 
-    frame.render_widget(lease_table, chunks[1]);
+    if !providers_focused {
+        let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
+        frame.render_stateful_widget(lease_table, chunks[1], &mut state);
+    } else {
+        frame.render_widget(lease_table, chunks[1]);
+    }
 }
 
 // ---- Live Feed pane ----
@@ -936,14 +989,21 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
                 " j/k move  n next  p prev  h/Esc back  / filter  e feed  ?  help  q quit "
             }
             Screen::Admin => " j/k move  Enter open  Esc back  e feed  ?  help  q quit ",
-            Screen::Members | Screen::Rotation => {
-                " j/k move  R refresh  Esc back  e feed  ?  help  q quit "
+            Screen::Members => {
+                " j/k move  a:assign  d:remove  R refresh  Esc back  e feed  ?  help  q quit "
+            }
+            Screen::Rotation => {
+                " j/k move  k:rotate-kms  o:rotate-root  R refresh  Esc back  e feed  ?  help  q quit "
             }
             Screen::Identities => {
-                " j/k move  Enter open tokens  R refresh  Esc back  e feed  ?  help  q quit "
+                " j/k move  a:new  d:delete  Enter open tokens  R refresh  Esc back  e feed  ?  help  q quit "
             }
-            Screen::Tokens => " j/k move  R refresh  Esc back  e feed  ?  help  q quit ",
-            Screen::DynamicSecrets => " R refresh  Esc back  e feed  ?  help  q quit ",
+            Screen::Tokens => {
+                " j/k move  a:mint  d:revoke  R refresh  Esc back  e feed  ?  help  q quit "
+            }
+            Screen::DynamicSecrets => {
+                " Tab switch  j/k move  a:provider  i:issue  D:del-provider  x:revoke-lease  R refresh  Esc back  ?  help  q quit "
+            }
         };
         format!("{changed}{base}")
     };
@@ -977,8 +1037,8 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help_overlay(frame: &mut Frame, area: Rect) {
     // Centre a popup.
-    let popup_width = 62u16.min(area.width.saturating_sub(4));
-    let popup_height = 42u16.min(area.height.saturating_sub(4));
+    let popup_width = 66u16.min(area.width.saturating_sub(4));
+    let popup_height = 52u16.min(area.height.saturating_sub(4));
     let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
     let popup_area = Rect::new(x, y, popup_width, popup_height);
@@ -1063,16 +1123,64 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
             Span::raw("                  Toggle live SSE feed"),
         ]),
         Line::from(""),
-        Line::from(" Admin (read-only) ".bold()),
+        Line::from(" Admin ".bold()),
         Line::from(""),
         Line::from(vec![
             Span::styled("  m", Style::default().fg(Color::Cyan)),
             Span::raw("    Hub: Members · Identities · Rotation · Dynamic Secrets"),
         ]),
         Line::from(vec![
+            Span::styled("  a", Style::default().fg(Color::Cyan)),
+            Span::raw(
+                "    Assign member (Members) / New identity (Identities) / Mint token (Tokens)",
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("  d", Style::default().fg(Color::Cyan)),
+            Span::raw(
+                "    Remove member (Members) / Delete identity (Identities) / Revoke token (Tokens)",
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("  k", Style::default().fg(Color::Cyan)),
+            Span::raw("    Rotate KMS key  (Rotation) — re-wraps all project DEKs"),
+        ]),
+        Line::from(vec![
+            Span::styled("  o", Style::default().fg(Color::Cyan)),
+            Span::raw("    Rotate root key  (Rotation) — shown once if env-backed"),
+        ]),
+        Line::from(vec![
             Span::styled("  Enter", Style::default().fg(Color::Cyan)),
             Span::raw(" on identity → view its tokens"),
         ]),
+        Line::from(vec![
+            Span::styled("  Tab", Style::default().fg(Color::Cyan)),
+            Span::raw("  Switch focus Providers ↔ Leases  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  a", Style::default().fg(Color::Cyan)),
+            Span::raw("    Create/update provider  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  i", Style::default().fg(Color::Cyan)),
+            Span::raw("    Issue creds for selected provider  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  D", Style::default().fg(Color::Cyan)),
+            Span::raw("    Delete selected provider  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  x", Style::default().fg(Color::Cyan)),
+            Span::raw("    Revoke selected lease  (Dynamic Secrets, focus=Leases)"),
+        ]),
+        Line::from(Span::styled(
+            "  Minted secrets (token, password, root key) shown once — copy before dismissing",
+            Style::default().fg(Color::Yellow),
+        )),
+        Line::from(Span::styled(
+            "  DSN input redacted in logs; issued password never stored/logged",
+            Style::default().fg(Color::DarkGray),
+        )),
         Line::from(Span::styled(
             "  Dynamic Secrets requires a project context",
             Style::default().fg(Color::DarkGray),
@@ -1202,6 +1310,156 @@ fn render_confirm_overlay(frame: &mut Frame, area: Rect, confirm: &ConfirmState)
                 .title(" Confirm ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::Red)),
+        )
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(para, popup_area);
+}
+
+// ---------------------------------------------------------------------------
+// One-time secret overlay
+// ---------------------------------------------------------------------------
+
+/// Render the one-time secret overlay.
+///
+/// A prominent centered popup with a yellow/green border and a loud footer.
+/// The secret value IS shown on screen so the user can copy it; redaction is
+/// in `Debug`/logs (see `SecretOnce`'s hand-written `Debug`).
+/// The overlay is dismissed (cleared) by any key press in `handle_key`.
+fn render_secret_once_overlay(frame: &mut Frame, area: Rect, s: &SecretOnce) {
+    // Height: title row + label+value + blank + one extra row per extra pair
+    // + blank + footer + borders (2).
+    let extra_count = s.extra.len() as u16;
+    let popup_height = (extra_count + 6).min(area.height.saturating_sub(4));
+    let popup_width = 70u16.min(area.width.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
+    let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
+    let popup_area = Rect::new(x, y, popup_width, popup_height);
+
+    frame.render_widget(Clear, popup_area);
+
+    let mut lines: Vec<Line> = Vec::new();
+
+    // The secret value line — bold + prominent so it is easy to copy.
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("  {}:  ", s.label),
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            s.value.clone(),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
+
+    // Non-secret context rows.
+    for (k, v) in &s.extra {
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {k}:  "), Style::default().fg(Color::DarkGray)),
+            Span::raw(v.clone()),
+        ]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "  copy now — will not be shown again · press any key to dismiss",
+        Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+    )));
+
+    let para = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .title(format!(" {} ", s.title))
+                .borders(Borders::ALL)
+                .border_style(
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
+        )
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(para, popup_area);
+}
+
+// ---------------------------------------------------------------------------
+// Form overlay
+// ---------------------------------------------------------------------------
+
+/// Render a multi-field form overlay.
+///
+/// Centered popup with one rendered row per field. The focused field is
+/// highlighted in cyan-reverse. `Select` fields show `‹ value ›` arrows.
+/// `Text { secret: true }` fields render the value as-is (see security note
+/// in `render_input_overlay`); redaction is in `Debug`/logs, not on screen.
+fn render_form_overlay(frame: &mut Frame, area: Rect, form: &FormState) {
+    // Height: 1 per field + 1 blank + 1 footer + borders (2).
+    let field_count = form.fields.len() as u16;
+    let popup_height = (field_count + 4).min(area.height.saturating_sub(4));
+    let popup_width = 60u16.min(area.width.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
+    let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
+    let popup_area = Rect::new(x, y, popup_width, popup_height);
+
+    frame.render_widget(Clear, popup_area);
+
+    let mut lines: Vec<Line> = Vec::new();
+
+    for (idx, field) in form.fields.iter().enumerate() {
+        let focused = idx == form.focused;
+
+        let value_display = match &field.kind {
+            FieldKind::Select { .. } => format!("‹ {} ›", field.value),
+            FieldKind::Text { .. } => {
+                let mut s = field.value.clone();
+                if focused {
+                    s.push('█'); // cursor
+                }
+                s
+            }
+        };
+
+        let label_span = Span::styled(
+            format!("  {:12} ", field.label),
+            if focused {
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            },
+        );
+        let value_span = Span::styled(
+            value_display,
+            if focused {
+                Style::default()
+                    .bg(Color::Cyan)
+                    .fg(Color::Black)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            },
+        );
+
+        lines.push(Line::from(vec![label_span, value_span]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "  Tab/↑↓ field   ←/→ option   Enter submit   Esc cancel",
+        Style::default().fg(Color::DarkGray),
+    )));
+
+    let para = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .title(format!(" {} ", form.title))
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::Cyan)),
         )
         .wrap(Wrap { trim: false });
 

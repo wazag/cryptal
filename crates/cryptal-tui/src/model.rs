@@ -56,6 +56,19 @@ pub enum Screen {
 pub const ADMIN_MENU: &[&str] = &["Members", "Identities", "Rotation", "Dynamic Secrets"];
 
 // ---------------------------------------------------------------------------
+// Dynamic Secrets focus
+// ---------------------------------------------------------------------------
+
+/// Which of the two stacked tables on the Dynamic Secrets screen has keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynFocus {
+    /// The Providers table is focused.
+    Providers,
+    /// The Leases table is focused.
+    Leases,
+}
+
+// ---------------------------------------------------------------------------
 // Loaded payload
 // ---------------------------------------------------------------------------
 
@@ -97,7 +110,6 @@ pub enum Loaded {
 // Messages (input to update)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
 pub enum Msg {
     Key(crossterm::event::KeyEvent),
     Loaded(Loaded),
@@ -106,10 +118,28 @@ pub enum Msg {
     Event(ServerEvent),
     /// A mutation succeeded; carries a human-readable status line.
     Saved(String),
+    /// A one-time secret was returned by a mutation; open the secret_once overlay.
+    SecretMinted(SecretOnce),
     /// Programmatic quit signal — constructed in tests; reserved for the
     /// runtime to send a clean-shutdown message via its mpsc channel.
     #[allow(dead_code)]
     Quit,
+}
+
+/// Hand-written `Debug` for `Msg` that delegates to `SecretOnce`'s redacting Debug.
+impl std::fmt::Debug for Msg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Msg::Key(k) => f.debug_tuple("Key").field(k).finish(),
+            Msg::Loaded(l) => f.debug_tuple("Loaded").field(l).finish(),
+            Msg::Failed(e) => f.debug_tuple("Failed").field(e).finish(),
+            Msg::Event(e) => f.debug_tuple("Event").field(e).finish(),
+            Msg::Saved(s) => f.debug_tuple("Saved").field(s).finish(),
+            // SecretOnce's own Debug redacts the value.
+            Msg::SecretMinted(s) => f.debug_tuple("SecretMinted").field(s).finish(),
+            Msg::Quit => write!(f, "Quit"),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -190,6 +220,24 @@ pub enum ConfirmAction {
         name: String,
         version: i64,
     },
+    /// Delete an identity by ID.
+    DeleteIdentity { id: String, name: String },
+    /// Remove a role assignment.
+    RemoveMember {
+        project: Option<String>,
+        identity_id: String,
+        role: String,
+    },
+    /// Revoke an access token by ID.
+    RevokeToken { token_id: String },
+    /// Rotate the KMS key (re-wraps all project DEKs).
+    RotateKms,
+    /// Rotate the root key.
+    RotateRoot,
+    /// Delete a dynamic-secret provider.
+    DeleteProvider { project: String, name: String },
+    /// Revoke a dynamic-secret lease.
+    RevokeLease { project: String, lease_id: String },
 }
 
 /// Active confirm overlay state; `None` on `App` means no overlay is open.
@@ -197,6 +245,114 @@ pub enum ConfirmAction {
 pub struct ConfirmState {
     pub prompt: String,
     pub action: ConfirmAction,
+}
+
+// ---------------------------------------------------------------------------
+// Form overlay
+// ---------------------------------------------------------------------------
+
+/// Describes what kind of input a form field accepts.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FieldKind {
+    /// Free text. When `secret` is true, the value is redacted in `Debug`.
+    Text { secret: bool },
+    /// Pick one of a fixed option list. `value` on `FormField` always equals
+    /// one of these options.
+    Select { options: Vec<String> },
+}
+
+/// A single field inside a form overlay.
+pub struct FormField {
+    pub label: String,
+    /// Current text value, or the selected option for `Select`.
+    pub value: String,
+    pub kind: FieldKind,
+    /// When `true`, the field may be left empty on submit.
+    pub optional: bool,
+}
+
+/// Hand-written `Debug` that redacts any `Text { secret: true }` field's value.
+impl std::fmt::Debug for FormField {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let val: &dyn std::fmt::Debug = match &self.kind {
+            FieldKind::Text { secret: true } => &"<redacted>",
+            _ => &self.value,
+        };
+        f.debug_struct("FormField")
+            .field("label", &self.label)
+            .field("value", val)
+            .field("kind", &self.kind)
+            .field("optional", &self.optional)
+            .finish()
+    }
+}
+
+/// What action to perform when the form is submitted.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FormAction {
+    CreateIdentity,
+    /// Scope captured at form-open time.
+    AssignMember {
+        project: Option<String>,
+    },
+    /// Mint an access token for the given identity; scope + expiry captured
+    /// from the form fields on submit.
+    MintToken {
+        identity_id: String,
+    },
+    /// Create or update a dynamic-secret provider.  `project` captured at form-open time.
+    PutProvider {
+        project: String,
+    },
+}
+
+/// Active multi-field form overlay state; `None` on `App` means no form is open.
+pub struct FormState {
+    pub title: String,
+    pub fields: Vec<FormField>,
+    /// Which field currently has keyboard focus.
+    pub focused: usize,
+    pub action: FormAction,
+}
+
+/// Hand-written `Debug` that delegates to `FormField`'s redacting `Debug`.
+impl std::fmt::Debug for FormState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FormState")
+            .field("title", &self.title)
+            .field("fields", &self.fields)
+            .field("focused", &self.focused)
+            .field("action", &self.action)
+            .finish()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// One-time secret overlay
+// ---------------------------------------------------------------------------
+
+/// A secret returned by the daemon that is shown to the user EXACTLY once
+/// (minted access token, issued DB password, env-backed rotated root key).
+/// `value` is redacted in Debug, cleared on dismiss, never logged/persisted.
+pub struct SecretOnce {
+    pub title: String,
+    pub label: String,
+    /// THE one-time secret — only ever lives here, transiently.
+    pub value: String,
+    /// Non-secret context (id, scope, expires, persisted=false…).
+    pub extra: Vec<(String, String)>,
+}
+
+/// Hand-written `Debug` for `SecretOnce` that prints `value` as `"<redacted>"`.
+impl std::fmt::Debug for SecretOnce {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecretOnce")
+            .field("title", &self.title)
+            .field("label", &self.label)
+            .field("value", &"<redacted>")
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -281,6 +437,56 @@ pub enum Cmd {
     LoadTokens { identity_id: String },
     /// Fetch dynamic-secret providers + leases for the given project.
     LoadDynamic { project: String },
+    /// Create a new identity.
+    CreateIdentity { name: String, kind: String },
+    /// Delete an identity.
+    DeleteIdentity { id: String },
+    /// Assign a role to an identity.
+    AssignMember {
+        project: Option<String>,
+        identity_id: String,
+        role: String,
+    },
+    /// Remove a role from an identity.
+    RemoveMember {
+        project: Option<String>,
+        identity_id: String,
+        role: String,
+    },
+    /// Mint an access token for the given identity.
+    /// `expires_days` is the number of days until expiry; runtime converts to
+    /// an absolute epoch-ms timestamp.  `None` means no expiry.
+    MintToken {
+        identity_id: String,
+        scope: Vec<String>,
+        expires_days: Option<i64>,
+    },
+    /// Revoke an access token by ID.
+    RevokeToken { token_id: String },
+    /// Rotate the KMS key (re-wraps all project DEKs).
+    RotateKmsKey,
+    /// Rotate the root key.  Runtime calls `rotate_root_key(None)`.
+    RotateRootKey,
+    /// Create or update a dynamic-secret provider.  `dsn` is redacted in `Debug`.
+    PutProvider {
+        project: String,
+        name: String,
+        kind: String,
+        ttl: i64,
+        dsn: String,
+        creation_sql: Option<String>,
+        revocation_sql: Option<String>,
+    },
+    /// Delete a dynamic-secret provider.
+    DeleteProvider { project: String, name: String },
+    /// Issue credentials from the given dynamic-secret provider.
+    IssueCreds {
+        project: String,
+        provider: String,
+        ttl: Option<i64>,
+    },
+    /// Revoke a dynamic-secret lease.
+    RevokeLease { project: String, lease_id: String },
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -397,6 +603,90 @@ impl std::fmt::Debug for Cmd {
                 .debug_struct("LoadDynamic")
                 .field("project", project)
                 .finish(),
+            Cmd::CreateIdentity { name, kind } => f
+                .debug_struct("CreateIdentity")
+                .field("name", name)
+                .field("kind", kind)
+                .finish(),
+            Cmd::DeleteIdentity { id } => f.debug_struct("DeleteIdentity").field("id", id).finish(),
+            Cmd::AssignMember {
+                project,
+                identity_id,
+                role,
+            } => f
+                .debug_struct("AssignMember")
+                .field("project", project)
+                .field("identity_id", identity_id)
+                .field("role", role)
+                .finish(),
+            Cmd::RemoveMember {
+                project,
+                identity_id,
+                role,
+            } => f
+                .debug_struct("RemoveMember")
+                .field("project", project)
+                .field("identity_id", identity_id)
+                .field("role", role)
+                .finish(),
+            // None of MintToken/RevokeToken/RotateKmsKey/RotateRootKey carry
+            // an input secret — the SECRETS come back in the RESPONSE, not the
+            // Cmd — so all fields can be printed normally.
+            Cmd::MintToken {
+                identity_id,
+                scope,
+                expires_days,
+            } => f
+                .debug_struct("MintToken")
+                .field("identity_id", identity_id)
+                .field("scope", scope)
+                .field("expires_days", expires_days)
+                .finish(),
+            Cmd::RevokeToken { token_id } => f
+                .debug_struct("RevokeToken")
+                .field("token_id", token_id)
+                .finish(),
+            Cmd::RotateKmsKey => write!(f, "RotateKmsKey"),
+            Cmd::RotateRootKey => write!(f, "RotateRootKey"),
+            // dsn carries the admin database password — redact it in Debug, mirroring PutSecret.value.
+            Cmd::PutProvider {
+                project,
+                name,
+                kind,
+                ttl,
+                dsn: _,
+                creation_sql,
+                revocation_sql,
+            } => f
+                .debug_struct("PutProvider")
+                .field("project", project)
+                .field("name", name)
+                .field("kind", kind)
+                .field("ttl", ttl)
+                .field("dsn", &"<redacted>")
+                .field("creation_sql", creation_sql)
+                .field("revocation_sql", revocation_sql)
+                .finish(),
+            Cmd::DeleteProvider { project, name } => f
+                .debug_struct("DeleteProvider")
+                .field("project", project)
+                .field("name", name)
+                .finish(),
+            Cmd::IssueCreds {
+                project,
+                provider,
+                ttl,
+            } => f
+                .debug_struct("IssueCreds")
+                .field("project", project)
+                .field("provider", provider)
+                .field("ttl", ttl)
+                .finish(),
+            Cmd::RevokeLease { project, lease_id } => f
+                .debug_struct("RevokeLease")
+                .field("project", project)
+                .field("lease_id", lease_id)
+                .finish(),
         }
     }
 }
@@ -480,6 +770,15 @@ pub struct App {
     /// no overlay is open.
     pub confirm: Option<ConfirmState>,
 
+    // --- form overlay ---
+    /// Active multi-field form overlay; `None` means no form is open.
+    pub form: Option<FormState>,
+
+    // --- one-time secret overlay ---
+    /// A minted secret displayed exactly once; cleared on any key press.
+    /// `SecretOnce`'s own Debug redacts the value.
+    pub secret_once: Option<SecretOnce>,
+
     // --- admin screens ---
     /// Role-assignment listing (Members screen).
     pub members: Vec<RoleAssignmentDto>,
@@ -495,6 +794,8 @@ pub struct App {
     pub dyn_providers: Vec<ProviderConfigView>,
     /// Dynamic-secret lease listing for the DynamicSecrets screen.
     pub dyn_leases: Vec<LeaseView>,
+    /// Which table (Providers or Leases) has keyboard focus on the DynamicSecrets screen.
+    pub dyn_focus: DynFocus,
 }
 
 impl App {
@@ -527,6 +828,8 @@ impl App {
             changed_hint: false,
             input: None,
             confirm: None,
+            form: None,
+            secret_once: None,
             members: Vec::new(),
             identities: Vec::new(),
             rotation: None,
@@ -534,6 +837,7 @@ impl App {
             tokens_identity: None,
             dyn_providers: Vec::new(),
             dyn_leases: Vec::new(),
+            dyn_focus: DynFocus::Providers,
         }
     }
 
@@ -570,7 +874,10 @@ impl App {
             Screen::Identities => self.identities.len(),
             Screen::Rotation => self.rotation.as_ref().map_or(0, |_| 2), // kms + root rows
             Screen::Tokens => self.tokens.len(),
-            Screen::DynamicSecrets => 0, // two stacked read-only tables; no row selection
+            Screen::DynamicSecrets => match self.dyn_focus {
+                DynFocus::Providers => self.dyn_providers.len(),
+                DynFocus::Leases => self.dyn_leases.len(),
+            },
         }
     }
 
@@ -652,6 +959,11 @@ impl std::fmt::Debug for App {
             // so delegating to it is sufficient to keep the plaintext out.
             .field("input", &self.input)
             .field("confirm", &self.confirm)
+            // `FormState`'s own Debug redacts any `Text { secret: true }` field,
+            // so delegating to it is safe.
+            .field("form", &self.form)
+            // `SecretOnce`'s own Debug redacts `value`, so delegating is safe.
+            .field("secret_once", &self.secret_once)
             // The bulky loaded lists (members/identities/tokens/dyn_providers/
             // dyn_leases) are intentionally omitted via `finish_non_exhaustive`,
             // consistent with how `projects`/`environments`/`events` are already
@@ -661,6 +973,7 @@ impl std::fmt::Debug for App {
             // to stderr/logs on a panic backtrace.
             .field("tokens_identity", &self.tokens_identity)
             .field("rotation", &self.rotation)
+            .field("dyn_focus", &self.dyn_focus)
             .finish_non_exhaustive()
     }
 }
@@ -793,5 +1106,105 @@ mod tests {
         let s = format!("{cmd:?}");
         assert!(s.contains("RestoreVersion"));
         assert!(s.contains('3'));
+    }
+
+    #[test]
+    fn form_state_debug_redacts_secret_text_field() {
+        let form = FormState {
+            title: "Test form".into(),
+            fields: vec![FormField {
+                label: "password".into(),
+                value: "sekret".into(),
+                kind: FieldKind::Text { secret: true },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        };
+        let s = format!("{form:?}");
+        assert!(
+            !s.contains("sekret"),
+            "secret field value must be redacted; got: {s}"
+        );
+        assert!(
+            s.contains("<redacted>"),
+            "must contain redaction marker; got: {s}"
+        );
+    }
+
+    #[test]
+    fn form_state_debug_shows_non_secret_text_field() {
+        let form = FormState {
+            title: "New identity".into(),
+            fields: vec![FormField {
+                label: "name".into(),
+                value: "alice".into(),
+                kind: FieldKind::Text { secret: false },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        };
+        let s = format!("{form:?}");
+        assert!(
+            s.contains("alice"),
+            "non-secret value must appear in debug; got: {s}"
+        );
+    }
+
+    #[test]
+    fn app_debug_does_not_contain_secret_form_value() {
+        let mut app = App::new();
+        app.form = Some(FormState {
+            title: "DSN".into(),
+            fields: vec![FormField {
+                label: "dsn".into(),
+                value: "postgres://user:sekret@host/db".into(),
+                kind: FieldKind::Text { secret: true },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::CreateIdentity,
+        });
+        let s = format!("{app:?}");
+        assert!(
+            !s.contains("sekret"),
+            "app debug must not leak secret form value; got: {s}"
+        );
+    }
+
+    #[test]
+    fn cmd_create_identity_debug_shows_fields() {
+        let cmd = Cmd::CreateIdentity {
+            name: "alice".into(),
+            kind: "user".into(),
+        };
+        let s = format!("{cmd:?}");
+        assert!(s.contains("CreateIdentity"));
+        assert!(s.contains("alice"));
+    }
+
+    #[test]
+    fn cmd_assign_member_debug_shows_fields() {
+        let cmd = Cmd::AssignMember {
+            project: Some("my-proj".into()),
+            identity_id: "id-abc".into(),
+            role: "member".into(),
+        };
+        let s = format!("{cmd:?}");
+        assert!(s.contains("AssignMember"));
+        assert!(s.contains("my-proj"));
+        assert!(s.contains("id-abc"));
+    }
+
+    #[test]
+    fn confirm_action_delete_identity_debug() {
+        let ca = ConfirmAction::DeleteIdentity {
+            id: "id-1".into(),
+            name: "alice".into(),
+        };
+        let s = format!("{ca:?}");
+        assert!(s.contains("DeleteIdentity"));
+        assert!(s.contains("alice"));
     }
 }

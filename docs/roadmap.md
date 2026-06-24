@@ -72,4 +72,8 @@ Phase 2 is complete. All items have been shipped.
 | 5.A.2 | Secret detail screen (on-demand reveal, reveal mode cycling), Audit screen, live SSE feed, filter | Done |
 | 5.B | TUI write surface: set/edit secrets, create folder, delete, restore version | Done |
 | 5.C | TUI admin read surfaces: members, identities, tokens (per identity), rotation, dynamic-secret providers/leases | Done |
-| 5.D | TUI admin mutations: assign/remove member, create/delete identity, mint/revoke token, rotate keys, issue/revoke leases | Planned |
+| 5.D | TUI admin mutations: assign/remove member, create/delete identity, mint/revoke token, rotate keys, issue/revoke leases | Done — **TUI feature-complete** |
+
+## Phase 3 — Web UI (next track)
+
+The TUI is complete. Phase 3 (web interface) is the next planned delivery track.
