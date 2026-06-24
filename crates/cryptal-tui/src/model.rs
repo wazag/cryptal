@@ -71,6 +71,8 @@ pub enum Msg {
     Failed(String),
     /// Live server-sent event received from the SSE feed.
     Event(ServerEvent),
+    /// A mutation succeeded; carries a human-readable status line.
+    Saved(String),
     /// Programmatic quit signal — constructed in tests; reserved for the
     /// runtime to send a clean-shutdown message via its mpsc channel.
     #[allow(dead_code)]
@@ -90,10 +92,61 @@ pub enum RevealMode {
 }
 
 // ---------------------------------------------------------------------------
+// Input overlay
+// ---------------------------------------------------------------------------
+
+/// What to do with the captured buffer when the input overlay is submitted.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InputAction {
+    /// Step 1 of "new secret": the buffer holds the secret NAME. On submit,
+    /// re-open the overlay as `SecretValue { name }`.
+    NewSecretName,
+    /// Step 2 of "new secret", or "edit existing": the buffer holds the VALUE.
+    /// On submit, emit `Cmd::PutSecret`. `name` is already known.
+    SecretValue { name: String },
+    /// The buffer holds a folder name. On submit, emit `Cmd::CreateFolder`.
+    NewFolderName,
+}
+
+/// Active text-input overlay state; `None` on `App` means no overlay is open.
+pub struct InputState {
+    pub prompt: String,
+    pub buffer: String,
+    pub action: InputAction,
+    /// True when `buffer` holds a secret value — must be redacted in Debug.
+    pub secret: bool,
+}
+
+/// Hand-written `Debug` that redacts the buffer when `self.secret` is true.
+///
+/// This ensures that nested `{:?}` on `App` (which defers to `InputState`'s
+/// `Debug`) never leaks a plaintext secret buffer.
+impl std::fmt::Debug for InputState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let buf: &dyn std::fmt::Debug = if self.secret {
+            &"<redacted>"
+        } else {
+            &self.buffer
+        };
+        f.debug_struct("InputState")
+            .field("prompt", &self.prompt)
+            .field("buffer", buf)
+            .field("action", &self.action)
+            .field("secret", &self.secret)
+            .finish()
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Commands (output of update — async work for the runtime)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone)]
+/// Async work items produced by `update` and executed by the runtime.
+///
+/// `PartialEq` is derived so tests can `assert_eq!` the emitted commands.
+/// A hand-written `Debug` replaces the derived one so that `PutSecret.value`
+/// is never printed in logs or panic dumps.
+#[derive(Clone, PartialEq)]
 pub enum Cmd {
     /// Request the full project listing from the daemon.
     Projects,
@@ -126,6 +179,99 @@ pub enum Cmd {
         limit: i64,
         offset: i64,
     },
+    /// Create or update a secret value.  `value` is redacted in `Debug`.
+    PutSecret {
+        project: String,
+        env: String,
+        path: String,
+        name: String,
+        value: String,
+    },
+    /// Create a new folder at `parent_path`.
+    CreateFolder {
+        project: String,
+        env: String,
+        parent_path: String,
+        name: String,
+    },
+}
+
+/// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
+impl std::fmt::Debug for Cmd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Cmd::Projects => write!(f, "Projects"),
+            Cmd::Environments(p) => f.debug_tuple("Environments").field(p).finish(),
+            Cmd::Browse { project, env, path } => f
+                .debug_struct("Browse")
+                .field("project", project)
+                .field("env", env)
+                .field("path", path)
+                .finish(),
+            Cmd::LoadSecretDetail {
+                project,
+                env,
+                path,
+                name,
+            } => f
+                .debug_struct("LoadSecretDetail")
+                .field("project", project)
+                .field("env", env)
+                .field("path", path)
+                .field("name", name)
+                .finish(),
+            Cmd::Reveal {
+                project,
+                env,
+                path,
+                name,
+                mode,
+            } => f
+                .debug_struct("Reveal")
+                .field("project", project)
+                .field("env", env)
+                .field("path", path)
+                .field("name", name)
+                .field("mode", mode)
+                .finish(),
+            Cmd::LoadAudit {
+                project,
+                limit,
+                offset,
+            } => f
+                .debug_struct("LoadAudit")
+                .field("project", project)
+                .field("limit", limit)
+                .field("offset", offset)
+                .finish(),
+            Cmd::PutSecret {
+                project,
+                env,
+                path,
+                name,
+                value: _,
+            } => f
+                .debug_struct("PutSecret")
+                .field("project", project)
+                .field("env", env)
+                .field("path", path)
+                .field("name", name)
+                .field("value", &"<redacted>")
+                .finish(),
+            Cmd::CreateFolder {
+                project,
+                env,
+                parent_path,
+                name,
+            } => f
+                .debug_struct("CreateFolder")
+                .field("project", project)
+                .field("env", env)
+                .field("parent_path", parent_path)
+                .field("name", name)
+                .finish(),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +343,10 @@ pub struct App {
     // --- SSE change hint ---
     /// Set when an incoming event matches the current screen's data.
     pub changed_hint: bool,
+
+    // --- input overlay ---
+    /// Active text-input overlay; `None` means no overlay is open.
+    pub input: Option<InputState>,
 }
 
 impl App {
@@ -227,6 +377,7 @@ impl App {
             filter: None,
             filter_input_mode: false,
             changed_hint: false,
+            input: None,
         }
     }
 
@@ -335,6 +486,9 @@ impl std::fmt::Debug for App {
             .field("filter", &self.filter)
             .field("filter_input_mode", &self.filter_input_mode)
             .field("changed_hint", &self.changed_hint)
+            // `InputState`'s own Debug redacts the buffer when `secret=true`,
+            // so delegating to it is sufficient to keep the plaintext out.
+            .field("input", &self.input)
             .finish_non_exhaustive()
     }
 }

@@ -3,7 +3,9 @@
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-use crate::model::{App, BrowserItem, Cmd, EVENTS_CAP, Loaded, Msg, RevealMode, Screen};
+use crate::model::{
+    App, BrowserItem, Cmd, EVENTS_CAP, InputAction, InputState, Loaded, Msg, RevealMode, Screen,
+};
 
 /// Apply `msg` to `app` and return any async commands that should be spawned.
 ///
@@ -20,6 +22,16 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
             app.loading = false;
             app.status = Some(err);
             vec![]
+        }
+        Msg::Saved(s) => {
+            app.loading = false;
+            app.status = Some(s);
+            app.input = None;
+            // Kick off a refresh of the current screen so the change shows.
+            // refresh_current sets loading=true, which is correct for the
+            // next render cycle — but we set it to false first so the status
+            // line can paint briefly before the spinner appears.
+            refresh_current(app)
         }
         Msg::Event(event) => {
             // Push to the ring buffer; evict oldest if full.
@@ -74,6 +86,28 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         app.clear_reveal();
         app.should_quit = true;
+        return vec![];
+    }
+
+    // ----- input overlay: route all keys to the buffer while it is open -----
+    if app.input.is_some() {
+        match key.code {
+            KeyCode::Esc => {
+                app.input = None; // cancel, drop buffer
+            }
+            KeyCode::Backspace => {
+                if let Some(i) = app.input.as_mut() {
+                    i.buffer.pop();
+                }
+            }
+            KeyCode::Char(c) => {
+                if let Some(i) = app.input.as_mut() {
+                    i.buffer.push(c);
+                }
+            }
+            KeyCode::Enter => return submit_input(app),
+            _ => {}
+        }
         return vec![];
     }
 
@@ -203,6 +237,43 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
             vec![]
         }
 
+        // ---- new secret (Browser only) ----
+        KeyCode::Char('n') if app.screen == Screen::Browser => {
+            app.input = Some(InputState {
+                prompt: "New secret name".to_string(),
+                buffer: String::new(),
+                action: InputAction::NewSecretName,
+                secret: false,
+            });
+            vec![]
+        }
+
+        // ---- new folder (Browser only) ----
+        KeyCode::Char('N') if app.screen == Screen::Browser => {
+            app.input = Some(InputState {
+                prompt: "New folder name".to_string(),
+                buffer: String::new(),
+                action: InputAction::NewFolderName,
+                secret: false,
+            });
+            vec![]
+        }
+
+        // ---- set/edit secret value (SecretDetail only) ----
+        KeyCode::Char('s') if app.screen == Screen::SecretDetail => {
+            let Some(s) = &app.detail_secret else {
+                return vec![];
+            };
+            let name = s.name.clone();
+            app.input = Some(InputState {
+                prompt: "Value".to_string(),
+                buffer: String::new(),
+                action: InputAction::SecretValue { name },
+                secret: true,
+            });
+            vec![]
+        }
+
         // ---- Audit pagination ----
         KeyCode::Char('n') if app.screen == Screen::Audit => {
             app.audit_offset += app.audit_limit;
@@ -252,6 +323,70 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
         KeyCode::Esc | KeyCode::Char('h') | KeyCode::Left => go_back(app),
 
         _ => vec![],
+    }
+}
+
+/// Handle Enter inside the input overlay: take the buffer, clear the overlay,
+/// and act on the `InputAction` continuation.
+///
+/// Pure — no I/O; returns `Cmd`s for the runtime to execute.
+fn submit_input(app: &mut App) -> Vec<Cmd> {
+    let Some(state) = app.input.take() else {
+        return vec![];
+    };
+
+    match state.action {
+        InputAction::NewSecretName => {
+            let name = state.buffer.trim().to_string();
+            if name.is_empty() {
+                app.status = Some("name cannot be empty".to_string());
+                return vec![];
+            }
+            // Step 2: open value overlay with the name carried along.
+            app.input = Some(InputState {
+                prompt: "Value".to_string(),
+                buffer: String::new(),
+                action: InputAction::SecretValue { name },
+                secret: true,
+            });
+            vec![]
+        }
+
+        InputAction::SecretValue { name } => {
+            // Do NOT trim the value — leading/trailing whitespace may be intentional.
+            let value = state.buffer;
+            let project = app.project.clone().unwrap_or_default();
+            let env = app.env.clone().unwrap_or_default();
+            let path = app.path.clone();
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::PutSecret {
+                project,
+                env,
+                path,
+                name,
+                value,
+            }]
+        }
+
+        InputAction::NewFolderName => {
+            let name = state.buffer.trim().to_string();
+            if name.is_empty() {
+                app.status = Some("folder name cannot be empty".to_string());
+                return vec![];
+            }
+            let project = app.project.clone().unwrap_or_default();
+            let env = app.env.clone().unwrap_or_default();
+            let parent_path = app.path.clone();
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::CreateFolder {
+                project,
+                env,
+                parent_path,
+                name,
+            }]
+        }
     }
 }
 
@@ -1211,5 +1346,241 @@ mod tests {
         assert!(!app.loading);
         assert_eq!(app.selected, 0);
         assert!(!app.changed_hint, "changed_hint cleared on reload");
+    }
+
+    // ---- input overlay tests (5.B.1) ----
+
+    #[test]
+    fn n_on_browser_opens_new_secret_name_input() {
+        use crate::model::InputAction;
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+
+        let cmds = update(&mut app, key(KeyCode::Char('n')));
+
+        assert!(cmds.is_empty(), "opening input emits no Cmd");
+        let input = app.input.expect("input must be open");
+        assert!(!input.secret, "name input is not secret");
+        assert_eq!(input.buffer, "");
+        assert!(
+            matches!(input.action, InputAction::NewSecretName),
+            "action must be NewSecretName"
+        );
+    }
+
+    #[test]
+    fn typing_into_open_input_appends_and_backspace_pops() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        // Open the input overlay
+        update(&mut app, key(KeyCode::Char('n')));
+
+        update(&mut app, key(KeyCode::Char('A')));
+        update(&mut app, key(KeyCode::Char('B')));
+        update(&mut app, key(KeyCode::Char('C')));
+        assert_eq!(app.input.as_ref().unwrap().buffer, "ABC");
+
+        update(&mut app, key(KeyCode::Backspace));
+        assert_eq!(app.input.as_ref().unwrap().buffer, "AB");
+
+        // Esc clears the overlay
+        update(&mut app, key(KeyCode::Esc));
+        assert!(app.input.is_none(), "Esc must clear input overlay");
+    }
+
+    #[test]
+    fn submitting_new_secret_name_reopens_as_secret_value() {
+        use crate::model::InputAction;
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        // Open name input
+        update(&mut app, key(KeyCode::Char('n')));
+        // Type a name
+        for c in "MY_VAR".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Submit
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(cmds.is_empty(), "name submit emits no Cmd");
+        let input = app.input.expect("input must still be open (step 2)");
+        assert!(input.secret, "value input must be secret=true");
+        assert_eq!(input.buffer, "", "value buffer starts empty");
+        assert!(
+            matches!(&input.action, InputAction::SecretValue { name } if name == "MY_VAR"),
+            "action must be SecretValue with the typed name"
+        );
+    }
+
+    #[test]
+    fn submitting_secret_value_emits_put_secret_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.path = "/".to_string();
+        // Open name input, type name, submit to reach value step
+        update(&mut app, key(KeyCode::Char('n')));
+        for c in "DB_PASS".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        update(&mut app, key(KeyCode::Enter));
+
+        // Now type value and submit
+        for c in "s3cr3t".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.input.is_none(), "overlay must be closed after submit");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::PutSecret { project, env, path, name, value }
+                if project == "proj" && env == "prod" && path == "/" && name == "DB_PASS" && value == "s3cr3t"),
+            "wrong PutSecret cmd: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn empty_name_on_submit_sets_status_no_cmd_no_reopen() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        // Open name input (buffer empty)
+        update(&mut app, key(KeyCode::Char('n')));
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(cmds.is_empty(), "empty name submit must emit no Cmd");
+        assert!(
+            app.input.is_none(),
+            "overlay must be closed (not re-opened) on empty name"
+        );
+        assert!(
+            app.status.is_some(),
+            "status must be set to an error message"
+        );
+    }
+
+    #[test]
+    fn capital_n_new_folder_submit_emits_create_folder_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.path = "/config".to_string();
+
+        update(&mut app, key(KeyCode::Char('N')));
+        for c in "secrets".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.input.is_none(), "overlay must be closed");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::CreateFolder { project, env, parent_path, name }
+                if project == "proj" && env == "prod" && parent_path == "/config" && name == "secrets"),
+            "wrong CreateFolder cmd: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn s_on_secret_detail_opens_value_input_for_existing_secret() {
+        use crate::model::InputAction;
+        let mut app = App::new();
+        app.screen = Screen::SecretDetail;
+        app.detail_secret = Some(secret("API_KEY"));
+
+        let cmds = update(&mut app, key(KeyCode::Char('s')));
+
+        assert!(cmds.is_empty(), "opening input emits no Cmd");
+        let input = app.input.expect("input must be open");
+        assert!(input.secret, "value input must be secret=true");
+        assert_eq!(input.buffer, "");
+        assert!(
+            matches!(&input.action, InputAction::SecretValue { name } if name == "API_KEY"),
+            "action must be SecretValue with the existing secret name"
+        );
+    }
+
+    #[test]
+    fn while_input_open_q_does_not_quit_j_does_not_move() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.projects = vec![project("a"), project("b")];
+
+        // Open overlay
+        update(&mut app, key(KeyCode::Char('n')));
+        assert!(app.input.is_some());
+
+        // 'q' must NOT quit
+        update(&mut app, key(KeyCode::Char('q')));
+        assert!(!app.should_quit, "'q' must not quit while overlay is open");
+
+        // 'j' must NOT move selection
+        let sel_before = app.selected;
+        update(&mut app, key(KeyCode::Char('j')));
+        assert_eq!(
+            app.selected, sel_before,
+            "'j' must not move selection while overlay is open"
+        );
+
+        // overlay still open
+        assert!(app.input.is_some());
+    }
+
+    #[test]
+    fn saved_msg_sets_status_clears_input_and_returns_refresh_cmds() {
+        let mut app = App::new();
+        app.screen = Screen::Browser;
+        app.project = Some("proj".to_string());
+        app.env = Some("prod".to_string());
+        app.path = "/".to_string();
+        app.loading = false;
+        app.input = Some(crate::model::InputState {
+            prompt: "Value".to_string(),
+            buffer: String::new(),
+            action: crate::model::InputAction::SecretValue {
+                name: "X".to_string(),
+            },
+            secret: true,
+        });
+
+        let cmds = update(&mut app, Msg::Saved("set X".to_string()));
+
+        // refresh_current sets loading=true to indicate an in-flight request;
+        // that is correct — Saved triggers a refresh.
+        assert_eq!(app.status.as_deref(), Some("set X"), "status must be set");
+        assert!(app.input.is_none(), "Saved must clear input overlay");
+        assert!(!cmds.is_empty(), "Saved on Browser must return refresh Cmd");
+        assert!(
+            matches!(&cmds[0], Cmd::Browse { .. }),
+            "refresh Cmd must be Browse for Browser screen"
+        );
+    }
+
+    #[test]
+    fn debug_redacts_secret_input_buffer() {
+        let app = {
+            let mut a = App::new();
+            a.input = Some(crate::model::InputState {
+                prompt: "Value".to_string(),
+                buffer: "topsecret".to_string(),
+                action: crate::model::InputAction::SecretValue {
+                    name: "KEY".to_string(),
+                },
+                secret: true,
+            });
+            a
+        };
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("topsecret"),
+            "Debug must not contain the secret buffer text; got: {debug_str}"
+        );
     }
 }

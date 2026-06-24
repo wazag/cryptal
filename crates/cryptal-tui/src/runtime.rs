@@ -287,6 +287,35 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
                 Err(e) => Msg::Failed(format!("load audit: {e}")),
             }
         }
+
+        Cmd::PutSecret {
+            project,
+            env,
+            path,
+            name,
+            value,
+        } => {
+            match client
+                .put_secret(&project, &env, &path, &name, &value, None)
+                .await
+            {
+                Ok(_dto) => Msg::Saved(format!("set {name}")), // drop returned plaintext
+                Err(e) => Msg::Failed(format!("set secret: {e}")),
+            }
+        }
+
+        Cmd::CreateFolder {
+            project,
+            env,
+            parent_path,
+            name,
+        } => match client
+            .create_folder(&project, &env, &parent_path, &name)
+            .await
+        {
+            Ok(_) => Msg::Saved(format!("created folder {name}")),
+            Err(e) => Msg::Failed(format!("create folder: {e}")),
+        },
     }
 }
 
