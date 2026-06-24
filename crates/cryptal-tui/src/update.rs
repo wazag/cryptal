@@ -4,8 +4,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::model::{
-    ADMIN_MENU, App, BrowserItem, Cmd, ConfirmAction, ConfirmState, EVENTS_CAP, FieldKind,
-    FormAction, FormField, FormState, InputAction, InputState, Loaded, Msg, RevealMode, Screen,
+    ADMIN_MENU, App, BrowserItem, Cmd, ConfirmAction, ConfirmState, DynFocus, EVENTS_CAP,
+    FieldKind, FormAction, FormField, FormState, InputAction, InputState, Loaded, Msg, RevealMode,
+    Screen,
 };
 
 /// Apply `msg` to `app` and return any async commands that should be spawned.
@@ -208,6 +209,135 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
         // ---- toggle live feed pane ----
         KeyCode::Char('e') => {
             app.show_feed = !app.show_feed;
+            vec![]
+        }
+
+        // ---- Tab on DynamicSecrets — toggle focus between Providers and Leases ----
+        KeyCode::Tab if app.screen == Screen::DynamicSecrets => {
+            app.dyn_focus = match app.dyn_focus {
+                DynFocus::Providers => DynFocus::Leases,
+                DynFocus::Leases => DynFocus::Providers,
+            };
+            app.selected = 0;
+            vec![]
+        }
+
+        // ---- 'i' on DynamicSecrets — issue creds for the selected provider ----
+        KeyCode::Char('i') if app.screen == Screen::DynamicSecrets => {
+            if app.dyn_focus != DynFocus::Providers {
+                app.status = Some("switch to providers (Tab) to issue creds".to_string());
+                return vec![];
+            }
+            let Some(project) = app.project.clone() else {
+                app.status = Some("no project context".to_string());
+                return vec![];
+            };
+            let Some(p) = app.dyn_providers.get(app.selected) else {
+                return vec![];
+            };
+            let provider = p.name.clone();
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::IssueCreds {
+                project,
+                provider,
+                ttl: None,
+            }]
+        }
+
+        // ---- 'D' on DynamicSecrets — delete the selected provider (confirm gate) ----
+        KeyCode::Char('D') if app.screen == Screen::DynamicSecrets => {
+            if app.dyn_focus != DynFocus::Providers {
+                // Only makes sense on a provider row
+                return vec![];
+            }
+            let Some(project) = app.project.clone() else {
+                app.status = Some("no project context".to_string());
+                return vec![];
+            };
+            let Some(p) = app.dyn_providers.get(app.selected) else {
+                return vec![];
+            };
+            let name = p.name.clone();
+            app.confirm = Some(ConfirmState {
+                prompt: format!("Delete provider '{name}'? (y/N)"),
+                action: ConfirmAction::DeleteProvider { project, name },
+            });
+            vec![]
+        }
+
+        // ---- 'x' on DynamicSecrets — revoke the selected lease (confirm gate) ----
+        KeyCode::Char('x') if app.screen == Screen::DynamicSecrets => {
+            if app.dyn_focus != DynFocus::Leases {
+                app.status = Some("switch to leases (Tab) to revoke".to_string());
+                return vec![];
+            }
+            let Some(project) = app.project.clone() else {
+                app.status = Some("no project context".to_string());
+                return vec![];
+            };
+            let Some(l) = app.dyn_leases.get(app.selected) else {
+                return vec![];
+            };
+            let lease_id = l.id.clone();
+            app.confirm = Some(ConfirmState {
+                prompt: format!("Revoke lease {lease_id}? (y/N)"),
+                action: ConfirmAction::RevokeLease { project, lease_id },
+            });
+            vec![]
+        }
+
+        // ---- 'a' on DynamicSecrets — open put-provider form ----
+        KeyCode::Char('a') if app.screen == Screen::DynamicSecrets => {
+            let Some(project) = app.project.clone() else {
+                app.status = Some("no project — open a project first".to_string());
+                return vec![];
+            };
+            app.form = Some(FormState {
+                title: "New dynamic provider".into(),
+                fields: vec![
+                    FormField {
+                        label: "name".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "kind".into(),
+                        value: "postgres".into(),
+                        kind: FieldKind::Select {
+                            options: vec!["postgres".into()],
+                        },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "default ttl (secs)".into(),
+                        value: "3600".into(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "admin DSN".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: true },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "creation SQL (optional)".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: true,
+                    },
+                    FormField {
+                        label: "revocation SQL (optional)".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: true,
+                    },
+                ],
+                focused: 0,
+                action: FormAction::PutProvider { project },
+            });
             vec![]
         }
 
@@ -731,6 +861,12 @@ fn submit_confirm(app: &mut App) -> Vec<Cmd> {
         ConfirmAction::RotateRoot => {
             vec![Cmd::RotateRootKey]
         }
+        ConfirmAction::DeleteProvider { project, name } => {
+            vec![Cmd::DeleteProvider { project, name }]
+        }
+        ConfirmAction::RevokeLease { project, lease_id } => {
+            vec![Cmd::RevokeLease { project, lease_id }]
+        }
     }
 }
 
@@ -884,6 +1020,58 @@ fn submit_form(app: &mut App) -> Vec<Cmd> {
                 identity_id,
                 scope,
                 expires_days,
+            }]
+        }
+        FormAction::PutProvider { project } => {
+            // Field 0: name (required)
+            let name = form.fields[0].value.trim().to_string();
+            if name.is_empty() {
+                app.status = Some("name required".to_string());
+                app.form = Some(form);
+                return vec![];
+            }
+            // Field 1: kind (Select — value is already the selected option)
+            let kind = form.fields[1].value.clone();
+            // Field 2: default_ttl — parse as i64, must be positive
+            let ttl_str = form.fields[2].value.trim().to_string();
+            let ttl = match ttl_str.parse::<i64>() {
+                Ok(v) if v > 0 => v,
+                _ => {
+                    app.status = Some("ttl must be a positive integer".to_string());
+                    app.form = Some(form);
+                    return vec![];
+                }
+            };
+            // Field 3: admin DSN (required, NOT trimmed — DSNs cannot have leading space)
+            let dsn = form.fields[3].value.clone();
+            if dsn.is_empty() {
+                app.status = Some("DSN required".to_string());
+                app.form = Some(form);
+                return vec![];
+            }
+            // Fields 4+5: optional SQL templates
+            let creation_sql_str = form.fields[4].value.trim().to_string();
+            let creation_sql = if creation_sql_str.is_empty() {
+                None
+            } else {
+                Some(creation_sql_str)
+            };
+            let revocation_sql_str = form.fields[5].value.trim().to_string();
+            let revocation_sql = if revocation_sql_str.is_empty() {
+                None
+            } else {
+                Some(revocation_sql_str)
+            };
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::PutProvider {
+                project,
+                name,
+                kind,
+                ttl,
+                dsn,
+                creation_sql,
+                revocation_sql,
             }]
         }
     }
@@ -3035,15 +3223,24 @@ mod tests {
         assert_eq!(app.active_list_len(), 2);
     }
 
-    // 5.C.2 Test 7b: active_list_len for DynamicSecrets = 0 (no row selection)
+    // 5.C.2 Test 7b: active_list_len for DynamicSecrets respects dyn_focus (updated in 5.D.3)
     #[test]
-    fn active_list_len_dynamic_secrets_is_zero() {
+    fn active_list_len_dynamic_secrets_uses_focused_table() {
+        use crate::model::DynFocus;
         let mut app = App::new();
         app.screen = Screen::DynamicSecrets;
         app.dyn_providers = vec![provider_config("pg", "postgres")];
         app.dyn_leases = vec![lease_view("l1", "user1")];
-        // Even with data, DynamicSecrets has no row selection: 0
-        assert_eq!(app.active_list_len(), 0);
+        // Focus=Providers (default): len = providers.len() = 1
+        assert_eq!(app.dyn_focus, DynFocus::Providers);
+        assert_eq!(
+            app.active_list_len(),
+            1,
+            "focus=Providers → providers.len()"
+        );
+        // Focus=Leases: len = leases.len() = 1
+        app.dyn_focus = DynFocus::Leases;
+        assert_eq!(app.active_list_len(), 1, "focus=Leases → leases.len()");
     }
 
     // 5.C.2 Test 8a: R on Tokens (with tokens_identity Some) emits LoadTokens
@@ -3371,6 +3568,480 @@ mod tests {
             "wrong Cmd: {:?}",
             cmds
         );
+    }
+
+    // ---- 5.D.3 tests (Dynamic Secrets mutations) ----
+
+    // Helper: put app on DynamicSecrets screen with a project set
+    fn dyn_app_with_project(project: &str) -> App {
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.project = Some(project.to_string());
+        app
+    }
+
+    // 5.D.3 Test 1: Tab on DynamicSecrets toggles dyn_focus Providers→Leases and resets selected
+    #[test]
+    fn tab_on_dynamic_secrets_toggles_focus_and_resets_selected() {
+        use crate::model::DynFocus;
+        let mut app = dyn_app_with_project("p");
+        app.dyn_providers = vec![
+            provider_config("pg", "postgres"),
+            provider_config("pg2", "postgres"),
+        ];
+        app.dyn_leases = vec![lease_view("l1", "u1"), lease_view("l2", "u2")];
+        app.selected = 1;
+
+        // Default focus is Providers
+        assert_eq!(app.dyn_focus, DynFocus::Providers);
+
+        // Tab switches to Leases, resets selected
+        update(&mut app, key(KeyCode::Tab));
+        assert_eq!(app.dyn_focus, DynFocus::Leases, "Tab must switch to Leases");
+        assert_eq!(app.selected, 0, "Tab must reset selected to 0");
+
+        // Tab again switches back to Providers
+        app.selected = 1;
+        update(&mut app, key(KeyCode::Tab));
+        assert_eq!(
+            app.dyn_focus,
+            DynFocus::Providers,
+            "Tab must switch back to Providers"
+        );
+        assert_eq!(app.selected, 0, "Tab must reset selected to 0");
+    }
+
+    // 5.D.3 Test 2: active_list_len on DynamicSecrets = providers.len() when focus=Providers, leases.len() when focus=Leases
+    #[test]
+    fn active_list_len_dynamic_secrets_respects_focus() {
+        use crate::model::DynFocus;
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.dyn_providers = vec![
+            provider_config("p1", "postgres"),
+            provider_config("p2", "postgres"),
+        ];
+        app.dyn_leases = vec![lease_view("l1", "u1")];
+
+        // Focus=Providers (default) → len = providers.len()
+        assert_eq!(app.dyn_focus, DynFocus::Providers);
+        assert_eq!(
+            app.active_list_len(),
+            2,
+            "focus=Providers → providers.len()"
+        );
+
+        // Focus=Leases → len = leases.len()
+        app.dyn_focus = DynFocus::Leases;
+        assert_eq!(app.active_list_len(), 1, "focus=Leases → leases.len()");
+    }
+
+    // 5.D.3 Test 3a: 'a' on DynamicSecrets with project Some opens a 6-field PutProvider form;
+    //   DSN field (index 3) has FieldKind::Text{secret:true}
+    #[test]
+    fn a_on_dynamic_secrets_with_project_opens_put_provider_form() {
+        use crate::model::{DynFocus, FieldKind, FormAction};
+        let mut app = dyn_app_with_project("my-proj");
+        app.dyn_focus = DynFocus::Providers;
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+
+        assert!(cmds.is_empty(), "opening form emits no Cmd");
+        let form = app.form.expect("form must be open");
+        assert_eq!(form.fields.len(), 6, "put-provider form has 6 fields");
+        assert_eq!(form.focused, 0, "initial focus is field 0");
+        assert_eq!(form.fields[0].label, "name");
+        assert_eq!(form.fields[1].label, "kind");
+        assert_eq!(form.fields[2].label, "default ttl (secs)");
+        assert_eq!(form.fields[2].value, "3600", "default ttl is 3600");
+        assert_eq!(form.fields[3].label, "admin DSN");
+        assert!(
+            matches!(form.fields[3].kind, FieldKind::Text { secret: true }),
+            "DSN field must be Text{{secret:true}}, got: {:?}",
+            form.fields[3].kind
+        );
+        assert!(!form.fields[3].optional, "DSN field is required");
+        assert_eq!(form.fields[4].label, "creation SQL (optional)");
+        assert!(form.fields[4].optional, "creation SQL is optional");
+        assert_eq!(form.fields[5].label, "revocation SQL (optional)");
+        assert!(form.fields[5].optional, "revocation SQL is optional");
+        assert!(
+            matches!(&form.action, FormAction::PutProvider { project } if project == "my-proj"),
+            "action must be PutProvider with project, got: {:?}",
+            form.action
+        );
+    }
+
+    // 5.D.3 Test 3b: 'a' on DynamicSecrets with project None → sets status, no form
+    #[test]
+    fn a_on_dynamic_secrets_without_project_sets_status_no_form() {
+        let mut app = App::new();
+        app.screen = Screen::DynamicSecrets;
+        app.project = None;
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+
+        assert!(cmds.is_empty(), "no Cmd emitted");
+        assert!(app.form.is_none(), "form must NOT open");
+        assert!(app.status.is_some(), "status must be set");
+    }
+
+    // 5.D.3 Test 4: Submit PutProvider form — valid fields emit Cmd::PutProvider;
+    //   validation errors keep form open.
+    #[test]
+    fn submit_put_provider_form_emits_cmd_with_parsed_ttl_and_dsn() {
+        use crate::model::Cmd;
+        let mut app = dyn_app_with_project("proj");
+        update(&mut app, key(KeyCode::Char('a'))); // open form
+
+        // Field 0: name = "pg-main"
+        for c in "pg-main".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Field 1: kind = "postgres" (default Select, skip)
+        update(&mut app, key(KeyCode::Tab));
+        update(&mut app, key(KeyCode::Tab)); // skip kind; now on ttl
+        // Field 2: ttl — clear the default "3600" then type "7200"
+        for _ in 0..4 {
+            update(&mut app, key(KeyCode::Backspace));
+        }
+        for c in "7200".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        update(&mut app, key(KeyCode::Tab)); // to DSN
+        // Field 3: DSN
+        for c in "postgres://u:sekret@h/db".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Fields 4 & 5 stay blank (optional)
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.form.is_none(), "form must close after submit");
+        assert!(app.loading, "loading must be set");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::PutProvider {
+                project, name, kind, ttl, dsn, creation_sql, revocation_sql
+            } if project == "proj"
+              && name == "pg-main"
+              && kind == "postgres"
+              && *ttl == 7200
+              && dsn == "postgres://u:sekret@h/db"
+              && creation_sql.is_none()
+              && revocation_sql.is_none()),
+            "wrong Cmd::PutProvider: {:?}",
+            cmds
+        );
+    }
+
+    #[test]
+    fn submit_put_provider_form_empty_name_keeps_form_open() {
+        let mut app = dyn_app_with_project("proj");
+        update(&mut app, key(KeyCode::Char('a'))); // open form (name empty)
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+        assert!(cmds.is_empty());
+        assert!(app.form.is_some(), "form must remain open on empty name");
+        assert!(app.status.is_some(), "status must be set");
+        assert!(!app.loading);
+    }
+
+    #[test]
+    fn submit_put_provider_form_empty_dsn_keeps_form_open() {
+        let mut app = dyn_app_with_project("proj");
+        update(&mut app, key(KeyCode::Char('a'))); // open form
+
+        // Fill name
+        for c in "pg".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Skip to TTL (field 2) - field 1 is select
+        update(&mut app, key(KeyCode::Tab));
+        update(&mut app, key(KeyCode::Tab));
+        // TTL default 3600, leave it (but we need to clear the field and retype, default is "3600")
+        // Just leave ttl at 3600 (already "3600" as default)
+        update(&mut app, key(KeyCode::Tab)); // to DSN (field 3)
+        // Leave DSN empty — submit immediately
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+        assert!(cmds.is_empty());
+        assert!(app.form.is_some(), "form must remain open on empty DSN");
+        assert!(app.status.is_some(), "status must be set");
+    }
+
+    #[test]
+    fn submit_put_provider_form_bad_ttl_keeps_form_open() {
+        let mut app = dyn_app_with_project("proj");
+        update(&mut app, key(KeyCode::Char('a'))); // open form
+
+        // Fill name
+        for c in "pg".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Tab to kind (select), Tab to ttl
+        update(&mut app, key(KeyCode::Tab));
+        update(&mut app, key(KeyCode::Tab));
+        // Clear the "3600" default and type "abc"
+        for _ in 0..4 {
+            update(&mut app, key(KeyCode::Backspace));
+        }
+        for c in "abc".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Tab to DSN
+        update(&mut app, key(KeyCode::Tab));
+        for c in "postgres://x".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+        assert!(cmds.is_empty());
+        assert!(app.form.is_some(), "form must remain open on bad TTL");
+        assert!(app.status.is_some(), "status must be set");
+    }
+
+    // 5.D.3 Test 5: 'i' on DynamicSecrets with selected provider (focus=Providers) emits Cmd::IssueCreds
+    #[test]
+    fn i_on_dynamic_secrets_with_selected_provider_emits_issue_creds() {
+        use crate::model::{Cmd, DynFocus};
+        let mut app = dyn_app_with_project("proj");
+        app.dyn_focus = DynFocus::Providers;
+        app.dyn_providers = vec![provider_config("pg-main", "postgres")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('i')));
+
+        assert!(app.loading, "loading must be set");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::IssueCreds { project, provider, ttl }
+                if project == "proj" && provider == "pg-main" && ttl.is_none()),
+            "wrong Cmd::IssueCreds: {:?}",
+            cmds
+        );
+    }
+
+    // 5.D.3 Test 6: 'D' on a selected provider → ConfirmAction::DeleteProvider; 'y' → Cmd::DeleteProvider
+    #[test]
+    fn capital_d_on_dynamic_secrets_provider_opens_confirm_and_y_emits_delete_provider() {
+        use crate::model::{Cmd, DynFocus};
+        let mut app = dyn_app_with_project("proj");
+        app.dyn_focus = DynFocus::Providers;
+        app.dyn_providers = vec![provider_config("pg-main", "postgres")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('D')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        {
+            let confirm = app.confirm.as_ref().expect("confirm must be open");
+            assert!(
+                matches!(&confirm.action, ConfirmAction::DeleteProvider { project, name }
+                    if project == "proj" && name == "pg-main"),
+                "wrong confirm action: {:?}",
+                confirm.action
+            );
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::DeleteProvider { project, name }
+                if project == "proj" && name == "pg-main"),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+        assert!(app.confirm.is_none(), "confirm must be cleared after y");
+    }
+
+    // 5.D.3 Test 7a: 'x' on DynamicSecrets (focus=Leases) with selected lease → ConfirmAction::RevokeLease; 'y' → Cmd::RevokeLease
+    #[test]
+    fn x_on_dynamic_secrets_lease_opens_confirm_and_y_emits_revoke_lease() {
+        use crate::model::{Cmd, DynFocus};
+        let mut app = dyn_app_with_project("proj");
+        app.dyn_focus = DynFocus::Leases;
+        app.dyn_leases = vec![lease_view("lease-id-1", "user_abc")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('x')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        {
+            let confirm = app.confirm.as_ref().expect("confirm must be open");
+            assert!(
+                matches!(&confirm.action, ConfirmAction::RevokeLease { project, lease_id }
+                    if project == "proj" && lease_id == "lease-id-1"),
+                "wrong confirm action: {:?}",
+                confirm.action
+            );
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::RevokeLease { project, lease_id }
+                if project == "proj" && lease_id == "lease-id-1"),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+        assert!(app.confirm.is_none(), "confirm must be cleared after y");
+    }
+
+    // 5.D.3 Test 7b: 'x' with focus=Providers → sets status hint, no confirm
+    #[test]
+    fn x_on_dynamic_secrets_with_providers_focus_sets_status_hint() {
+        use crate::model::DynFocus;
+        let mut app = dyn_app_with_project("proj");
+        app.dyn_focus = DynFocus::Providers;
+        app.dyn_leases = vec![lease_view("l1", "u1")];
+
+        let cmds = update(&mut app, key(KeyCode::Char('x')));
+        assert!(cmds.is_empty(), "no Cmd emitted");
+        assert!(app.confirm.is_none(), "no confirm when focus=Providers");
+        assert!(app.status.is_some(), "status hint must be set");
+    }
+
+    // 5.D.3 Test 8: DSN redaction — Cmd::PutProvider debug does NOT contain the DSN value
+    #[test]
+    fn cmd_put_provider_debug_redacts_dsn() {
+        use crate::model::Cmd;
+        let cmd = Cmd::PutProvider {
+            project: "proj".into(),
+            name: "pg".into(),
+            kind: "postgres".into(),
+            ttl: 3600,
+            dsn: "postgres://user:pw123@host/db".into(),
+            creation_sql: None,
+            revocation_sql: None,
+        };
+        let s = format!("{cmd:?}");
+        assert!(
+            !s.contains("pw123"),
+            "Cmd::PutProvider Debug must not contain DSN password; got: {s}"
+        );
+        assert!(
+            !s.contains("postgres://user:pw123@host/db"),
+            "Cmd::PutProvider Debug must not contain the full DSN; got: {s}"
+        );
+        assert!(
+            s.contains("<redacted>"),
+            "Cmd::PutProvider Debug must contain redaction marker; got: {s}"
+        );
+    }
+
+    // 5.D.3 Test 8b: App debug does not contain DSN value when form is open with secret DSN field
+    #[test]
+    fn app_debug_redacts_dsn_in_put_provider_form() {
+        use crate::model::{FieldKind, FormAction, FormField, FormState};
+        let mut app = App::new();
+        app.form = Some(FormState {
+            title: "New dynamic provider".into(),
+            fields: vec![
+                FormField {
+                    label: "name".into(),
+                    value: "pg".into(),
+                    kind: FieldKind::Text { secret: false },
+                    optional: false,
+                },
+                FormField {
+                    label: "admin DSN".into(),
+                    value: "postgres://user:dsnsecret123@host/db".into(),
+                    kind: FieldKind::Text { secret: true },
+                    optional: false,
+                },
+            ],
+            focused: 1,
+            action: FormAction::PutProvider {
+                project: "proj".into(),
+            },
+        });
+        let s = format!("{app:?}");
+        assert!(
+            !s.contains("dsnsecret123"),
+            "App Debug must not contain DSN secret value; got: {s}"
+        );
+        assert!(
+            s.contains("<redacted>"),
+            "App Debug must contain redaction marker; got: {s}"
+        );
+    }
+
+    // 5.D.3 Test 9 (regression): Ctrl-C dismisses a one-time secret WITHOUT quitting.
+    // The secret_once dismiss block precedes the Ctrl-C-quits check in handle_key,
+    // so even Ctrl-C must dismiss the minted secret rather than quit the app.
+    #[test]
+    fn ctrl_c_dismisses_secret_once_without_quitting() {
+        use crate::model::SecretOnce;
+        let mut app = App::new();
+        app.secret_once = Some(SecretOnce {
+            title: "Dynamic credentials issued".into(),
+            label: "password".into(),
+            value: "tok".into(),
+            extra: vec![],
+        });
+
+        update(&mut app, key_ctrl(KeyCode::Char('c')));
+
+        assert!(
+            app.secret_once.is_none(),
+            "Ctrl-C must dismiss the one-time secret"
+        );
+        assert!(
+            !app.should_quit,
+            "Ctrl-C must NOT quit while a one-time secret is open"
+        );
+    }
+
+    // 5.D.3 Test 10 (regression): a validation-error re-store preserves the typed DSN
+    // value (so the user can fix the form without retyping the secret) AND keeps it
+    // redacted in Debug across the re-store.
+    #[test]
+    fn put_provider_validation_error_preserves_dsn_and_stays_redacted() {
+        let mut app = dyn_app_with_project("p");
+        update(&mut app, key(KeyCode::Char('a'))); // open PutProvider form
+
+        // Fill the DSN field (index 3) directly with a secret value.
+        app.form.as_mut().unwrap().fields[3].value = "postgres://u:pw@h/db".into();
+        // Leave the required name field (index 0) empty → submit triggers a validation error.
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(cmds.is_empty(), "no Cmd on validation error");
+        assert!(
+            app.form.is_some(),
+            "form must remain open on validation error"
+        );
+        assert!(app.status.is_some(), "status must be set");
+        // The typed DSN must survive the re-store so the user need not retype it.
+        assert_eq!(
+            app.form.as_ref().unwrap().fields[3].value,
+            "postgres://u:pw@h/db",
+            "DSN value must be preserved across the validation-error re-store"
+        );
+        // Redaction must hold across the re-store: Debug must not leak the DSN.
+        let s = format!("{app:?}");
+        assert!(
+            !s.contains("pw"),
+            "App Debug must not contain the DSN after re-store; got: {s}"
+        );
+        assert!(
+            !s.contains("postgres://u:pw@h/db"),
+            "App Debug must not contain the full DSN after re-store; got: {s}"
+        );
+    }
+
+    // 5.D.3 Test 11 (regression): 'i' on DynamicSecrets with focus=Leases is a no-op hint
+    // (mirrors x_on_dynamic_secrets_with_providers_focus_sets_status_hint).
+    #[test]
+    fn i_on_dynamic_secrets_with_leases_focus_sets_status_hint() {
+        use crate::model::DynFocus;
+        let mut app = dyn_app_with_project("p");
+        app.dyn_focus = DynFocus::Leases;
+        app.dyn_leases = vec![lease_view("l1", "u1")];
+
+        let cmds = update(&mut app, key(KeyCode::Char('i')));
+
+        assert!(cmds.is_empty(), "no Cmd when focus=Leases");
+        assert!(app.status.is_some(), "status hint must be set");
     }
 
     // Test 10: While a form is open, 'q' does NOT quit and 'j' does NOT move selection

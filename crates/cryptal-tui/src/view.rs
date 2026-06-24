@@ -10,8 +10,8 @@ use ratatui::{
 };
 
 use crate::model::{
-    ADMIN_MENU, App, BrowserItem, ConfirmState, FieldKind, FormState, InputState, RevealMode,
-    Screen, SecretOnce,
+    ADMIN_MENU, App, BrowserItem, ConfirmState, DynFocus, FieldKind, FormState, InputState,
+    RevealMode, Screen, SecretOnce,
 };
 
 // ---------------------------------------------------------------------------
@@ -802,6 +802,8 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
     let chunks =
         Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).split(area);
 
+    let providers_focused = app.dyn_focus == DynFocus::Providers;
+
     // --- Providers table ---
     let provider_rows: Vec<Row> = app
         .dyn_providers
@@ -813,11 +815,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let provider_title = format!(" Providers ({}) ", app.dyn_providers.len());
+    let provider_title = if providers_focused {
+        format!(" ▸ Providers ({}) ", app.dyn_providers.len())
+    } else {
+        format!(" Providers ({}) ", app.dyn_providers.len())
+    };
+    let provider_border_color = if providers_focused {
+        Color::LightBlue
+    } else {
+        Color::DarkGray
+    };
     let provider_block = Block::default()
         .title(provider_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::LightBlue));
+        .border_style(Style::default().fg(provider_border_color));
 
     let provider_table = Table::new(
         provider_rows,
@@ -832,9 +843,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         Row::new(["NAME", "KIND", "DEFAULT TTL", "UPDATED"])
             .style(Style::default().bold().fg(Color::White)),
     )
-    .block(provider_block);
+    .block(provider_block)
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::LightBlue)
+            .fg(Color::Black)
+            .add_modifier(Modifier::BOLD),
+    );
 
-    frame.render_widget(provider_table, chunks[0]);
+    if providers_focused {
+        let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
+        frame.render_stateful_widget(provider_table, chunks[0], &mut state);
+    } else {
+        frame.render_widget(provider_table, chunks[0]);
+    }
 
     // --- Leases table ---
     let lease_rows: Vec<Row> = app
@@ -857,11 +879,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let lease_title = format!(" Leases ({}) ", app.dyn_leases.len());
+    let lease_title = if !providers_focused {
+        format!(" ▸ Leases ({}) ", app.dyn_leases.len())
+    } else {
+        format!(" Leases ({}) ", app.dyn_leases.len())
+    };
+    let lease_border_color = if !providers_focused {
+        Color::LightBlue
+    } else {
+        Color::DarkGray
+    };
     let lease_block = Block::default()
         .title(lease_title)
         .borders(Borders::ALL)
-        .border_style(Style::default().fg(Color::LightBlue));
+        .border_style(Style::default().fg(lease_border_color));
 
     let lease_table = Table::new(
         lease_rows,
@@ -877,9 +908,20 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         Row::new(["ID", "USERNAME", "CREATED", "EXPIRES", "REVOKED"])
             .style(Style::default().bold().fg(Color::White)),
     )
-    .block(lease_block);
+    .block(lease_block)
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::LightBlue)
+            .fg(Color::Black)
+            .add_modifier(Modifier::BOLD),
+    );
 
-    frame.render_widget(lease_table, chunks[1]);
+    if !providers_focused {
+        let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
+        frame.render_stateful_widget(lease_table, chunks[1], &mut state);
+    } else {
+        frame.render_widget(lease_table, chunks[1]);
+    }
 }
 
 // ---- Live Feed pane ----
@@ -959,7 +1001,9 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
             Screen::Tokens => {
                 " j/k move  a:mint  d:revoke  R refresh  Esc back  e feed  ?  help  q quit "
             }
-            Screen::DynamicSecrets => " R refresh  Esc back  e feed  ?  help  q quit ",
+            Screen::DynamicSecrets => {
+                " Tab switch  j/k move  a:provider  i:issue  D:del-provider  x:revoke-lease  R refresh  Esc back  ?  help  q quit "
+            }
         };
         format!("{changed}{base}")
     };
@@ -993,8 +1037,8 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help_overlay(frame: &mut Frame, area: Rect) {
     // Centre a popup.
-    let popup_width = 62u16.min(area.width.saturating_sub(4));
-    let popup_height = 42u16.min(area.height.saturating_sub(4));
+    let popup_width = 66u16.min(area.width.saturating_sub(4));
+    let popup_height = 52u16.min(area.height.saturating_sub(4));
     let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
     let popup_area = Rect::new(x, y, popup_width, popup_height);
@@ -1109,9 +1153,33 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
             Span::styled("  Enter", Style::default().fg(Color::Cyan)),
             Span::raw(" on identity → view its tokens"),
         ]),
+        Line::from(vec![
+            Span::styled("  Tab", Style::default().fg(Color::Cyan)),
+            Span::raw("  Switch focus Providers ↔ Leases  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  a", Style::default().fg(Color::Cyan)),
+            Span::raw("    Create/update provider  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  i", Style::default().fg(Color::Cyan)),
+            Span::raw("    Issue creds for selected provider  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  D", Style::default().fg(Color::Cyan)),
+            Span::raw("    Delete selected provider  (Dynamic Secrets)"),
+        ]),
+        Line::from(vec![
+            Span::styled("  x", Style::default().fg(Color::Cyan)),
+            Span::raw("    Revoke selected lease  (Dynamic Secrets, focus=Leases)"),
+        ]),
         Line::from(Span::styled(
-            "  Minted secrets (token, root key) shown once — copy before dismissing",
+            "  Minted secrets (token, password, root key) shown once — copy before dismissing",
             Style::default().fg(Color::Yellow),
+        )),
+        Line::from(Span::styled(
+            "  DSN input redacted in logs; issued password never stored/logged",
+            Style::default().fg(Color::DarkGray),
         )),
         Line::from(Span::styled(
             "  Dynamic Secrets requires a project context",

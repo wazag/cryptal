@@ -455,6 +455,65 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
             Err(e) => Msg::Failed(format!("revoke token: {e}")),
         },
 
+        Cmd::PutProvider {
+            project,
+            name,
+            kind,
+            ttl,
+            dsn,
+            creation_sql,
+            revocation_sql,
+        } => {
+            match client
+                .dynamic_put_provider(
+                    &project,
+                    &name,
+                    &kind,
+                    ttl,
+                    &dsn,
+                    creation_sql.as_deref(),
+                    revocation_sql.as_deref(),
+                )
+                .await
+            {
+                // Drop returned ProviderConfigView; never echo dsn/sql in status.
+                Ok(_) => Msg::Saved(format!("saved provider {name}")),
+                Err(e) => Msg::Failed(format!("put provider: {e}")),
+            }
+        }
+
+        Cmd::DeleteProvider { project, name } => {
+            match client.dynamic_delete_provider(&project, &name).await {
+                Ok(()) => Msg::Saved(format!("deleted provider {name}")),
+                Err(e) => Msg::Failed(format!("delete provider: {e}")),
+            }
+        }
+
+        Cmd::IssueCreds {
+            project,
+            provider,
+            ttl,
+        } => match client.dynamic_issue_creds(&project, &provider, ttl).await {
+            Ok(resp) => Msg::SecretMinted(SecretOnce {
+                title: "Dynamic credentials issued".into(),
+                label: "password".into(),
+                // password flows ONLY into SecretOnce.value — never into extra, Saved, Failed, or logs.
+                value: resp.password,
+                extra: vec![
+                    ("username".into(), resp.username),
+                    ("expires".into(), resp.expires_at.to_string()),
+                ],
+            }),
+            Err(e) => Msg::Failed(format!("issue creds: {e}")),
+        },
+
+        Cmd::RevokeLease { project, lease_id } => {
+            match client.dynamic_revoke_lease(&project, &lease_id).await {
+                Ok(()) => Msg::Saved(format!("revoked lease {lease_id}")),
+                Err(e) => Msg::Failed(format!("revoke lease: {e}")),
+            }
+        }
+
         Cmd::RotateKmsKey => match client.rotate_kms_key().await {
             Ok(resp) => Msg::Saved(format!("re-wrapped {} project DEKs", resp.rotated_projects)),
             Err(e) => Msg::Failed(format!("rotate kms: {e}")),

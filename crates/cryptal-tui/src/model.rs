@@ -56,6 +56,19 @@ pub enum Screen {
 pub const ADMIN_MENU: &[&str] = &["Members", "Identities", "Rotation", "Dynamic Secrets"];
 
 // ---------------------------------------------------------------------------
+// Dynamic Secrets focus
+// ---------------------------------------------------------------------------
+
+/// Which of the two stacked tables on the Dynamic Secrets screen has keyboard focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynFocus {
+    /// The Providers table is focused.
+    Providers,
+    /// The Leases table is focused.
+    Leases,
+}
+
+// ---------------------------------------------------------------------------
 // Loaded payload
 // ---------------------------------------------------------------------------
 
@@ -221,6 +234,10 @@ pub enum ConfirmAction {
     RotateKms,
     /// Rotate the root key.
     RotateRoot,
+    /// Delete a dynamic-secret provider.
+    DeleteProvider { project: String, name: String },
+    /// Revoke a dynamic-secret lease.
+    RevokeLease { project: String, lease_id: String },
 }
 
 /// Active confirm overlay state; `None` on `App` means no overlay is open.
@@ -283,7 +300,10 @@ pub enum FormAction {
     MintToken {
         identity_id: String,
     },
-    // 5.D.3 will add PutProvider.
+    /// Create or update a dynamic-secret provider.  `project` captured at form-open time.
+    PutProvider {
+        project: String,
+    },
 }
 
 /// Active multi-field form overlay state; `None` on `App` means no form is open.
@@ -447,6 +467,26 @@ pub enum Cmd {
     RotateKmsKey,
     /// Rotate the root key.  Runtime calls `rotate_root_key(None)`.
     RotateRootKey,
+    /// Create or update a dynamic-secret provider.  `dsn` is redacted in `Debug`.
+    PutProvider {
+        project: String,
+        name: String,
+        kind: String,
+        ttl: i64,
+        dsn: String,
+        creation_sql: Option<String>,
+        revocation_sql: Option<String>,
+    },
+    /// Delete a dynamic-secret provider.
+    DeleteProvider { project: String, name: String },
+    /// Issue credentials from the given dynamic-secret provider.
+    IssueCreds {
+        project: String,
+        provider: String,
+        ttl: Option<i64>,
+    },
+    /// Revoke a dynamic-secret lease.
+    RevokeLease { project: String, lease_id: String },
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -608,6 +648,45 @@ impl std::fmt::Debug for Cmd {
                 .finish(),
             Cmd::RotateKmsKey => write!(f, "RotateKmsKey"),
             Cmd::RotateRootKey => write!(f, "RotateRootKey"),
+            // dsn carries the admin database password — redact it in Debug, mirroring PutSecret.value.
+            Cmd::PutProvider {
+                project,
+                name,
+                kind,
+                ttl,
+                dsn: _,
+                creation_sql,
+                revocation_sql,
+            } => f
+                .debug_struct("PutProvider")
+                .field("project", project)
+                .field("name", name)
+                .field("kind", kind)
+                .field("ttl", ttl)
+                .field("dsn", &"<redacted>")
+                .field("creation_sql", creation_sql)
+                .field("revocation_sql", revocation_sql)
+                .finish(),
+            Cmd::DeleteProvider { project, name } => f
+                .debug_struct("DeleteProvider")
+                .field("project", project)
+                .field("name", name)
+                .finish(),
+            Cmd::IssueCreds {
+                project,
+                provider,
+                ttl,
+            } => f
+                .debug_struct("IssueCreds")
+                .field("project", project)
+                .field("provider", provider)
+                .field("ttl", ttl)
+                .finish(),
+            Cmd::RevokeLease { project, lease_id } => f
+                .debug_struct("RevokeLease")
+                .field("project", project)
+                .field("lease_id", lease_id)
+                .finish(),
         }
     }
 }
@@ -715,6 +794,8 @@ pub struct App {
     pub dyn_providers: Vec<ProviderConfigView>,
     /// Dynamic-secret lease listing for the DynamicSecrets screen.
     pub dyn_leases: Vec<LeaseView>,
+    /// Which table (Providers or Leases) has keyboard focus on the DynamicSecrets screen.
+    pub dyn_focus: DynFocus,
 }
 
 impl App {
@@ -756,6 +837,7 @@ impl App {
             tokens_identity: None,
             dyn_providers: Vec::new(),
             dyn_leases: Vec::new(),
+            dyn_focus: DynFocus::Providers,
         }
     }
 
@@ -792,7 +874,10 @@ impl App {
             Screen::Identities => self.identities.len(),
             Screen::Rotation => self.rotation.as_ref().map_or(0, |_| 2), // kms + root rows
             Screen::Tokens => self.tokens.len(),
-            Screen::DynamicSecrets => 0, // two stacked read-only tables; no row selection
+            Screen::DynamicSecrets => match self.dyn_focus {
+                DynFocus::Providers => self.dyn_providers.len(),
+                DynFocus::Leases => self.dyn_leases.len(),
+            },
         }
     }
 
@@ -888,6 +973,7 @@ impl std::fmt::Debug for App {
             // to stderr/logs on a panic backtrace.
             .field("tokens_identity", &self.tokens_identity)
             .field("rotation", &self.rotation)
+            .field("dyn_focus", &self.dyn_focus)
             .finish_non_exhaustive()
     }
 }

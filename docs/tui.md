@@ -88,7 +88,7 @@ Press `/` to enter filter mode. Type to filter the current list by name/path. Pr
 
 ## Write operations
 
-The TUI supports mutating secrets from the keyboard. All write operations are RBAC-gated server-side (`member` role or above required); a 403 from the daemon surfaces as an error in the status bar.
+The TUI supports mutating secrets and admin entities from the keyboard. All write operations are RBAC-gated server-side; a 403 from the daemon surfaces as an error in the status bar.
 
 ### Input overlay
 
@@ -104,11 +104,11 @@ The typed value is **not masked on screen** while you type — this matches the 
 
 ### Confirm overlay
 
-Triggered by `d` (delete) or `u` (restore version). A red-bordered popup presents the pending action:
+Triggered by destructive actions (`d`, `D`, `u`, `x`). A red-bordered popup presents the pending action:
 
 ```
 ┌─ Confirm ──────────────────────────────────────────────────────┐
-│  Delete secret 'API_KEY'? (y/N)                                │
+│  Delete provider 'pg-main'? (y/N)                              │
 │                                                                │
 │  y confirm   n/Esc cancel                                      │
 └────────────────────────────────────────────────────────────────┘
@@ -121,6 +121,60 @@ Triggered by `d` (delete) or `u` (restore version). A red-bordered popup present
 `d` on a folder row in Browser does nothing (only secrets can be deleted); a status hint is shown instead.
 
 After deleting a secret from Secret Detail, the screen attempts to reload (which may surface a 404 in the status bar — this is expected and acceptable in this cut).
+
+### Write operations — admin
+
+Admin screens expose mutations via two additional overlay types.
+
+#### Multi-field form overlay
+
+Triggered by `a` (assign member, create identity, mint token, put provider) on the relevant admin screen. A centred popup renders one input row per field:
+
+- `Tab` / `↓` — move focus to the next field (wraps).
+- `Shift-Tab` / `↑` — move focus to the previous field (wraps).
+- `←` / `→` — cycle a `Select` field through its options.
+- Typing / `Backspace` — edit a `Text` field.
+- `Enter` — validate and submit. If a required field is empty or a numeric field fails to parse, `app.status` is set and the form stays open for correction.
+- `Esc` — cancel, no action taken.
+
+Secret-typed inputs (e.g. the provider admin DSN) are **shown as typed on screen** (so you can verify entry) but are **redacted in `Debug` output and logs** — they never appear in status messages, Saved/Failed strings, or any log dump.
+
+Mutations per admin screen:
+
+| Screen | Key | Action |
+|---|---|---|
+| Members | `a` | Assign a role to an identity (identity_id + role form) |
+| Members | `d` | Remove selected member (confirm gate) |
+| Identities | `a` | Create a new identity (name + kind form) |
+| Identities | `d` | Delete selected identity (confirm gate) |
+| Tokens | `a` | Mint an access token (scope + expires form) |
+| Tokens | `d` | Revoke selected token (confirm gate) |
+| Rotation | `k` | Rotate KMS key — re-wraps all project DEKs (confirm gate) |
+| Rotation | `o` | Rotate root key — shown once if env-backed (confirm gate) |
+| Dynamic Secrets | `Tab` | Switch focus between Providers and Leases tables |
+| Dynamic Secrets | `a` | Create/update a provider (6-field form incl. admin DSN) |
+| Dynamic Secrets | `i` | Issue credentials for the selected provider (uses provider default TTL) |
+| Dynamic Secrets | `D` | Delete selected provider (confirm gate) |
+| Dynamic Secrets | `x` | Revoke selected lease (confirm gate; requires focus=Leases) |
+
+#### One-time secret overlay
+
+Three mutations return a secret that is **shown exactly once** and can never be retrieved again:
+
+- **Minted access token** (`a` on Tokens, after submitting the mint form)
+- **Issued database password** (`i` on Dynamic Secrets)
+- **Rotated root key** (`o` on Rotation, when not file-persisted)
+
+A prominent yellow-bordered overlay displays the secret value with a `copy now — will not be shown again` warning. **Press any key to dismiss** — the value is immediately cleared from memory.
+
+The overlay is **drawn topmost**: even if another overlay is open behind it, the secret is always visible and copyable.
+
+**Security note:** the one-time secret value is:
+
+- **never logged** or placed in a `Saved`/`Failed` status string
+- **never auto-copied** to the clipboard (intentional — requires explicit user action)
+- **never persisted** to disk in any form
+- **redacted in all `Debug` output** — `format!("{app:?}")` prints `<redacted>` for the value field
 
 ## Secret Detail screen
 
@@ -166,9 +220,9 @@ Press `a` from anywhere to open the Audit log. It shows a paginated table of aud
 
 Use `n` / `p` to page forward / backward. Use `/` to filter visible rows. Press `Esc` or `h` to return to the Projects screen.
 
-## Admin screens (read-only)
+## Admin screens
 
-Press `m` from anywhere to open the **Admin hub** — a menu of admin read-only surfaces. All screens in this section are **read-only in this release**; mutations (assign member, create identity, mint token, rotate keys, issue/revoke leases) are planned for a later cut.
+Press `m` from anywhere to open the **Admin hub** — a menu of admin surfaces supporting both read and write operations.
 
 ### Admin hub
 
@@ -206,7 +260,11 @@ Shows two stacked tables:
 - **Providers** (`NAME | KIND | DEFAULT TTL | UPDATED`) — the configured dynamic-secret provider configurations.
 - **Leases** (`ID | USERNAME | CREATED | EXPIRES | REVOKED`) — active and historical leases. `REVOKED` shows the revocation timestamp or `active`.
 
-No DSN, no password, no secret material — the DTOs are metadata-only. **Requires a project context** — if no project is open, a status message is shown and the hub stays active. Press `R` to refresh, `Esc` to return to the hub.
+The focused table is highlighted with a `▸` prefix and a bright border; the unfocused table dims. No DSN, no password, no secret material is ever shown in these tables — the DTOs are metadata-only.
+
+**Requires a project context** — if no project is open, a status message is shown and the hub stays active.
+
+Press `Tab` to switch focus between Providers and Leases. Press `j`/`k` to move within the focused table. Press `R` to refresh, `Esc` to return to the hub.
 
 ### Keybindings for admin screens
 
@@ -214,6 +272,19 @@ No DSN, no password, no secret material — the DTOs are metadata-only. **Requir
 |---|---|---|
 | `m` | All | Open admin hub |
 | `Enter` | Identities | Drill into tokens for selected identity |
+| `a` | Members | Assign member (opens form) |
+| `d` | Members | Remove selected member (confirm gate) |
+| `a` | Identities | Create new identity (opens form) |
+| `d` | Identities | Delete selected identity (confirm gate) |
+| `a` | Tokens | Mint access token (opens form) |
+| `d` | Tokens | Revoke selected token (confirm gate) |
+| `k` | Rotation | Rotate KMS key (confirm gate) |
+| `o` | Rotation | Rotate root key (confirm gate; shown once if env-backed) |
+| `Tab` | Dynamic Secrets | Switch focus Providers ↔ Leases |
+| `a` | Dynamic Secrets | Create/update provider (opens 6-field form) |
+| `i` | Dynamic Secrets | Issue credentials for selected provider (focus=Providers) |
+| `D` | Dynamic Secrets | Delete selected provider (confirm gate; focus=Providers) |
+| `x` | Dynamic Secrets | Revoke selected lease (confirm gate; focus=Leases) |
 | `R` | Admin screens | Refresh current admin screen |
 | `Esc` / `h` | Tokens | Back to Identities |
 | `Esc` / `h` | Other admin screens | Back to admin hub |
