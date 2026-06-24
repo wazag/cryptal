@@ -357,6 +357,26 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
             Ok(resp) => Msg::Loaded(Loaded::Rotation(resp)),
             Err(e) => Msg::Failed(format!("load rotation status: {e}")),
         },
+
+        Cmd::LoadTokens { identity_id } => match client.list_tokens(&identity_id).await {
+            Ok(resp) => Msg::Loaded(Loaded::Tokens(resp.tokens)),
+            Err(e) => Msg::Failed(format!("load tokens: {e}")),
+        },
+
+        Cmd::LoadDynamic { project } => {
+            let (p, l) = tokio::join!(
+                client.dynamic_list_providers(&project),
+                client.dynamic_list_leases(&project, true),
+            );
+            match (p, l) {
+                (Ok(pr), Ok(le)) => Msg::Loaded(Loaded::Dynamic {
+                    providers: pr.providers,
+                    leases: le.leases,
+                }),
+                (Err(e), _) => Msg::Failed(format!("load dynamic providers: {e}")),
+                (_, Err(e)) => Msg::Failed(format!("load dynamic leases: {e}")),
+            }
+        }
     }
 }
 

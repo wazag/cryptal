@@ -99,6 +99,29 @@ fn render_breadcrumb(app: &App, frame: &mut Frame, area: Rect) {
                     Style::default().fg(Color::White).bold(),
                 ));
             }
+            Screen::Tokens => {
+                v.push(Span::raw(" › "));
+                v.push(Span::styled("admin", Style::default().fg(Color::LightBlue)));
+                v.push(Span::raw(" › "));
+                v.push(Span::styled(
+                    "identities",
+                    Style::default().fg(Color::LightBlue),
+                ));
+                v.push(Span::raw(" › "));
+                v.push(Span::styled(
+                    "tokens",
+                    Style::default().fg(Color::White).bold(),
+                ));
+            }
+            Screen::DynamicSecrets => {
+                v.push(Span::raw(" › "));
+                v.push(Span::styled("admin", Style::default().fg(Color::LightBlue)));
+                v.push(Span::raw(" › "));
+                v.push(Span::styled(
+                    "dynamic-secrets",
+                    Style::default().fg(Color::White).bold(),
+                ));
+            }
             _ => {
                 if let Some(proj) = &app.project {
                     v.push(Span::raw(" › "));
@@ -160,6 +183,8 @@ fn render_main(app: &App, frame: &mut Frame, area: Rect) {
         Screen::Members => render_members(app, frame, area),
         Screen::Identities => render_identities(app, frame, area),
         Screen::Rotation => render_rotation(app, frame, area),
+        Screen::Tokens => render_tokens(app, frame, area),
+        Screen::DynamicSecrets => render_dynamic(app, frame, area),
     }
 }
 
@@ -700,6 +725,152 @@ fn render_rotation(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_stateful_widget(table, area, &mut state);
 }
 
+// ---- Tokens ----
+
+fn render_tokens(app: &App, frame: &mut Frame, area: Rect) {
+    let identity_name = app
+        .tokens_identity
+        .as_ref()
+        .map(|i| i.name.as_str())
+        .unwrap_or("?");
+    let title = format!(" Tokens — {identity_name} ({}) ", app.tokens.len());
+
+    let rows: Vec<Row> = app
+        .tokens
+        .iter()
+        .map(|t| {
+            let scope = t.scope.join(",");
+            let expires = t
+                .expires_at
+                .map(format_epoch_ms)
+                .unwrap_or_else(|| "-".to_string());
+            let created = format_epoch_ms(t.created_at);
+            let last_used = t
+                .last_used_at
+                .map(format_epoch_ms)
+                .unwrap_or_else(|| "-".to_string());
+            Row::new(vec![t.id.clone(), scope, expires, created, last_used])
+        })
+        .collect();
+
+    let block = Block::default()
+        .title(title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::LightBlue));
+
+    let table = Table::new(
+        rows,
+        [
+            Constraint::Length(26), // id
+            Constraint::Fill(1),    // scope
+            Constraint::Length(19), // expires
+            Constraint::Length(19), // created
+            Constraint::Length(19), // last used
+        ],
+    )
+    .header(
+        Row::new(["ID", "SCOPE", "EXPIRES", "CREATED", "LAST USED"])
+            .style(Style::default().bold().fg(Color::White)),
+    )
+    .block(block)
+    .row_highlight_style(
+        Style::default()
+            .bg(Color::LightBlue)
+            .fg(Color::Black)
+            .add_modifier(Modifier::BOLD),
+    );
+
+    let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
+    frame.render_stateful_widget(table, area, &mut state);
+}
+
+// ---- Dynamic Secrets ----
+
+fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
+    // Split area vertically: top half for Providers, bottom half for Leases.
+    let chunks =
+        Layout::vertical([Constraint::Percentage(50), Constraint::Percentage(50)]).split(area);
+
+    // --- Providers table ---
+    let provider_rows: Vec<Row> = app
+        .dyn_providers
+        .iter()
+        .map(|p| {
+            let ttl = format!("{}s", p.default_ttl_secs);
+            let updated = format_epoch_ms(p.updated_at);
+            Row::new(vec![p.name.clone(), p.kind.clone(), ttl, updated])
+        })
+        .collect();
+
+    let provider_title = format!(" Providers ({}) ", app.dyn_providers.len());
+    let provider_block = Block::default()
+        .title(provider_title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::LightBlue));
+
+    let provider_table = Table::new(
+        provider_rows,
+        [
+            Constraint::Fill(1),    // name
+            Constraint::Length(14), // kind
+            Constraint::Length(14), // default ttl
+            Constraint::Length(19), // updated
+        ],
+    )
+    .header(
+        Row::new(["NAME", "KIND", "DEFAULT TTL", "UPDATED"])
+            .style(Style::default().bold().fg(Color::White)),
+    )
+    .block(provider_block);
+
+    frame.render_widget(provider_table, chunks[0]);
+
+    // --- Leases table ---
+    let lease_rows: Vec<Row> = app
+        .dyn_leases
+        .iter()
+        .map(|l| {
+            let created = format_epoch_ms(l.created_at);
+            let expires = format_epoch_ms(l.expires_at);
+            let revoked = l
+                .revoked_at
+                .map(format_epoch_ms)
+                .unwrap_or_else(|| "active".to_string());
+            Row::new(vec![
+                l.id.clone(),
+                l.username.clone(),
+                created,
+                expires,
+                revoked,
+            ])
+        })
+        .collect();
+
+    let lease_title = format!(" Leases ({}) ", app.dyn_leases.len());
+    let lease_block = Block::default()
+        .title(lease_title)
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(Color::LightBlue));
+
+    let lease_table = Table::new(
+        lease_rows,
+        [
+            Constraint::Length(26), // id
+            Constraint::Fill(1),    // username
+            Constraint::Length(19), // created
+            Constraint::Length(19), // expires
+            Constraint::Length(19), // revoked
+        ],
+    )
+    .header(
+        Row::new(["ID", "USERNAME", "CREATED", "EXPIRES", "REVOKED"])
+            .style(Style::default().bold().fg(Color::White)),
+    )
+    .block(lease_block);
+
+    frame.render_widget(lease_table, chunks[1]);
+}
+
 // ---- Live Feed pane ----
 
 fn render_feed_pane(app: &App, frame: &mut Frame, area: Rect) {
@@ -765,9 +936,14 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
                 " j/k move  n next  p prev  h/Esc back  / filter  e feed  ?  help  q quit "
             }
             Screen::Admin => " j/k move  Enter open  Esc back  ?  help  q quit ",
-            Screen::Members | Screen::Identities | Screen::Rotation => {
+            Screen::Members | Screen::Rotation => {
                 " j/k move  R refresh  Esc back  e feed  ?  help  q quit "
             }
+            Screen::Identities => {
+                " j/k move  Enter open tokens  R refresh  Esc back  e feed  ?  help  q quit "
+            }
+            Screen::Tokens => " j/k move  R refresh  Esc back  e feed  ?  help  q quit ",
+            Screen::DynamicSecrets => " R refresh  Esc back  e feed  ?  help  q quit ",
         };
         format!("{changed}{base}")
     };
@@ -801,8 +977,8 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 
 fn render_help_overlay(frame: &mut Frame, area: Rect) {
     // Centre a popup.
-    let popup_width = 58u16.min(area.width.saturating_sub(4));
-    let popup_height = 34u16.min(area.height.saturating_sub(4));
+    let popup_width = 62u16.min(area.width.saturating_sub(4));
+    let popup_height = 42u16.min(area.height.saturating_sub(4));
     let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
     let popup_area = Rect::new(x, y, popup_width, popup_height);
@@ -886,6 +1062,21 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
             Span::styled("  e", Style::default().fg(Color::Cyan)),
             Span::raw("                  Toggle live SSE feed"),
         ]),
+        Line::from(""),
+        Line::from(" Admin (read-only) ".bold()),
+        Line::from(""),
+        Line::from(vec![
+            Span::styled("  m", Style::default().fg(Color::Cyan)),
+            Span::raw("    Hub: Members · Identities · Rotation · Dynamic Secrets"),
+        ]),
+        Line::from(vec![
+            Span::styled("  Enter", Style::default().fg(Color::Cyan)),
+            Span::raw(" on identity → view its tokens"),
+        ]),
+        Line::from(Span::styled(
+            "  Dynamic Secrets requires a project context",
+            Style::default().fg(Color::DarkGray),
+        )),
         Line::from(vec![
             Span::styled("  R", Style::default().fg(Color::Cyan)),
             Span::raw("                  Refresh current screen"),

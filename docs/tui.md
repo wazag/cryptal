@@ -68,6 +68,7 @@ cryptal › <project> › <env> › <path> › <secret-name>
 | `?` | All | Toggle help overlay |
 | `/` | All | Enter filter mode (type to filter list) |
 | `a` | All | Jump to Audit log |
+| `m` | All | Open admin hub |
 | `e` | All | Toggle live SSE event feed pane |
 | `R` | All | Refresh current screen (useful after SSE change hint) |
 | `r` | Secret Detail | Toggle reveal/hide plaintext value |
@@ -164,3 +165,56 @@ The feed works over both UDS and TCP connections; on TCP the bearer token is att
 Press `a` from anywhere to open the Audit log. It shows a paginated table of audit events with columns: timestamp, actor, action, and resource.
 
 Use `n` / `p` to page forward / backward. Use `/` to filter visible rows. Press `Esc` or `h` to return to the Projects screen.
+
+## Admin screens (read-only)
+
+Press `m` from anywhere to open the **Admin hub** — a menu of admin read-only surfaces. All screens in this section are **read-only in this release**; mutations (assign member, create identity, mint token, rotate keys, issue/revoke leases) are planned for a later cut.
+
+### Admin hub
+
+The hub presents four entries:
+
+| Entry | Screen |
+|---|---|
+| Members | Role-assignment listing for the current project (or instance scope if no project is open) |
+| Identities | Identity listing; press `Enter` on a row to drill into that identity's tokens |
+| Rotation | Key-rotation status: age, policy, and due status for the KMS and root keys |
+| Dynamic Secrets | Dynamic-secret providers + active leases (**requires a project context**) |
+
+Use `j`/`k` to move, `Enter` to enter a screen, `Esc` to return to Projects.
+
+### Members screen
+
+Shows role assignments (`IDENTITY | SCOPE | ROLE | CREATED`). When a project is in context, scope shows the project slug; at the top level (no project open) it shows `instance`. Press `R` to refresh, `Esc` to return to the hub.
+
+### Identities screen
+
+Shows all identities (`ID | NAME | KIND | CREATED`). Press `Enter` on a row to open the **Tokens** screen for that identity. Press `R` to refresh, `Esc` to return to the hub.
+
+### Tokens screen
+
+Shows access-token metadata for the selected identity (`ID | SCOPE | EXPIRES | CREATED | LAST USED`). The token plaintext is never present in this DTO — this is metadata-only. Press `R` to refresh, `Esc` to return to Identities.
+
+### Key Rotation screen
+
+Shows the rotation status for both the KMS key and the root key (`KIND | LAST ROTATED | AGE | POLICY | DUE | COUNT`). Press `R` to refresh, `Esc` to return to the hub.
+
+### Dynamic Secrets screen
+
+Shows two stacked tables:
+
+- **Providers** (`NAME | KIND | DEFAULT TTL | UPDATED`) — the configured dynamic-secret provider configurations.
+- **Leases** (`ID | USERNAME | CREATED | EXPIRES | REVOKED`) — active and historical leases. `REVOKED` shows the revocation timestamp or `active`.
+
+No DSN, no password, no secret material — the DTOs are metadata-only. **Requires a project context** — if no project is open, a status message is shown and the hub stays active. Press `R` to refresh, `Esc` to return to the hub.
+
+### Keybindings for admin screens
+
+| Key | Context | Action |
+|---|---|---|
+| `m` | All | Open admin hub |
+| `Enter` | Identities | Drill into tokens for selected identity |
+| `R` | Admin screens | Refresh current admin screen |
+| `Esc` / `h` | Tokens | Back to Identities |
+| `Esc` / `h` | Other admin screens | Back to admin hub |
+| `Esc` / `h` | Admin hub | Back to Projects |

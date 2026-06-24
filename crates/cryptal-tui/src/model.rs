@@ -1,8 +1,9 @@
 //! Pure application state — no I/O, fully unit-testable.
 
 use cryptal_proto::{
-    AuditEventDto, EnvironmentDto, FolderDto, IdentityDto, ProjectDto, RoleAssignmentDto,
-    RotationStatusResponse, SecretDto, SecretVersionMetaDto, ServerEvent,
+    AccessTokenMetaDto, AuditEventDto, EnvironmentDto, FolderDto, IdentityDto, LeaseView,
+    ProjectDto, ProviderConfigView, RoleAssignmentDto, RotationStatusResponse, SecretDto,
+    SecretVersionMetaDto, ServerEvent,
 };
 
 // ---------------------------------------------------------------------------
@@ -41,14 +42,18 @@ pub enum Screen {
     Identities,
     /// Key-rotation status (KMS + root).
     Rotation,
+    /// Access tokens for a selected identity.
+    Tokens,
+    /// Dynamic-secret providers + leases (per-project).
+    DynamicSecrets,
 }
 
 // ---------------------------------------------------------------------------
 // Admin hub
 // ---------------------------------------------------------------------------
 
-/// Admin hub menu entries, in display order.  5.C.2 will append more.
-pub const ADMIN_MENU: &[&str] = &["Members", "Identities", "Rotation"];
+/// Admin hub menu entries, in display order.
+pub const ADMIN_MENU: &[&str] = &["Members", "Identities", "Rotation", "Dynamic Secrets"];
 
 // ---------------------------------------------------------------------------
 // Loaded payload
@@ -79,6 +84,13 @@ pub enum Loaded {
     Identities(Vec<IdentityDto>),
     /// Key-rotation status.
     Rotation(RotationStatusResponse),
+    /// Access token listing for a single identity.
+    Tokens(Vec<AccessTokenMetaDto>),
+    /// Dynamic-secret providers and leases for the current project.
+    Dynamic {
+        providers: Vec<ProviderConfigView>,
+        leases: Vec<LeaseView>,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -265,6 +277,10 @@ pub enum Cmd {
     LoadIdentities,
     /// Fetch key-rotation status.
     LoadRotation,
+    /// Fetch access tokens for the given identity.
+    LoadTokens { identity_id: String },
+    /// Fetch dynamic-secret providers + leases for the given project.
+    LoadDynamic { project: String },
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -373,6 +389,14 @@ impl std::fmt::Debug for Cmd {
                 .finish(),
             Cmd::LoadIdentities => write!(f, "LoadIdentities"),
             Cmd::LoadRotation => write!(f, "LoadRotation"),
+            Cmd::LoadTokens { identity_id } => f
+                .debug_struct("LoadTokens")
+                .field("identity_id", identity_id)
+                .finish(),
+            Cmd::LoadDynamic { project } => f
+                .debug_struct("LoadDynamic")
+                .field("project", project)
+                .finish(),
         }
     }
 }
@@ -463,6 +487,14 @@ pub struct App {
     pub identities: Vec<IdentityDto>,
     /// Key-rotation status (Rotation screen); `None` until first load.
     pub rotation: Option<RotationStatusResponse>,
+    /// Access-token listing for the Tokens screen (metadata only — no plaintext).
+    pub tokens: Vec<AccessTokenMetaDto>,
+    /// The identity whose tokens are displayed; set when entering the Tokens screen.
+    pub tokens_identity: Option<IdentityDto>,
+    /// Dynamic-secret provider configurations for the DynamicSecrets screen.
+    pub dyn_providers: Vec<ProviderConfigView>,
+    /// Dynamic-secret lease listing for the DynamicSecrets screen.
+    pub dyn_leases: Vec<LeaseView>,
 }
 
 impl App {
@@ -498,6 +530,10 @@ impl App {
             members: Vec::new(),
             identities: Vec::new(),
             rotation: None,
+            tokens: Vec::new(),
+            tokens_identity: None,
+            dyn_providers: Vec::new(),
+            dyn_leases: Vec::new(),
         }
     }
 
@@ -533,6 +569,8 @@ impl App {
             Screen::Members => self.members.len(),
             Screen::Identities => self.identities.len(),
             Screen::Rotation => 2, // kms + root rows
+            Screen::Tokens => self.tokens.len(),
+            Screen::DynamicSecrets => 0, // two stacked read-only tables; no row selection
         }
     }
 
@@ -618,6 +656,11 @@ impl std::fmt::Debug for App {
             .field("members", &self.members)
             .field("identities", &self.identities)
             .field("rotation", &self.rotation)
+            // Tokens/Dynamic: non-sensitive metadata (no plaintext token, password, or DSN).
+            .field("tokens_identity", &self.tokens_identity)
+            .field("tokens", &self.tokens)
+            .field("dyn_providers", &self.dyn_providers)
+            .field("dyn_leases", &self.dyn_leases)
             .finish_non_exhaustive()
     }
 }
