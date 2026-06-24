@@ -97,7 +97,6 @@ pub enum Loaded {
 // Messages (input to update)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
 pub enum Msg {
     Key(crossterm::event::KeyEvent),
     Loaded(Loaded),
@@ -106,10 +105,28 @@ pub enum Msg {
     Event(ServerEvent),
     /// A mutation succeeded; carries a human-readable status line.
     Saved(String),
+    /// A one-time secret was returned by a mutation; open the secret_once overlay.
+    SecretMinted(SecretOnce),
     /// Programmatic quit signal — constructed in tests; reserved for the
     /// runtime to send a clean-shutdown message via its mpsc channel.
     #[allow(dead_code)]
     Quit,
+}
+
+/// Hand-written `Debug` for `Msg` that delegates to `SecretOnce`'s redacting Debug.
+impl std::fmt::Debug for Msg {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Msg::Key(k) => f.debug_tuple("Key").field(k).finish(),
+            Msg::Loaded(l) => f.debug_tuple("Loaded").field(l).finish(),
+            Msg::Failed(e) => f.debug_tuple("Failed").field(e).finish(),
+            Msg::Event(e) => f.debug_tuple("Event").field(e).finish(),
+            Msg::Saved(s) => f.debug_tuple("Saved").field(s).finish(),
+            // SecretOnce's own Debug redacts the value.
+            Msg::SecretMinted(s) => f.debug_tuple("SecretMinted").field(s).finish(),
+            Msg::Quit => write!(f, "Quit"),
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -198,6 +215,12 @@ pub enum ConfirmAction {
         identity_id: String,
         role: String,
     },
+    /// Revoke an access token by ID.
+    RevokeToken { token_id: String },
+    /// Rotate the KMS key (re-wraps all project DEKs).
+    RotateKms,
+    /// Rotate the root key.
+    RotateRoot,
 }
 
 /// Active confirm overlay state; `None` on `App` means no overlay is open.
@@ -255,7 +278,12 @@ pub enum FormAction {
     AssignMember {
         project: Option<String>,
     },
-    // 5.D.2/5.D.3 will add MintToken, PutProvider.
+    /// Mint an access token for the given identity; scope + expiry captured
+    /// from the form fields on submit.
+    MintToken {
+        identity_id: String,
+    },
+    // 5.D.3 will add PutProvider.
 }
 
 /// Active multi-field form overlay state; `None` on `App` means no form is open.
@@ -275,6 +303,34 @@ impl std::fmt::Debug for FormState {
             .field("fields", &self.fields)
             .field("focused", &self.focused)
             .field("action", &self.action)
+            .finish()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// One-time secret overlay
+// ---------------------------------------------------------------------------
+
+/// A secret returned by the daemon that is shown to the user EXACTLY once
+/// (minted access token, issued DB password, env-backed rotated root key).
+/// `value` is redacted in Debug, cleared on dismiss, never logged/persisted.
+pub struct SecretOnce {
+    pub title: String,
+    pub label: String,
+    /// THE one-time secret — only ever lives here, transiently.
+    pub value: String,
+    /// Non-secret context (id, scope, expires, persisted=false…).
+    pub extra: Vec<(String, String)>,
+}
+
+/// Hand-written `Debug` for `SecretOnce` that prints `value` as `"<redacted>"`.
+impl std::fmt::Debug for SecretOnce {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecretOnce")
+            .field("title", &self.title)
+            .field("label", &self.label)
+            .field("value", &"<redacted>")
+            .field("extra", &self.extra)
             .finish()
     }
 }
@@ -377,6 +433,20 @@ pub enum Cmd {
         identity_id: String,
         role: String,
     },
+    /// Mint an access token for the given identity.
+    /// `expires_days` is the number of days until expiry; runtime converts to
+    /// an absolute epoch-ms timestamp.  `None` means no expiry.
+    MintToken {
+        identity_id: String,
+        scope: Vec<String>,
+        expires_days: Option<i64>,
+    },
+    /// Revoke an access token by ID.
+    RevokeToken { token_id: String },
+    /// Rotate the KMS key (re-wraps all project DEKs).
+    RotateKmsKey,
+    /// Rotate the root key.  Runtime calls `rotate_root_key(None)`.
+    RotateRootKey,
 }
 
 /// Hand-written `Debug` for `Cmd` that redacts `PutSecret.value`.
@@ -519,6 +589,25 @@ impl std::fmt::Debug for Cmd {
                 .field("identity_id", identity_id)
                 .field("role", role)
                 .finish(),
+            // None of MintToken/RevokeToken/RotateKmsKey/RotateRootKey carry
+            // an input secret — the SECRETS come back in the RESPONSE, not the
+            // Cmd — so all fields can be printed normally.
+            Cmd::MintToken {
+                identity_id,
+                scope,
+                expires_days,
+            } => f
+                .debug_struct("MintToken")
+                .field("identity_id", identity_id)
+                .field("scope", scope)
+                .field("expires_days", expires_days)
+                .finish(),
+            Cmd::RevokeToken { token_id } => f
+                .debug_struct("RevokeToken")
+                .field("token_id", token_id)
+                .finish(),
+            Cmd::RotateKmsKey => write!(f, "RotateKmsKey"),
+            Cmd::RotateRootKey => write!(f, "RotateRootKey"),
         }
     }
 }
@@ -606,6 +695,11 @@ pub struct App {
     /// Active multi-field form overlay; `None` means no form is open.
     pub form: Option<FormState>,
 
+    // --- one-time secret overlay ---
+    /// A minted secret displayed exactly once; cleared on any key press.
+    /// `SecretOnce`'s own Debug redacts the value.
+    pub secret_once: Option<SecretOnce>,
+
     // --- admin screens ---
     /// Role-assignment listing (Members screen).
     pub members: Vec<RoleAssignmentDto>,
@@ -654,6 +748,7 @@ impl App {
             input: None,
             confirm: None,
             form: None,
+            secret_once: None,
             members: Vec::new(),
             identities: Vec::new(),
             rotation: None,
@@ -782,6 +877,8 @@ impl std::fmt::Debug for App {
             // `FormState`'s own Debug redacts any `Text { secret: true }` field,
             // so delegating to it is safe.
             .field("form", &self.form)
+            // `SecretOnce`'s own Debug redacts `value`, so delegating is safe.
+            .field("secret_once", &self.secret_once)
             // The bulky loaded lists (members/identities/tokens/dyn_providers/
             // dyn_leases) are intentionally omitted via `finish_non_exhaustive`,
             // consistent with how `projects`/`environments`/`events` are already

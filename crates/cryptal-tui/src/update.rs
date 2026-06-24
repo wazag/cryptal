@@ -35,6 +35,13 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
             // line can paint briefly before the spinner appears.
             refresh_current(app)
         }
+        Msg::SecretMinted(s) => {
+            app.loading = false;
+            app.secret_once = Some(s);
+            app.form = None;
+            // The underlying list changed (new token / rotation), so refresh.
+            refresh_current(app)
+        }
         Msg::Event(event) => {
             // Push to the ring buffer; evict oldest if full.
             app.events.push_back(event.clone());
@@ -84,6 +91,14 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
 // ---------------------------------------------------------------------------
 
 fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
+    // ----- secret_once overlay: ANY key (including Ctrl-C) dismisses the
+    // one-time secret rather than quitting or acting on the underlying screen.
+    // This ensures a freshly-minted secret can always be copied and dismissed.
+    if app.secret_once.is_some() {
+        app.secret_once = None;
+        return vec![];
+    }
+
     // Ctrl-C always quits regardless of screen.
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
         app.clear_reveal();
@@ -193,6 +208,36 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
         // ---- toggle live feed pane ----
         KeyCode::Char('e') => {
             app.show_feed = !app.show_feed;
+            vec![]
+        }
+
+        // ---- 'a' on Tokens — mint token for the current identity ----
+        KeyCode::Char('a') if app.screen == Screen::Tokens => {
+            let Some(identity) = app.tokens_identity.clone() else {
+                app.status = Some("no identity selected".to_string());
+                return vec![];
+            };
+            app.form = Some(FormState {
+                title: format!("Mint token for {}", identity.name),
+                fields: vec![
+                    FormField {
+                        label: "scope (comma-separated)".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: false,
+                    },
+                    FormField {
+                        label: "expires (days, blank=never)".into(),
+                        value: String::new(),
+                        kind: FieldKind::Text { secret: false },
+                        optional: true,
+                    },
+                ],
+                focused: 0,
+                action: FormAction::MintToken {
+                    identity_id: identity.id.clone(),
+                },
+            });
             vec![]
         }
 
@@ -372,6 +417,19 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
             vec![]
         }
 
+        // ---- 'd' on Tokens — revoke the selected token ----
+        KeyCode::Char('d') if app.screen == Screen::Tokens => {
+            if let Some(t) = app.tokens.get(app.selected) {
+                app.confirm = Some(ConfirmState {
+                    prompt: format!("Revoke token {}? (y/N)", t.id),
+                    action: ConfirmAction::RevokeToken {
+                        token_id: t.id.clone(),
+                    },
+                });
+            }
+            vec![]
+        }
+
         // ---- 'd' on Identities — delete selected identity ----
         KeyCode::Char('d') if app.screen == Screen::Identities => {
             if let Some(id_dto) = app.identities.get(app.selected) {
@@ -466,6 +524,24 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
                     },
                 });
             }
+            vec![]
+        }
+
+        // ---- 'k' on Rotation — rotate KMS key (via confirm) ----
+        KeyCode::Char('k') if app.screen == Screen::Rotation => {
+            app.confirm = Some(ConfirmState {
+                prompt: "Rotate KMS key? Re-wraps all project DEKs. (y/N)".to_string(),
+                action: ConfirmAction::RotateKms,
+            });
+            vec![]
+        }
+
+        // ---- 'o' on Rotation — rotate root key (via confirm) ----
+        KeyCode::Char('o') if app.screen == Screen::Rotation => {
+            app.confirm = Some(ConfirmState {
+                prompt: "Rotate ROOT key? All data stays encrypted; you must save the new key if returned. (y/N)".to_string(),
+                action: ConfirmAction::RotateRoot,
+            });
             vec![]
         }
 
@@ -646,6 +722,15 @@ fn submit_confirm(app: &mut App) -> Vec<Cmd> {
                 role,
             }]
         }
+        ConfirmAction::RevokeToken { token_id } => {
+            vec![Cmd::RevokeToken { token_id }]
+        }
+        ConfirmAction::RotateKms => {
+            vec![Cmd::RotateKmsKey]
+        }
+        ConfirmAction::RotateRoot => {
+            vec![Cmd::RotateRootKey]
+        }
     }
 }
 
@@ -764,6 +849,41 @@ fn submit_form(app: &mut App) -> Vec<Cmd> {
                 project,
                 identity_id,
                 role,
+            }]
+        }
+        FormAction::MintToken { identity_id } => {
+            // Parse scope: split on ',', trim each part, drop empties.
+            let scope: Vec<String> = form.fields[0]
+                .value
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if scope.is_empty() {
+                app.status = Some("scope required".to_string());
+                app.form = Some(form);
+                return vec![];
+            }
+            // Parse expiry: blank → None; non-blank → parse as i64 days.
+            let expires_trimmed = form.fields[1].value.trim().to_string();
+            let expires_days: Option<i64> = if expires_trimmed.is_empty() {
+                None
+            } else {
+                match expires_trimmed.parse::<i64>() {
+                    Ok(d) => Some(d),
+                    Err(_) => {
+                        app.status = Some("expires must be a number of days".to_string());
+                        app.form = Some(form);
+                        return vec![];
+                    }
+                }
+            };
+            app.loading = true;
+            app.status = None;
+            vec![Cmd::MintToken {
+                identity_id,
+                scope,
+                expires_days,
             }]
         }
     }
@@ -3298,6 +3418,384 @@ mod tests {
         assert!(
             !debug_str.contains("sekret"),
             "App Debug must not leak secret form field value; got: {debug_str}"
+        );
+    }
+
+    // ---- 5.D.2 tests ----
+
+    // Test 1a: 'a' on Tokens with tokens_identity Some → opens mint form
+    #[test]
+    fn a_on_tokens_with_identity_opens_mint_form() {
+        use crate::model::{FieldKind, FormAction};
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+
+        assert!(cmds.is_empty(), "opening form emits no Cmd");
+        let form = app.form.expect("form must be open");
+        assert_eq!(form.fields.len(), 2, "mint form has 2 fields");
+        assert_eq!(form.focused, 0);
+        assert!(
+            matches!(
+                &form.action,
+                FormAction::MintToken { identity_id } if identity_id == "id-alice"
+            ),
+            "action must be MintToken with identity_id, got: {:?}",
+            form.action
+        );
+        assert_eq!(form.fields[0].label, "scope (comma-separated)");
+        assert!(!form.fields[0].optional, "scope is required");
+        assert!(matches!(
+            form.fields[0].kind,
+            FieldKind::Text { secret: false }
+        ));
+        assert_eq!(form.fields[1].label, "expires (days, blank=never)");
+        assert!(form.fields[1].optional, "expires is optional");
+    }
+
+    // Test 1b: 'a' on Tokens with tokens_identity None → sets status, no form
+    #[test]
+    fn a_on_tokens_without_identity_sets_status_no_form() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = None;
+
+        let cmds = update(&mut app, key(KeyCode::Char('a')));
+
+        assert!(cmds.is_empty(), "no Cmd emitted");
+        assert!(app.form.is_none(), "form must NOT open");
+        assert!(app.status.is_some(), "status must be set");
+    }
+
+    // Test 2: Submit mint form with "a,b, c" scope → Cmd::MintToken with scope=["a","b","c"], expires_days=None
+    #[test]
+    fn submit_mint_form_parses_scope_and_no_expiry() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+        update(&mut app, key(KeyCode::Char('a'))); // open mint form
+
+        // Type "a,b, c" into the scope field (field 0)
+        for c in "a,b, c".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Leave expires blank (field 1 is already empty)
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.form.is_none(), "form must be closed after submit");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::MintToken { identity_id, scope, expires_days }
+                if identity_id == "id-alice"
+                && scope == &vec!["a".to_string(), "b".to_string(), "c".to_string()]
+                && expires_days.is_none()),
+            "wrong MintToken cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 3: Mint form empty scope → status set, form stays open
+    #[test]
+    fn submit_mint_form_empty_scope_keeps_form_open() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+        update(&mut app, key(KeyCode::Char('a'))); // open mint form with empty scope
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(cmds.is_empty(), "no Cmd on validation error");
+        assert!(app.form.is_some(), "form must remain open");
+        assert!(app.status.is_some(), "status must be set");
+        assert!(!app.loading, "loading must NOT be set");
+    }
+
+    // Test 4a: Mint form expiry "30" → expires_days=Some(30)
+    #[test]
+    fn submit_mint_form_expiry_30_days() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+        update(&mut app, key(KeyCode::Char('a'))); // open mint form
+
+        // Type scope
+        for c in "read".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Tab to expires field
+        update(&mut app, key(KeyCode::Tab));
+        // Type "30"
+        for c in "30".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(app.form.is_none(), "form must be closed");
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(
+                &cmds[0],
+                Cmd::MintToken {
+                    expires_days: Some(30),
+                    ..
+                }
+            ),
+            "wrong cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 4b: Mint form expiry "x" → status set, form stays open
+    #[test]
+    fn submit_mint_form_invalid_expiry_keeps_form_open() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+        update(&mut app, key(KeyCode::Char('a'))); // open mint form
+
+        // Type scope
+        for c in "read".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+        // Tab to expires field
+        update(&mut app, key(KeyCode::Tab));
+        // Type invalid expiry
+        for c in "x".chars() {
+            update(&mut app, key(KeyCode::Char(c)));
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Enter));
+
+        assert!(cmds.is_empty(), "no Cmd on invalid expiry");
+        assert!(app.form.is_some(), "form must remain open");
+        assert!(app.status.is_some(), "status must be set");
+    }
+
+    // Test 5: 'd' on Tokens → ConfirmAction::RevokeToken; 'y' → Cmd::RevokeToken
+    #[test]
+    fn d_on_tokens_opens_confirm_and_y_emits_revoke_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens = vec![access_token("tok-123", "id-alice")];
+        app.selected = 0;
+
+        let cmds = update(&mut app, key(KeyCode::Char('d')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        {
+            let confirm = app.confirm.as_ref().expect("confirm must be open");
+            assert!(
+                matches!(
+                    &confirm.action,
+                    ConfirmAction::RevokeToken { token_id } if token_id == "tok-123"
+                ),
+                "wrong confirm action: {:?}",
+                confirm.action
+            );
+        }
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::RevokeToken { token_id } if token_id == "tok-123"),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+        assert!(app.confirm.is_none(), "confirm must be cleared after y");
+    }
+
+    // Test 6a: 'k' on Rotation → ConfirmAction::RotateKms; 'y' → Cmd::RotateKmsKey
+    #[test]
+    fn k_on_rotation_opens_confirm_and_y_emits_rotate_kms_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Rotation;
+
+        let cmds = update(&mut app, key(KeyCode::Char('k')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        assert!(
+            matches!(
+                &app.confirm.as_ref().unwrap().action,
+                ConfirmAction::RotateKms
+            ),
+            "wrong action: {:?}",
+            app.confirm
+        );
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::RotateKmsKey),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 6b: 'o' on Rotation → ConfirmAction::RotateRoot; 'y' → Cmd::RotateRootKey
+    #[test]
+    fn o_on_rotation_opens_confirm_and_y_emits_rotate_root_cmd() {
+        let mut app = App::new();
+        app.screen = Screen::Rotation;
+
+        let cmds = update(&mut app, key(KeyCode::Char('o')));
+        assert!(cmds.is_empty(), "opening confirm emits no Cmd");
+        assert!(
+            matches!(
+                &app.confirm.as_ref().unwrap().action,
+                ConfirmAction::RotateRoot
+            ),
+            "wrong action: {:?}",
+            app.confirm
+        );
+
+        let cmds = update(&mut app, key(KeyCode::Char('y')));
+        assert_eq!(cmds.len(), 1);
+        assert!(
+            matches!(&cmds[0], Cmd::RotateRootKey),
+            "wrong Cmd: {:?}",
+            cmds
+        );
+    }
+
+    // Test 7: Msg::SecretMinted sets secret_once, clears loading, returns refresh Cmd, clears form
+    #[test]
+    fn secret_minted_msg_sets_secret_once_and_refreshes() {
+        use crate::model::{FieldKind, FormAction, FormField, FormState, SecretOnce};
+        let mut app = App::new();
+        app.screen = Screen::Tokens;
+        app.tokens_identity = Some(identity("id-alice", "alice", "human"));
+        app.loading = true;
+        // Simulate a form being open (it should be cleared by SecretMinted)
+        app.form = Some(FormState {
+            title: "Mint".into(),
+            fields: vec![FormField {
+                label: "scope".into(),
+                value: "read".into(),
+                kind: FieldKind::Text { secret: false },
+                optional: false,
+            }],
+            focused: 0,
+            action: FormAction::MintToken {
+                identity_id: "id-alice".into(),
+            },
+        });
+
+        let secret = SecretOnce {
+            title: "Access token minted".into(),
+            label: "token".into(),
+            value: "tok_secret_value".into(),
+            extra: vec![("id".into(), "abc".into())],
+        };
+        let cmds = update(&mut app, Msg::SecretMinted(secret));
+
+        assert!(app.secret_once.is_some(), "secret_once must be set");
+        // refresh_current sets loading=true; that is correct — the refresh is in-flight.
+        assert!(app.loading, "loading must be true (refresh in-flight)");
+        assert!(app.form.is_none(), "form must be cleared");
+        // For Tokens screen, refresh emits LoadTokens (tokens_identity is Some)
+        assert!(!cmds.is_empty(), "must return refresh Cmd");
+        assert!(
+            matches!(&cmds[0], Cmd::LoadTokens { identity_id } if identity_id == "id-alice"),
+            "must refresh tokens, got: {:?}",
+            cmds
+        );
+    }
+
+    // Test 8: With secret_once open, any key dismisses it without quitting/acting
+    #[test]
+    fn secret_once_any_key_dismisses_without_acting() {
+        use crate::model::SecretOnce;
+
+        fn make_secret() -> SecretOnce {
+            SecretOnce {
+                title: "t".into(),
+                label: "token".into(),
+                value: "tok_secret".into(),
+                extra: vec![],
+            }
+        }
+
+        // 'q' dismisses, does NOT quit
+        {
+            let mut app = App::new();
+            app.screen = Screen::Projects;
+            app.secret_once = Some(make_secret());
+            update(&mut app, key(KeyCode::Char('q')));
+            assert!(app.secret_once.is_none(), "'q' must dismiss secret_once");
+            assert!(!app.should_quit, "'q' must NOT quit when secret_once open");
+        }
+
+        // 'j' dismisses, does NOT move selection
+        {
+            let mut app = App::new();
+            app.screen = Screen::Projects;
+            app.projects = vec![project("a"), project("b")];
+            app.selected = 0;
+            app.secret_once = Some(make_secret());
+            update(&mut app, key(KeyCode::Char('j')));
+            assert!(app.secret_once.is_none(), "'j' must dismiss secret_once");
+            assert_eq!(app.selected, 0, "'j' must NOT move selection");
+        }
+
+        // Char('x') dismisses
+        {
+            let mut app = App::new();
+            app.secret_once = Some(make_secret());
+            update(&mut app, key(KeyCode::Char('x')));
+            assert!(
+                app.secret_once.is_none(),
+                "any key must dismiss secret_once"
+            );
+        }
+    }
+
+    // Test 9: App debug redacts secret_once value
+    #[test]
+    fn app_debug_redacts_secret_once_value() {
+        use crate::model::SecretOnce;
+        let mut app = App::new();
+        app.secret_once = Some(SecretOnce {
+            title: "Test".into(),
+            label: "token".into(),
+            value: "tok_secret_abc".into(),
+            extra: vec![],
+        });
+        let debug_str = format!("{app:?}");
+        assert!(
+            !debug_str.contains("tok_secret_abc"),
+            "App Debug must not contain the secret value; got: {debug_str}"
+        );
+        assert!(
+            debug_str.contains("<redacted>"),
+            "App Debug must contain the redaction marker; got: {debug_str}"
+        );
+    }
+
+    // Test 10: SecretOnce Debug alone redacts value
+    #[test]
+    fn secret_once_debug_redacts_value() {
+        use crate::model::SecretOnce;
+        let s = SecretOnce {
+            title: "New root key".into(),
+            label: "root key".into(),
+            value: "rk_super_secret_xyz".into(),
+            extra: vec![("persisted".into(), "false".into())],
+        };
+        let debug_str = format!("{s:?}");
+        assert!(
+            !debug_str.contains("rk_super_secret_xyz"),
+            "SecretOnce Debug must redact value; got: {debug_str}"
+        );
+        assert!(
+            debug_str.contains("<redacted>"),
+            "SecretOnce Debug must contain redaction marker; got: {debug_str}"
+        );
+        // Extra (non-secret) should still be visible
+        assert!(
+            debug_str.contains("false"),
+            "extra must be visible in Debug; got: {debug_str}"
         );
     }
 }

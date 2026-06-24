@@ -14,7 +14,7 @@ use tokio::time::interval;
 use cryptal_client::Client;
 use cryptal_proto::{SecretDto, SecretWithValueDto, ServerEvent};
 
-use crate::model::{App, Cmd, Loaded, Msg, RevealMode};
+use crate::model::{App, Cmd, Loaded, Msg, RevealMode, SecretOnce};
 use crate::update::update;
 use crate::view::view;
 
@@ -410,6 +410,80 @@ async fn execute_cmd(cmd: Cmd, client: &Client) -> Msg {
         {
             Ok(()) => Msg::Saved(format!("removed {role} from {identity_id}")),
             Err(e) => Msg::Failed(format!("remove member: {e}")),
+        },
+
+        Cmd::MintToken {
+            identity_id,
+            scope,
+            expires_days,
+        } => {
+            // Convert days → absolute epoch-ms.  Clock read is allowed in runtime.
+            let expires_at = expires_days.map(|d| {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|dur| dur.as_millis() as i64)
+                    .unwrap_or(0);
+                now_ms + d * 86_400_000
+            });
+            match client.mint_token(&identity_id, &scope, expires_at).await {
+                Ok(resp) => {
+                    // resp.token flows ONLY into SecretOnce.value — never into
+                    // a Saved/Failed string, a log, or the extra vec.
+                    Msg::SecretMinted(SecretOnce {
+                        title: "Access token minted".into(),
+                        label: "token".into(),
+                        value: resp.token,
+                        extra: vec![
+                            ("id".into(), resp.meta.id),
+                            ("scope".into(), resp.meta.scope.join(",")),
+                            (
+                                "expires".into(),
+                                resp.meta
+                                    .expires_at
+                                    .map(|e| e.to_string())
+                                    .unwrap_or_else(|| "never".into()),
+                            ),
+                        ],
+                    })
+                }
+                Err(e) => Msg::Failed(format!("mint token: {e}")),
+            }
+        }
+
+        Cmd::RevokeToken { token_id } => match client.revoke_token(&token_id).await {
+            Ok(()) => Msg::Saved(format!("revoked token {token_id}")),
+            Err(e) => Msg::Failed(format!("revoke token: {e}")),
+        },
+
+        Cmd::RotateKmsKey => match client.rotate_kms_key().await {
+            Ok(resp) => Msg::Saved(format!("re-wrapped {} project DEKs", resp.rotated_projects)),
+            Err(e) => Msg::Failed(format!("rotate kms: {e}")),
+        },
+
+        Cmd::RotateRootKey => match client.rotate_root_key(None).await {
+            Ok(resp) => {
+                if resp.persisted {
+                    Msg::Saved("root key rotated and persisted to root.key".into())
+                } else {
+                    match resp.new_root_key {
+                        Some(key) => {
+                            // key flows ONLY into SecretOnce.value — never into
+                            // a Saved/Failed string, a log, or the extra vec.
+                            Msg::SecretMinted(SecretOnce {
+                                title: "New root key — SAVE NOW".into(),
+                                label: "root key".into(),
+                                value: key,
+                                extra: vec![
+                                    ("persisted".into(), "false".into()),
+                                    ("action".into(), "set CRYPTAL_ROOT_KEY and restart".into()),
+                                ],
+                            })
+                        }
+                        None => Msg::Saved("root key rotated".into()),
+                    }
+                }
+            }
+            Err(e) => Msg::Failed(format!("rotate root key: {e}")),
         },
     }
 }

@@ -11,7 +11,7 @@ use ratatui::{
 
 use crate::model::{
     ADMIN_MENU, App, BrowserItem, ConfirmState, FieldKind, FormState, InputState, RevealMode,
-    Screen,
+    Screen, SecretOnce,
 };
 
 // ---------------------------------------------------------------------------
@@ -58,6 +58,11 @@ pub fn view(app: &App, frame: &mut Frame) {
     }
     if let Some(ref confirm) = app.confirm {
         render_confirm_overlay(frame, area, confirm);
+    }
+    // secret_once is drawn LAST (topmost) so a freshly-minted secret is always
+    // visible and copyable, regardless of any other overlay that might be open.
+    if let Some(ref secret) = app.secret_once {
+        render_secret_once_overlay(frame, area, secret);
     }
 }
 
@@ -945,11 +950,15 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
             Screen::Members => {
                 " j/k move  a:assign  d:remove  R refresh  Esc back  e feed  ?  help  q quit "
             }
-            Screen::Rotation => " j/k move  R refresh  Esc back  e feed  ?  help  q quit ",
+            Screen::Rotation => {
+                " j/k move  k:rotate-kms  o:rotate-root  R refresh  Esc back  e feed  ?  help  q quit "
+            }
             Screen::Identities => {
                 " j/k move  a:new  d:delete  Enter open tokens  R refresh  Esc back  e feed  ?  help  q quit "
             }
-            Screen::Tokens => " j/k move  R refresh  Esc back  e feed  ?  help  q quit ",
+            Screen::Tokens => {
+                " j/k move  a:mint  d:revoke  R refresh  Esc back  e feed  ?  help  q quit "
+            }
             Screen::DynamicSecrets => " R refresh  Esc back  e feed  ?  help  q quit ",
         };
         format!("{changed}{base}")
@@ -1078,16 +1087,32 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
         ]),
         Line::from(vec![
             Span::styled("  a", Style::default().fg(Color::Cyan)),
-            Span::raw("    Assign member (Members) / New identity (Identities)"),
+            Span::raw(
+                "    Assign member (Members) / New identity (Identities) / Mint token (Tokens)",
+            ),
         ]),
         Line::from(vec![
             Span::styled("  d", Style::default().fg(Color::Cyan)),
-            Span::raw("    Remove member (Members) / Delete identity (Identities)"),
+            Span::raw(
+                "    Remove member (Members) / Delete identity (Identities) / Revoke token (Tokens)",
+            ),
+        ]),
+        Line::from(vec![
+            Span::styled("  k", Style::default().fg(Color::Cyan)),
+            Span::raw("    Rotate KMS key  (Rotation) — re-wraps all project DEKs"),
+        ]),
+        Line::from(vec![
+            Span::styled("  o", Style::default().fg(Color::Cyan)),
+            Span::raw("    Rotate root key  (Rotation) — shown once if env-backed"),
         ]),
         Line::from(vec![
             Span::styled("  Enter", Style::default().fg(Color::Cyan)),
             Span::raw(" on identity → view its tokens"),
         ]),
+        Line::from(Span::styled(
+            "  Minted secrets (token, root key) shown once — copy before dismissing",
+            Style::default().fg(Color::Yellow),
+        )),
         Line::from(Span::styled(
             "  Dynamic Secrets requires a project context",
             Style::default().fg(Color::DarkGray),
@@ -1217,6 +1242,76 @@ fn render_confirm_overlay(frame: &mut Frame, area: Rect, confirm: &ConfirmState)
                 .title(" Confirm ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::Red)),
+        )
+        .wrap(Wrap { trim: false });
+
+    frame.render_widget(para, popup_area);
+}
+
+// ---------------------------------------------------------------------------
+// One-time secret overlay
+// ---------------------------------------------------------------------------
+
+/// Render the one-time secret overlay.
+///
+/// A prominent centered popup with a yellow/green border and a loud footer.
+/// The secret value IS shown on screen so the user can copy it; redaction is
+/// in `Debug`/logs (see `SecretOnce`'s hand-written `Debug`).
+/// The overlay is dismissed (cleared) by any key press in `handle_key`.
+fn render_secret_once_overlay(frame: &mut Frame, area: Rect, s: &SecretOnce) {
+    // Height: title row + label+value + blank + one extra row per extra pair
+    // + blank + footer + borders (2).
+    let extra_count = s.extra.len() as u16;
+    let popup_height = (extra_count + 6).min(area.height.saturating_sub(4));
+    let popup_width = 70u16.min(area.width.saturating_sub(4));
+    let x = area.x + (area.width.saturating_sub(popup_width)) / 2;
+    let y = area.y + (area.height.saturating_sub(popup_height)) / 2;
+    let popup_area = Rect::new(x, y, popup_width, popup_height);
+
+    frame.render_widget(Clear, popup_area);
+
+    let mut lines: Vec<Line> = Vec::new();
+
+    // The secret value line — bold + prominent so it is easy to copy.
+    lines.push(Line::from(vec![
+        Span::styled(
+            format!("  {}:  ", s.label),
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            s.value.clone(),
+            Style::default()
+                .fg(Color::Green)
+                .add_modifier(Modifier::BOLD),
+        ),
+    ]));
+
+    // Non-secret context rows.
+    for (k, v) in &s.extra {
+        lines.push(Line::from(vec![
+            Span::styled(format!("  {k}:  "), Style::default().fg(Color::DarkGray)),
+            Span::raw(v.clone()),
+        ]));
+    }
+
+    lines.push(Line::from(""));
+    lines.push(Line::from(Span::styled(
+        "  copy now — will not be shown again · press any key to dismiss",
+        Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+    )));
+
+    let para = Paragraph::new(lines)
+        .block(
+            Block::default()
+                .title(format!(" {} ", s.title))
+                .borders(Borders::ALL)
+                .border_style(
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                ),
         )
         .wrap(Wrap { trim: false });
 
