@@ -24,13 +24,18 @@ export class ApiClient {
     this.token = token;
   }
 
-  private async request<T>(method: string, path: string): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${this.token}`,
+      Accept: 'application/json',
+    };
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+    }
     const res = await fetch(path, {
       method,
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        Accept: 'application/json',
-      },
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
 
     if (!res.ok) {
@@ -38,18 +43,18 @@ export class ApiClient {
       if (res.status === 401 || res.status === 403) {
         message = 'Unauthorized: token invalid or expired';
       } else {
-        let body = '';
+        let bodyText = '';
         try {
           const json = await res.json() as { detail?: string; title?: string };
-          body = json.detail ?? json.title ?? '';
+          bodyText = json.detail ?? json.title ?? '';
         } catch {
           try {
-            body = await res.text();
+            bodyText = await res.text();
           } catch {
             // ignore
           }
         }
-        message = body || `HTTP ${res.status}`;
+        message = bodyText || `HTTP ${res.status}`;
       }
       throw new ApiError(res.status, message);
     }
@@ -127,5 +132,66 @@ export class ApiClient {
       `/v1/audit?${qs}`,
     );
     return data.events;
+  }
+
+  async putSecret(
+    project: string,
+    env: string,
+    path: string,
+    name: string,
+    value: string,
+    comment?: string,
+  ): Promise<void> {
+    const body: Record<string, string> = { path, name, value };
+    if (comment !== undefined) body.comment = comment;
+    await this.request<unknown>(
+      'PUT',
+      `/v1/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets`,
+      body,
+    );
+  }
+
+  async createFolder(
+    project: string,
+    env: string,
+    parentPath: string,
+    name: string,
+  ): Promise<void> {
+    await this.request<unknown>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/folders`,
+      { parent_path: parentPath, name },
+    );
+  }
+
+  async deleteSecret(
+    project: string,
+    env: string,
+    path: string,
+    name: string,
+  ): Promise<void> {
+    const params = new URLSearchParams({ path });
+    await this.request<unknown>(
+      'DELETE',
+      `/v1/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets/${encodeURIComponent(name)}?${params}`,
+    );
+  }
+
+  async restoreVersion(
+    project: string,
+    env: string,
+    path: string,
+    name: string,
+    version: number,
+    comment?: string,
+  ): Promise<void> {
+    const params = new URLSearchParams({ path });
+    const body: Record<string, unknown> = { version };
+    if (comment !== undefined) body.comment = comment;
+    await this.request<unknown>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets/${encodeURIComponent(name)}/restore?${params}`,
+      body,
+    );
   }
 }

@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Fragment, useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
 import { Loading, ErrorBanner } from '../components/Loading';
+import FormModal from '../components/FormModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import type { SecretVersionMetaDto } from '../types';
 
 interface SecretDetailProps {
@@ -10,9 +12,16 @@ interface SecretDetailProps {
   env: string;
 }
 
+type ModalState =
+  | { kind: 'none' }
+  | { kind: 'set-value' }
+  | { kind: 'delete' }
+  | { kind: 'restore'; version: number };
+
 export default function SecretDetail({ project, env }: SecretDetailProps) {
   const { '*': splatPath = '' } = useParams();
   const { token, clear } = useToken();
+  const navigate = useNavigate();
 
   // Parse name and folder path from splat
   const segments = splatPath.split('/').filter(Boolean);
@@ -24,11 +33,23 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
   const [versions, setVersions] = useState<SecretVersionMetaDto[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refetchKey, setRefetchKey] = useState(0);
 
   const [revealedValue, setRevealedValue] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
+
+  const [modal, setModal] = useState<ModalState>({ kind: 'none' });
+
+  const closeModal = useCallback(() => setModal({ kind: 'none' }), []);
+
+  const basePath = `/p/${encodeURIComponent(project)}/e/${encodeURIComponent(env)}`;
+  const folderSegments = segments.slice(0, -1);
+  // Current folder path for back link
+  const backPath = folderSegments.length > 0
+    ? `${basePath}/${folderSegments.join('/')}/`
+    : `${basePath}/`;
 
   // Clear revealed value when params change
   useEffect(() => {
@@ -44,7 +65,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
     };
   }, []);
 
-  // Load version history on mount
+  // Load version history on mount and after each mutation
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -68,7 +89,14 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
     }
     void load();
     return () => { cancelled = true; };
-  }, [project, env, pathPrefix, name, token, clear]);
+  }, [project, env, pathPrefix, name, token, clear, refetchKey]);
+
+  // Refetch versions and invalidate any revealed value (a mutation makes it stale).
+  function refetch() {
+    setRevealedValue(null);
+    setRevealError(null);
+    setRefetchKey((k) => k + 1);
+  }
 
   async function handleReveal() {
     setRevealing(true);
@@ -118,12 +146,25 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
     }
   }
 
-  const basePath = `/p/${encodeURIComponent(project)}/e/${encodeURIComponent(env)}`;
-  const folderSegments = segments.slice(0, -1);
-  // Current folder path for back link
-  const backPath = folderSegments.length > 0
-    ? `${basePath}/${folderSegments.join('/')}/`
-    : `${basePath}/`;
+  async function handleSetValue(values: Record<string, string>) {
+    const client = new ApiClient(token!);
+    await client.putSecret(project, env, pathPrefix, name, values.value ?? '');
+    refetch();
+  }
+
+  async function handleDelete() {
+    const client = new ApiClient(token!);
+    await client.deleteSecret(project, env, pathPrefix, name);
+    setRevealedValue(null);
+    // Navigate back to the browser at this secret's folder.
+    navigate(backPath);
+  }
+
+  async function handleRestore(version: number) {
+    const client = new ApiClient(token!);
+    await client.restoreVersion(project, env, pathPrefix, name, version);
+    refetch();
+  }
 
   const currentVersion = versions && versions.length > 0
     ? Math.max(...versions.map(v => v.version))
@@ -156,6 +197,21 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
           <span className="secret-version-badge">v{currentVersion}</span>
         )}
       </h2>
+
+      <div className="secret-actions">
+        <button
+          className="btn btn-primary"
+          onClick={() => setModal({ kind: 'set-value' })}
+        >
+          Set value
+        </button>
+        <button
+          className="btn btn-danger"
+          onClick={() => setModal({ kind: 'delete' })}
+        >
+          Delete
+        </button>
+      </div>
 
       {loading && <Loading />}
       {loadError && <ErrorBanner message={loadError} />}
@@ -213,6 +269,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
                     <th scope="col">Version</th>
                     <th scope="col">Created</th>
                     <th scope="col">Comment</th>
+                    <th scope="col"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -221,6 +278,17 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
                       <td className="version-num">v{v.version}</td>
                       <td className="version-date">{new Date(v.created_at).toLocaleString()}</td>
                       <td className="version-comment">{v.comment ?? <span className="text-muted">—</span>}</td>
+                      <td>
+                        {v.version !== currentVersion && (
+                          <button
+                            className="btn-row-action"
+                            onClick={() => setModal({ kind: 'restore', version: Number(v.version) })}
+                            aria-label={`Restore to version ${v.version}`}
+                          >
+                            Restore
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -235,6 +303,41 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
           ← Back to browser
         </Link>
       </div>
+
+      {modal.kind === 'set-value' && (
+        <FormModal
+          title="Set value"
+          fields={[{ name: 'value', label: 'New value', secret: true, required: true }]}
+          submitLabel="Save"
+          onSubmit={handleSetValue}
+          onClose={closeModal}
+          onAuthError={clear}
+        />
+      )}
+
+      {modal.kind === 'delete' && (
+        <ConfirmDialog
+          title="Delete secret"
+          message={`Delete secret "${name}"? This cannot be undone.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={handleDelete}
+          onClose={closeModal}
+          onAuthError={clear}
+        />
+      )}
+
+      {modal.kind === 'restore' && (
+        <ConfirmDialog
+          title={`Restore to version ${modal.version}`}
+          message={`Restore "${name}" to version ${modal.version}? The current value will become version ${(currentVersion ?? 0) + 1}.`}
+          confirmLabel={`Restore to v${modal.version}`}
+          danger
+          onConfirm={() => handleRestore(modal.version)}
+          onClose={closeModal}
+          onAuthError={clear}
+        />
+      )}
     </div>
   );
 }

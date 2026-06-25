@@ -1,13 +1,21 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import FormModal from '../components/FormModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 import type { FolderDto, SecretListItem } from '../types';
 
 interface BrowserProps {
   project: string;
   env: string;
 }
+
+type ModalState =
+  | { kind: 'none' }
+  | { kind: 'new-secret' }
+  | { kind: 'new-folder' }
+  | { kind: 'delete-secret'; secret: SecretListItem };
 
 export default function Browser({ project, env }: BrowserProps) {
   const { '*': splatPath = '' } = useParams();
@@ -21,6 +29,11 @@ export default function Browser({ project, env }: BrowserProps) {
   const [secrets, setSecrets] = useState<SecretListItem[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refetchKey, setRefetchKey] = useState(0);
+
+  const [modal, setModal] = useState<ModalState>({ kind: 'none' });
+
+  const closeModal = useCallback(() => setModal({ kind: 'none' }), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -51,7 +64,11 @@ export default function Browser({ project, env }: BrowserProps) {
     }
     void load();
     return () => { cancelled = true; };
-  }, [project, env, currentPath, token, clear]);
+  }, [project, env, currentPath, token, clear, refetchKey]);
+
+  function refetch() {
+    setRefetchKey((k) => k + 1);
+  }
 
   // Build breadcrumb segments
   const basePath = `/p/${encodeURIComponent(project)}/e/${encodeURIComponent(env)}`;
@@ -73,6 +90,24 @@ export default function Browser({ project, env }: BrowserProps) {
       ? `${basePath}/s/${secretPath}/${encodeURIComponent(secret.name)}`
       : `${basePath}/s/${encodeURIComponent(secret.name)}`;
     navigate(secretRoute);
+  }
+
+  async function handleNewSecret(values: Record<string, string>) {
+    const client = new ApiClient(token!);
+    await client.putSecret(project, env, currentPath, values.name ?? '', values.value ?? '');
+    refetch();
+  }
+
+  async function handleNewFolder(values: Record<string, string>) {
+    const client = new ApiClient(token!);
+    await client.createFolder(project, env, currentPath, values.name ?? '');
+    refetch();
+  }
+
+  async function handleDeleteSecret(secret: SecretListItem) {
+    const client = new ApiClient(token!);
+    await client.deleteSecret(project, env, currentPath, secret.name);
+    refetch();
   }
 
   if (loading) return <p className="status-msg">Loading…</p>;
@@ -101,6 +136,21 @@ export default function Browser({ project, env }: BrowserProps) {
         {project} / {env}
         {currentPath !== '/' ? ` / ${currentPath}` : ''}
       </h2>
+
+      <div className="browser-toolbar">
+        <button
+          className="btn btn-secondary"
+          onClick={() => setModal({ kind: 'new-secret' })}
+        >
+          + New secret
+        </button>
+        <button
+          className="btn btn-secondary"
+          onClick={() => setModal({ kind: 'new-folder' })}
+        >
+          + New folder
+        </button>
+      </div>
 
       {folders && folders.length === 0 && secrets && secrets.length === 0 && (
         <p className="status-msg">This folder is empty.</p>
@@ -141,10 +191,56 @@ export default function Browser({ project, env }: BrowserProps) {
                   <span className="item-name">{s.name}</span>
                   <span className="item-meta">v{s.current_version}</span>
                 </button>
+                <div className="item-row-actions">
+                  <button
+                    className="btn-row-action"
+                    onClick={() => setModal({ kind: 'delete-secret', secret: s })}
+                    aria-label={`Delete secret ${s.name}`}
+                  >
+                    Delete
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
         </section>
+      )}
+
+      {modal.kind === 'new-secret' && (
+        <FormModal
+          title="New secret"
+          fields={[
+            { name: 'name', label: 'Name', required: true },
+            { name: 'value', label: 'Value', secret: true, required: true },
+          ]}
+          submitLabel="Create"
+          onSubmit={handleNewSecret}
+          onClose={closeModal}
+          onAuthError={clear}
+        />
+      )}
+
+      {modal.kind === 'new-folder' && (
+        <FormModal
+          title="New folder"
+          fields={[{ name: 'name', label: 'Folder name', required: true }]}
+          submitLabel="Create"
+          onSubmit={handleNewFolder}
+          onClose={closeModal}
+          onAuthError={clear}
+        />
+      )}
+
+      {modal.kind === 'delete-secret' && (
+        <ConfirmDialog
+          title="Delete secret"
+          message={`Delete secret "${modal.secret.name}"? This cannot be undone.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={() => handleDeleteSecret(modal.secret)}
+          onClose={closeModal}
+          onAuthError={clear}
+        />
       )}
     </div>
   );

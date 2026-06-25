@@ -115,9 +115,57 @@ No secret **values** appear in the feed; `ServerEvent` carries only metadata (ki
 | Deployment | Loopback / trusted network only. No public Internet exposure without proper TLS and network controls. |
 | Native EventSource | Not used (cannot set `Authorization` header). All SSE is via `fetch` + `ReadableStream`. |
 
-## Planned (3.B / 3.C)
+## Write operations (3.B)
 
-- **3.B — Write surface:** create/update/delete secrets, create folders, restore versions.
+The dashboard supports the core editing loop for shared secrets. A member role or
+higher is required for every write operation; a viewer token receives a 403, surfaced
+inline as "Insufficient permissions: a member role or higher is required". Writes are
+RBAC-gated server-side — the client never gates on role and fails closed at the daemon.
+
+### New secret
+
+On the Browser screen, click **+ New secret** to open a form with two fields: **Name**
+(text) and **Value** (`type="password"`). The value field is a password input, so it is
+never rendered as plaintext in the DOM. The typed value lives only in component state
+while the modal is open and is cleared from memory when the modal closes — on success
+**or** cancel. After a successful create the folder listing refreshes.
+
+### New folder
+
+Click **+ New folder** on the Browser toolbar, enter a folder name, and click **Create**.
+The listing refreshes on success.
+
+### Set / edit value
+
+On the Secret detail screen, click **Set value** to open a modal with a single **New
+value** field (`type="password"`). The value lives in component state only and is cleared
+on close. On success the version history refreshes and any previously-revealed value is
+cleared — a mutation invalidates the shown value, so you must Reveal again.
+
+### Delete secret
+
+Each secret row on the Browser screen has a **Delete** button; the Secret detail screen
+has a top-level **Delete** button. Both open a confirmation dialog. Confirming calls the
+daemon `DELETE` endpoint. On Browser the listing refreshes; on Secret detail the page
+navigates back to the folder browser.
+
+### Restore version
+
+On the Secret detail screen, each row of the version history table has a **Restore**
+button. Clicking it opens a confirmation dialog ("Restore to version N?"). Confirming
+calls `POST .../restore`; the version history refreshes and any revealed value is cleared.
+
+### Security notes
+
+- The secret value field is `type="password"` and is never rendered as plaintext.
+- The value lives exclusively in React component state for the lifetime of the modal and
+  is cleared on close (success or cancel).
+- `PUT /secrets` and `POST .../restore` return the secret with its plaintext; the client
+  methods return `void` and **drop** that body — write-path plaintext never enters any
+  React state.
+- Destructive operations (delete, restore) require a confirmation dialog before execution.
+- No new CSP/origin surface and no CSRF concern (bearer-header auth, not an ambient cookie).
+
+## Planned (3.C)
+
 - **3.C — Admin surface:** manage identities, tokens, members, key rotation, dynamic secrets.
-
-The current cut is deliberately read-only to keep the attack surface minimal.
