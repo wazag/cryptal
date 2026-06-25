@@ -10,3 +10,6 @@ __pycache__/
 /python/cryptal/bin/
 /python/cryptal/*.so
 /python/cryptal/*.pyd
+# Web UI build artifacts (web/package-lock.json IS committed)
+/web/dist/
+/web/node_modules/

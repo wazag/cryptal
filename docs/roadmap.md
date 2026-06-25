@@ -52,9 +52,13 @@ without the Python SDK or direct HTTP calls.
 
 Phase 2 is complete. All items have been shipped.
 
-## Phase 3 — Web UI (planned)
+## Phase 3 — Web UI
 
-- Local browser-based management UI
+| Sub-phase | Deliverable | Status |
+|---|---|---|
+| 3.A | Read-only dashboard: auth, browse, secret detail + reveal, audit, live feed; daemon embed with CSP | Done |
+| 3.B | Write surface: create/update/delete secrets, create folders, restore versions | Planned |
+| 3.C | Admin surface: identities, tokens, members, key rotation, dynamic secrets | Planned |
 
 ## Phase 4 — Rotation + dynamic secrets
 
@@ -74,6 +78,4 @@ Phase 2 is complete. All items have been shipped.
 | 5.C | TUI admin read surfaces: members, identities, tokens (per identity), rotation, dynamic-secret providers/leases | Done |
 | 5.D | TUI admin mutations: assign/remove member, create/delete identity, mint/revoke token, rotate keys, issue/revoke leases | Done — **TUI feature-complete** |
 
-## Phase 3 — Web UI (next track)
-
-The TUI is complete. Phase 3 (web interface) is the next planned delivery track.
+Phase 3.A (read-only dashboard) is complete. 3.B (writes) and 3.C (admin) are next.
