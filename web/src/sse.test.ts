@@ -1,6 +1,19 @@
-import { describe, it, expect } from 'vitest';
-import { parseSSEChunk } from './sse';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { parseSSEChunk, openEventStream } from './sse';
 import type { ServerEvent } from './types';
+
+/** A Response whose body is a ReadableStream that closes immediately with no data. */
+function emptyBodyResponse(): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.close();
+    },
+  });
+  return new Response(body, {
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
 
 function makeEvent(overrides: Partial<ServerEvent> = {}): ServerEvent {
   return {
@@ -88,5 +101,54 @@ describe('parseSSEChunk', () => {
     const { events, rest } = parseSSEChunk('');
     expect(events).toHaveLength(0);
     expect(rest).toBe('');
+  });
+});
+
+describe('openEventStream backoff', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('does NOT reset the backoff when a handshake succeeds but yields no data', async () => {
+    vi.useFakeTimers();
+
+    // Every connect() resolves the handshake but the body closes immediately
+    // with zero parsed events — a graceful-close / proxy-timeout storm.
+    const fetchMock = vi.fn(() => Promise.resolve(emptyBodyResponse()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ctrl = new AbortController();
+    openEventStream('tok', () => {}, { signal: ctrl.signal });
+
+    // 1st connect happens synchronously-ish; flush the microtasks for the
+    // handshake + immediate body close.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Reconnect #1 must wait the MIN backoff (1s). Advancing 999ms must NOT
+    // trigger it; advancing the final 1ms must.
+    await vi.advanceTimersByTimeAsync(999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // Reconnect #2 must wait the GROWN backoff (2s) — proving the backoff did
+    // not reset on the (data-less) successful handshake. 1.999s is not enough.
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    // Reconnect #3 must wait 4s — backoff keeps growing across reconnects.
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+
+    // Abort stops further reconnects.
+    ctrl.abort();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });

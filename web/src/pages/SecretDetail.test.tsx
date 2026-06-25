@@ -124,4 +124,41 @@ describe('SecretDetail', () => {
       );
     });
   });
+
+  it('toggling expand AFTER reveal re-fetches and updates the shown value', async () => {
+    const MockedApiClient = vi.mocked(apiModule.ApiClient);
+    // First call (reveal, unexpanded) returns the raw value;
+    // second call (after toggle, expanded) returns the resolved value.
+    const mockGetSecret = vi.fn()
+      .mockResolvedValueOnce({ value: 'raw-${REF}', id: 's1', path: '/', name: 'mysecret', current_version: 1, created_at: 0, updated_at: 0, folder_id: 'f1' })
+      .mockResolvedValueOnce({ value: 'raw-resolved', id: 's1', path: '/', name: 'mysecret', current_version: 1, created_at: 0, updated_at: 0, folder_id: 'f1' });
+    MockedApiClient.mockImplementation(() => ({
+      listVersions: vi.fn().mockResolvedValue([{ id: 'v1', version: 1, created_at: 0, comment: null }]),
+      getSecret: mockGetSecret,
+    } as unknown as apiModule.ApiClient));
+
+    renderDetail();
+
+    await waitFor(() => screen.getByRole('button', { name: /reveal/i }));
+
+    // Reveal unexpanded first
+    fireEvent.click(screen.getByRole('button', { name: /reveal/i }));
+    await waitFor(() => expect(screen.getByText('raw-${REF}')).toBeInTheDocument());
+    expect(mockGetSecret).toHaveBeenLastCalledWith(
+      'myproj', 'prod', '/', 'mysecret', undefined,
+    );
+
+    // Now toggle "Resolve references" — must re-fetch with expand=true
+    fireEvent.click(screen.getByRole('checkbox', { name: /resolve references/i }));
+
+    await waitFor(() => {
+      expect(mockGetSecret).toHaveBeenLastCalledWith(
+        'myproj', 'prod', '/', 'mysecret', true,
+      );
+    });
+    // The displayed value updates to the resolved one (stays in sync with checkbox)
+    await waitFor(() => expect(screen.getByText('raw-resolved')).toBeInTheDocument());
+    expect(screen.queryByText('raw-${REF}')).not.toBeInTheDocument();
+    expect(mockGetSecret).toHaveBeenCalledTimes(2);
+  });
 });

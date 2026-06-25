@@ -187,6 +187,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
                   type="checkbox"
                   checked={expanded}
                   onChange={() => void handleExpandToggle()}
+                  disabled={revealing}
                   aria-label="Resolve references in value"
                 />
                 <span>Resolve references</span>

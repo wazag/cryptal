@@ -599,11 +599,18 @@ async fn list_personal(
 ) -> Result<Json<ListSecretsResponse>, ApiError> {
     let owner = require_identity(&identity)?;
     let path = FolderPath::parse(&q.path)?;
+    let mask = q.mask;
     let secrets = s
         .storage
         .list_personal_secrets(&project, &env, &path, owner)?
         .into_iter()
-        .map(|x| to_dto(x, true))
+        .map(|x| {
+            let mut dto = to_dto(x, true);
+            if mask {
+                dto.value = String::new();
+            }
+            dto
+        })
         .collect();
     Ok(Json(ListSecretsResponse { secrets }))
 }
@@ -789,6 +796,143 @@ mod tests {
         assert!(
             !secret.id.is_empty(),
             "id must be non-empty even when masked"
+        );
+    }
+
+    /// Seed a project + a personal secret owned by a freshly-created identity.
+    /// Returns the owner identity id so the test can inject it as the
+    /// authenticated `Identity` extension.
+    fn seed_personal_secret(state: &AppState, value: &str) -> String {
+        state
+            .storage
+            .create_project("myapp", "My App", None)
+            .unwrap();
+        state
+            .storage
+            .create_identity_kind("human", None, None)
+            .unwrap();
+        let owner = state
+            .storage
+            .create_identity("alice", "human", None)
+            .unwrap();
+        let path = cryptal_core::FolderPath::parse("/").unwrap();
+        state
+            .storage
+            .put_personal_secret(
+                "myapp", "dev", &path, "api-key", value, None, &owner.id, None,
+            )
+            .unwrap();
+        owner.id
+    }
+
+    /// Build a request carrying an injected `Identity` extension, simulating
+    /// what the auth middleware does on an authenticated TCP request.
+    fn authed_router(state: AppState, owner_id: String) -> axum::Router {
+        use axum::Extension;
+        let identity = Identity {
+            id: owner_id,
+            name: "alice".to_string(),
+            kind: "human".to_string(),
+            created_at: 0,
+        };
+        router().with_state(state).layer(Extension(identity))
+    }
+
+    #[tokio::test]
+    async fn list_personal_without_mask_returns_real_value() {
+        let (state, _dir) = make_state();
+        let owner_id = seed_personal_secret(&state, "personal-plaintext");
+
+        let app = authed_router(state, owner_id);
+
+        let req = Request::builder()
+            .uri("/v1/projects/myapp/environments/dev/personal-secrets?path=/")
+            .body(Body::empty())
+            .unwrap();
+
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: ListSecretsResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.secrets.len(), 1);
+        assert_eq!(body.secrets[0].name, "api-key");
+        assert_eq!(
+            body.secrets[0].value, "personal-plaintext",
+            "without mask=true the personal list must return the real value"
+        );
+        assert!(
+            body.secrets[0].is_personal,
+            "personal list must mark secrets as personal"
+        );
+    }
+
+    #[tokio::test]
+    async fn list_personal_with_mask_blanks_value_keeps_metadata() {
+        let (state, _dir) = make_state();
+        let owner_id = seed_personal_secret(&state, "personal-plaintext");
+
+        let app = authed_router(state, owner_id);
+
+        let req = Request::builder()
+            .uri("/v1/projects/myapp/environments/dev/personal-secrets?path=/&mask=true")
+            .body(Body::empty())
+            .unwrap();
+
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: ListSecretsResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.secrets.len(), 1);
+        let secret = &body.secrets[0];
+        assert_eq!(
+            secret.value, "",
+            "with mask=true the personal value field must be blank"
+        );
+        // Metadata must be present and correct.
+        assert_eq!(secret.name, "api-key", "name must be preserved under mask");
+        assert_eq!(secret.path, "/", "path must be preserved under mask");
+        assert_eq!(
+            secret.current_version, 1,
+            "current_version must be preserved under mask"
+        );
+        assert!(
+            !secret.id.is_empty(),
+            "id must be non-empty even when masked"
+        );
+        assert!(
+            secret.is_personal,
+            "is_personal metadata must be preserved under mask"
+        );
+    }
+
+    #[tokio::test]
+    async fn get_personal_still_returns_value() {
+        let (state, _dir) = make_state();
+        let owner_id = seed_personal_secret(&state, "personal-plaintext");
+
+        let app = authed_router(state, owner_id);
+
+        let req = Request::builder()
+            .uri("/v1/projects/myapp/environments/dev/personal-secrets/api-key?path=/")
+            .body(Body::empty())
+            .unwrap();
+
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let secret: cryptal_proto::SecretWithValueDto = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            secret.value, "personal-plaintext",
+            "the single personal-secret GET must still return the value"
         );
     }
 }

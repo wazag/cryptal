@@ -99,20 +99,22 @@ export default function Layout() {
   const startFeed = useCallback(() => {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setFeedConnected(true);
+    // Start as not-connected; only real data flow flips the indicator to
+    // "connected". We never optimistically claim Connected.
+    setFeedConnected(false);
     openEventStream(
       token!,
       (ev) => {
+        // Data is flowing — the stream is genuinely live.
+        setFeedConnected(true);
         setFeedEvents((prev) => addToRing(prev, ev));
       },
       {
         signal: ctrl.signal,
         onError: () => {
+          // Stream errored; openEventStream handles its own backoff reconnect.
+          // Reflect the real state: not connected until data flows again.
           setFeedConnected(false);
-          // openEventStream schedules its own reconnect; we just update indicator
-          setTimeout(() => {
-            if (!ctrl.signal.aborted) setFeedConnected(true);
-          }, 12_000); // approximate max backoff
         },
       },
     );

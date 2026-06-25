@@ -94,9 +94,11 @@ export function openEventStream(
       return;
     }
 
-    // Reset backoff on successful connection.
-    backoffMs = MIN_BACKOFF_MS;
-
+    // NOTE: we do NOT reset the backoff merely on a successful handshake. A
+    // server (or proxy) that completes the handshake and then immediately
+    // closes the body would otherwise trap us in a ~1s reconnect storm. We
+    // only reset the backoff once we have actually received at least one
+    // parsed event — proof the stream is genuinely live.
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
@@ -108,6 +110,10 @@ export function openEventStream(
         buffer += decoder.decode(value, { stream: true });
         const { events, rest } = parseSSEChunk(buffer);
         buffer = rest;
+        if (events.length > 0) {
+          // Genuine data flowed — safe to reset the backoff.
+          backoffMs = MIN_BACKOFF_MS;
+        }
         for (const ev of events) {
           onEvent(ev);
         }
