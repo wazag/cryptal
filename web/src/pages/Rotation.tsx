@@ -96,16 +96,22 @@ export default function Rotation() {
     if (resp.persisted) {
       setStatusMsg('Root key rotated and persisted');
     } else {
-      // new_root_key is one-time; route ONLY into the modal — never into a status/log/list.
-      setOneTimeSecret({
-        title: 'New root key — SAVE NOW',
-        label: 'root key',
-        value: resp.new_root_key!,
-        extra: [
-          ['persisted', 'false'],
-          ['action', 'set CRYPTAL_ROOT_KEY and restart the daemon'],
-        ],
-      });
+      const key = resp.new_root_key;
+      if (key === null) {
+        // Defensive: a non-persisted response with no key (version skew/bug). Never render "null".
+        setStatusMsg('Root key rotated, but the server did not return the new key — check the daemon configuration/logs.');
+      } else {
+        // new_root_key is one-time; route ONLY into the modal — never into a status/log/list.
+        setOneTimeSecret({
+          title: 'New root key — SAVE NOW',
+          label: 'root key',
+          value: key,
+          extra: [
+            ['persisted', 'false'],
+            ['action', 'set CRYPTAL_ROOT_KEY and restart the daemon'],
+          ],
+        });
+      }
     }
     loadStatus();
   }

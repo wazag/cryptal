@@ -19,6 +19,7 @@ export default function DynamicSecrets() {
   const { token, clear } = useToken();
 
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
+  const [projectsNote, setProjectsNote] = useState<string | null>(null);
   const [selectedProject, setSelectedProject] = useState<string>('');
   const [providers, setProviders] = useState<ProviderConfigView[] | null>(null);
   const [leases, setLeases] = useState<LeaseView[] | null>(null);
@@ -43,8 +44,14 @@ export default function DynamicSecrets() {
         if (!cancelled) setProjects(data);
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          clear();
+        if (err instanceof ApiError) {
+          // 401 → session lock. 403 (can't list projects) is non-fatal: keep the
+          // session and show an inline note instead of logging the user out.
+          if (err.status === 401) {
+            clear();
+          } else if (err.status === 403) {
+            setProjectsNote('You do not have permission to list projects.');
+          }
         }
       } finally {
         if (!cancelled) setLoadingProjects(false);
@@ -209,7 +216,9 @@ export default function DynamicSecrets() {
         </select>
       </div>
 
-      {!selectedProject && !loadingProjects && (
+      {projectsNote && <p className="status-msg" role="status">{projectsNote}</p>}
+
+      {!selectedProject && !loadingProjects && !projectsNote && (
         <p className="status-msg">Select a project to view its dynamic secrets.</p>
       )}
 

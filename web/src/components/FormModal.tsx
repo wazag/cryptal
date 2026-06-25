@@ -38,8 +38,10 @@ function defaultForField(f: FieldDef): string {
   return '';
 }
 
-const emptyValues = (fields: FieldDef[]) =>
-  Object.fromEntries(fields.map((f) => [f.name, f.kind === 'select' && f.options?.length ? f.options[0] : '']));
+// Reset semantics must match init exactly: secrets reset to '' (their defaultForField),
+// selects reset to their initialValue or first option, text to '' or initialValue.
+const resetValues = (fields: FieldDef[]) =>
+  Object.fromEntries(fields.map((f) => [f.name, defaultForField(f)]));
 
 function resolveKind(f: FieldDef): 'text' | 'password' | 'select' {
   if (f.kind) return f.kind;
@@ -56,14 +58,14 @@ export default function FormModal({
   onAuthError,
 }: FormModalProps) {
   const [values, setValues] = useState<Record<string, string>>(
-    () => Object.fromEntries(fields.map((f) => [f.name, defaultForField(f)])),
+    () => resetValues(fields),
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Stable close handler: clears all field values (especially secrets) before closing.
+  // Stable close handler: resets all field values (especially clearing secrets) before closing.
   const handleClose = useCallback(() => {
-    setValues(emptyValues(fields));
+    setValues(resetValues(fields));
     onClose();
   }, [fields, onClose]);
 
@@ -74,8 +76,8 @@ export default function FormModal({
     setError(null);
     try {
       await onSubmit(values);
-      // Clear values on success before the modal unmounts.
-      setValues(emptyValues(fields));
+      // Reset values on success before the modal unmounts (clears secrets).
+      setValues(resetValues(fields));
       onClose();
     } catch (err) {
       if (err instanceof ApiError) {
@@ -119,6 +121,7 @@ export default function FormModal({
                     className="form-input"
                     value={values[f.name] ?? (f.options?.[0] ?? '')}
                     onChange={(e) => setValues((prev) => ({ ...prev, [f.name]: e.target.value }))}
+                    required={f.required}
                     disabled={pending}
                   >
                     {(f.options ?? []).map((opt) => (

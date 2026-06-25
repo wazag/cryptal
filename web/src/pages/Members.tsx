@@ -13,6 +13,7 @@ export default function Members() {
   const { token, clear } = useToken();
 
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
+  const [projectsNote, setProjectsNote] = useState<string | null>(null);
   const [scope, setScope] = useState<string>('instance');
   const [members, setMembers] = useState<RoleAssignmentDto[] | null>(null);
   const [loadingProjects, setLoadingProjects] = useState(true);
@@ -38,10 +39,16 @@ export default function Members() {
         if (!cancelled) setProjects(data);
       } catch (err) {
         if (cancelled) return;
-        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-          clear();
+        if (err instanceof ApiError) {
+          // 401 → session lock. 403 (can't list projects) is non-fatal: keep the
+          // session and just show an inline note; the instance scope still works.
+          if (err.status === 401) {
+            clear();
+          } else if (err.status === 403) {
+            setProjectsNote('You do not have permission to list projects; only the instance scope is available.');
+          }
         }
-        // non-fatal — scope selector will just show 'instance'
+        // other errors are non-fatal — scope selector will just show 'instance'
       } finally {
         if (!cancelled) setLoadingProjects(false);
       }
@@ -137,6 +144,7 @@ export default function Members() {
         </select>
       </div>
 
+      {projectsNote && <p className="status-msg" role="status">{projectsNote}</p>}
       {mutateError && <p className="modal-error" role="alert">{mutateError}</p>}
       {loading && <Loading />}
       {error && <ErrorBanner message={error} />}
