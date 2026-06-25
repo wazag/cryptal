@@ -166,6 +166,54 @@ calls `POST .../restore`; the version history refreshes and any revealed value i
 - Destructive operations (delete, restore) require a confirmation dialog before execution.
 - No new CSP/origin surface and no CSRF concern (bearer-header auth, not an ambient cookie).
 
-## Planned (3.C)
+## Admin surfaces (3.C)
 
-- **3.C — Admin surface:** manage identities, tokens, members, key rotation, dynamic secrets.
+The dashboard includes a full admin surface reachable via the **Admin** header link. All admin routes are under `/admin/...`. An `owner` or `admin` role is required; a 403 is surfaced inline as "Insufficient permissions". The client performs no client-side RBAC gating — it fails closed at the daemon.
+
+### Admin pages
+
+| Page | Route | Description |
+|---|---|---|
+| Admin home | `/admin` | Links to all admin sub-pages |
+| Members | `/admin/members` | View and manage role assignments (instance or per-project scope) |
+| Identities | `/admin/identities` | View and manage identities |
+| Tokens | `/admin/identities/:id/tokens` | View and manage access tokens for an identity |
+| Key Rotation | `/admin/rotation` | View rotation status and trigger key rotation |
+| Dynamic Secrets | `/admin/dynamic-secrets` | Manage providers and leases per project |
+
+### Mutations per page
+
+**Members** — **Assign** button opens a form (identity ID + role select `[viewer, member, admin, owner]`); scope follows the current scope selector (instance or project). Per-row **Remove** opens a confirmation dialog.
+
+**Identities** — **New identity** opens a form (name + kind, default `user`). Per-row **Delete** opens a confirmation dialog.
+
+**Tokens** — **Mint token** opens a form (scope comma-separated + optional expires-in-days). On success a `SecretOnceModal` displays the minted token. Per-row **Revoke** opens a confirmation dialog.
+
+**Key Rotation** — **Rotate KMS** opens a confirmation dialog; on success a status message reports how many project DEKs were re-wrapped. **Rotate root key** opens an emphatic confirmation dialog; on success, if the deployment is file-backed the key is persisted automatically (status message only); if env-backed, a `SecretOnceModal` displays the new root key once.
+
+**Dynamic Secrets** — **New provider** opens a form (name + kind select `[postgres]` + default TTL seconds + **DSN password field** + optional creation/revocation SQL). Per-provider **Issue creds** opens a small form (optional TTL override) and on success a `SecretOnceModal` displays the issued password. Per-provider **Delete** and per-lease **Revoke** are gated by confirmation dialogs.
+
+### One-time-secret modal (`SecretOnceModal`)
+
+Three flows surface a secret **exactly once** in the browser:
+
+- **Minted access token** — returned by `POST /v1/identities/{id}/tokens`
+- **Issued database password** — returned by `POST .../providers/{name}/creds`
+- **New root key** — returned by `POST /v1/admin/rotate-root-key` when the deployment is env-backed (`!persisted`)
+
+In all three cases the secret value flows from the API response directly into a `SecretOnceModal` displayed over the page. The modal shows:
+
+- A loud **"⚠ Copy now — this will not be shown again"** warning banner
+- The secret value in a selectable `<code>` block (visible plaintext so the user can copy it manually)
+- Non-secret context (token ID/scope/expiry, cred username/expiry, root-key deployment instructions)
+- A **Done** button that dismisses the modal
+
+**Dismissing the modal (Done button, Esc, backdrop click) clears the parent's state, removing the value from the DOM permanently.** The value is never logged, persisted, put in the URL, echoed into a status string, or passed through the SSE feed. No auto-clipboard.
+
+### DSN password field
+
+The provider DSN (database admin connection string) is entered in a `type="password"` input. It is never rendered as plaintext in the DOM. The value is held only in `FormModal` component state while the form is open and is cleared on close (success or cancel). The `putProvider` API client method accepts the DSN as a parameter but the returned `ProviderConfigView` (which never includes the DSN) is discarded; the DSN is never echoed back.
+
+### RBAC
+
+Admin operations require an `owner` or `admin` role. A 401 from any mutation locks the session immediately (calls `clear()`). A 403 surfaces inline as "Insufficient permissions". No client-side role check — the daemon is the authority.

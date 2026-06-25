@@ -213,6 +213,110 @@ describe('FormModal', () => {
   });
 });
 
+// ── FormModal select field tests (3.C.2) ────────────────────────────────────
+
+describe('FormModal — select field', () => {
+  it('renders a select element when kind="select"', () => {
+    render(
+      <FormModal
+        title="Assign member"
+        fields={[{ name: 'role', label: 'Role', kind: 'select', options: ['viewer', 'member', 'admin'] }]}
+        submitLabel="Assign"
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const sel = screen.getByRole('combobox', { name: /role/i });
+    expect(sel.tagName).toBe('SELECT');
+  });
+
+  it('select renders all provided options', () => {
+    const opts = ['viewer', 'member', 'admin', 'owner'];
+    render(
+      <FormModal
+        title="Role"
+        fields={[{ name: 'role', label: 'Role', kind: 'select', options: opts }]}
+        submitLabel="Save"
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    opts.forEach((o) => {
+      expect(screen.getByRole('option', { name: o })).toBeInTheDocument();
+    });
+  });
+
+  it('select submits the selected value', async () => {
+    const mockSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <FormModal
+        title="Role"
+        fields={[{ name: 'role', label: 'Role', kind: 'select', options: ['viewer', 'member', 'admin'] }]}
+        submitLabel="Save"
+        onSubmit={mockSubmit}
+        onClose={vi.fn()}
+      />,
+    );
+    const sel = screen.getByRole('combobox', { name: /role/i });
+    fireEvent.change(sel, { target: { value: 'admin' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+    await waitFor(() => {
+      expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ role: 'admin' }));
+    });
+  });
+
+  it('select resets to first option on cancel (clear on close)', () => {
+    const mockClose = vi.fn();
+    render(
+      <FormModal
+        title="Role"
+        fields={[{ name: 'role', label: 'Role', kind: 'select', options: ['viewer', 'member', 'admin'] }]}
+        submitLabel="Save"
+        onSubmit={vi.fn()}
+        onClose={mockClose}
+      />,
+    );
+    const sel = screen.getByRole('combobox', { name: /role/i }) as HTMLSelectElement;
+    fireEvent.change(sel, { target: { value: 'admin' } });
+    expect(sel.value).toBe('admin');
+    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    expect(sel.value).toBe('viewer');
+    expect(mockClose).toHaveBeenCalled();
+  });
+
+  it('kind="password" renders type="password" (alias)', () => {
+    render(
+      <FormModal
+        title="Provider form"
+        fields={[{ name: 'dsn', label: 'Connection string', kind: 'password' }]}
+        submitLabel="Save"
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const input = screen.getByLabelText(/connection string/i);
+    expect(input).toHaveAttribute('type', 'password');
+  });
+
+  it('inline Error from onSubmit is displayed (for validation errors)', async () => {
+    const mockSubmit = vi.fn().mockRejectedValue(new Error('Scope is required'));
+    render(
+      <FormModal
+        title="Mint"
+        fields={[{ name: 'scope', label: 'Scope', required: true }]}
+        submitLabel="Mint"
+        onSubmit={mockSubmit}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/scope/i), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: /mint/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('Scope is required');
+    });
+  });
+});
+
 describe('ConfirmDialog', () => {
   it('role="dialog" is on the panel element, not the backdrop', () => {
     render(

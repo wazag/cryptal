@@ -58,7 +58,7 @@ Phase 2 is complete. All items have been shipped.
 |---|---|---|
 | 3.A | Read-only dashboard: auth, browse, secret detail + reveal, audit, live feed; daemon embed with CSP | Done |
 | 3.B | Write surface: create/update/delete secrets, create folders, restore versions | Done |
-| 3.C | Admin surface: identities, tokens, members, key rotation, dynamic secrets | Planned |
+| 3.C | Admin surface: identities, tokens, members, key rotation, dynamic secrets | Done — **Web track feature-complete** |
 
 ## Phase 4 — Rotation + dynamic secrets
 
@@ -78,4 +78,4 @@ Phase 2 is complete. All items have been shipped.
 | 5.C | TUI admin read surfaces: members, identities, tokens (per identity), rotation, dynamic-secret providers/leases | Done |
 | 5.D | TUI admin mutations: assign/remove member, create/delete identity, mint/revoke token, rotate keys, issue/revoke leases | Done — **TUI feature-complete** |
 
-Phase 3.A (read-only dashboard) and 3.B (writes) are complete. 3.C (admin) is next.
+The web track (3.A–3.C) is complete. The TUI track (5.A–5.D) is also complete. Both UI surfaces are feature-complete.

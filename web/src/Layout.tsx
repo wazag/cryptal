@@ -6,6 +6,12 @@ import Environments from './pages/Environments';
 import Browser from './pages/Browser';
 import SecretDetail from './pages/SecretDetail';
 import Audit from './pages/Audit';
+import AdminHome from './pages/AdminHome';
+import Members from './pages/Members';
+import Identities from './pages/Identities';
+import Tokens from './pages/Tokens';
+import Rotation from './pages/Rotation';
+import DynamicSecrets from './pages/DynamicSecrets';
 import { openEventStream } from './sse';
 import { addToRing } from './feedRing';
 import type { ServerEvent } from './types';
@@ -67,6 +73,7 @@ function HeaderWithLock({
       <span className="header-logo">cryptal</span>
       <nav className="header-nav" aria-label="Main navigation">
         <Link to="/audit" className="header-nav-link">Audit</Link>
+        <Link to="/admin" className="header-nav-link">Admin</Link>
       </nav>
       <div className="header-actions">
         <button
@@ -152,6 +159,12 @@ export default function Layout() {
             <Route path="/p/:project" element={<Environments />} />
             <Route path="/p/:project/e/:env/*" element={<BrowserOrDetail />} />
             <Route path="/audit" element={<Audit />} />
+            <Route path="/admin" element={<AdminHome />} />
+            <Route path="/admin/members" element={<Members />} />
+            <Route path="/admin/identities" element={<Identities />} />
+            <Route path="/admin/identities/:id/tokens" element={<Tokens />} />
+            <Route path="/admin/rotation" element={<Rotation />} />
+            <Route path="/admin/dynamic" element={<DynamicSecrets />} />
           </Routes>
         </main>
         <FeedPane events={feedEvents} connected={feedConnected} open={feedOpen} />

@@ -77,3 +77,91 @@ export interface ServerEvent {
   name: string | null;
   ts: number;
 }
+
+// ── Admin DTOs (metadata only — no secret material) ──────────────────────────
+
+export interface RoleAssignmentDto {
+  id: string;
+  identity_id: string;
+  project: string | null;
+  role: string;
+  created_at: number;
+}
+
+export interface IdentityDto {
+  id: string;
+  name: string;
+  kind: string;
+  created_at: number;
+}
+
+export interface AccessTokenMetaDto {
+  id: string;
+  identity_id: string;
+  scope: string[];
+  expires_at: number | null;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface KeyRotationStatus {
+  last_rotated_at: number;
+  age_days: number;
+  policy_days: number | null;
+  auto: boolean;
+  due: boolean;
+  rotation_count: number;
+}
+
+export interface RotationStatusResponse {
+  kms: KeyRotationStatus;
+  root: KeyRotationStatus;
+}
+
+export interface ProviderConfigView {
+  name: string;
+  kind: string;
+  default_ttl_secs: number;
+  creation_sql: string;
+  revocation_sql: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface LeaseView {
+  id: string;
+  config_id: string;
+  username: string;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
+
+// ── Mutation response DTOs (3.C.2) ───────────────────────────────────────────
+
+/** Returned by POST /v1/identities/{id}/tokens. `token` is one-time. */
+export interface AccessTokenMintResponse {
+  token: string;
+  meta: AccessTokenMetaDto;
+}
+
+/** Returned by POST /v1/admin/rotate-kms-key. */
+export interface RotateKmsResponse {
+  rotated_projects: number;
+}
+
+/**
+ * Returned by POST /v1/admin/rotate-root-key.
+ * `new_root_key` is one-time and only present when `!persisted`.
+ */
+export interface RotateRootResponse {
+  persisted: boolean;
+  new_root_key: string | null;
+}
+
+/** Returned by POST .../providers/{name}/creds. `password` is one-time. */
+export interface IssuedCredsResponse {
+  username: string;
+  password: string;
+  expires_at: number;
+}
