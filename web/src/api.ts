@@ -93,8 +93,10 @@ export class ApiClient {
     env: string,
     path: string,
     name: string,
+    expand?: boolean,
   ): Promise<SecretListItem> {
     const params = new URLSearchParams({ path });
+    if (expand) params.set('expand', 'true');
     return this.request<SecretListItem>(
       'GET',
       `/v1/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets/${encodeURIComponent(name)}?${params}`,
@@ -115,8 +117,11 @@ export class ApiClient {
     return data.versions;
   }
 
-  async listAudit(params: Record<string, string>): Promise<AuditEventDto[]> {
-    const qs = new URLSearchParams(params);
+  async listAudit(params: { limit?: number; offset?: number; project?: string }): Promise<AuditEventDto[]> {
+    const qs = new URLSearchParams();
+    if (params.limit !== undefined) qs.set('limit', String(params.limit));
+    if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    if (params.project !== undefined) qs.set('project', params.project);
     const data = await this.request<{ events: AuditEventDto[] }>(
       'GET',
       `/v1/audit?${qs}`,

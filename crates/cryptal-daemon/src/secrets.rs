@@ -715,7 +715,10 @@ mod tests {
 
     /// Seed one project + dev environment + one secret, return the `AppState`.
     fn seed_secret(state: &AppState, value: &str) {
-        state.storage.create_project("myapp", "My App", None).unwrap();
+        state
+            .storage
+            .create_project("myapp", "My App", None)
+            .unwrap();
         // The default three environments are created automatically; "dev" is one of them.
         let path = cryptal_core::FolderPath::parse("/").unwrap();
         state

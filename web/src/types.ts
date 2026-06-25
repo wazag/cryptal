@@ -60,7 +60,13 @@ export interface SecretVersionMetaDto {
 
 export interface AuditEventDto {
   id: string;
-  [k: string]: unknown;
+  ts: number;        // epoch ms (i64 on wire)
+  actor_id: string | null;
+  action: string;
+  project_id: string | null;
+  environment_id: string | null;
+  resource_path: string | null;
+  metadata_json: string | null;
 }
 
 export interface ServerEvent {

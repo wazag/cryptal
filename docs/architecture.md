@@ -143,3 +143,28 @@ Personal secrets are owned by the authenticated identity (`owner_identity_id`) a
 ## Single-instance lock
 
 The daemon acquires an advisory file lock (`<socket-path>.lock`) on startup. A second daemon instance attempting to start on the same socket will fail with a clear error. The OS releases the lock on process exit (clean or crash).
+
+## Web dashboard
+
+When the daemon is compiled with `--features web-ui`, it embeds the React SPA (`web/dist/`) via `rust-embed` and serves it as a fallback handler registered after all `/v1/…` API routes. The SPA is served at every path that does not match an API route — enabling client-side routing — while all existing API endpoints continue to resolve normally.
+
+**Serving model:**
+
+- `/assets/<hash>.*` — content-hashed Vite bundles; served with `cache-control: public, max-age=31536000, immutable`.
+- `index.html` and all unrecognised paths — SPA shell; served with `cache-control: no-cache`.
+- `../` path traversal segments — rejected (return `None`).
+
+**Security headers** (applied to every response via `security_headers` Axum middleware):
+
+```
+content-security-policy: default-src 'self'; object-src 'none'; base-uri 'self';
+                         frame-ancestors 'none'; form-action 'self'; connect-src 'self'
+x-content-type-options: nosniff
+referrer-policy: no-referrer
+x-frame-options: DENY
+cross-origin-opener-policy: same-origin
+```
+
+The CSP's `connect-src 'self'` means the SPA can only make fetch/SSE requests back to the same origin — no external data exfiltration is possible even if a dependency were compromised.
+
+**Frontend architecture:** Vite + React 19 + React Router 7, written in TypeScript. Token lives in React context (`useState`), never in browser storage. All SSE is via `fetch` + `ReadableStream` rather than the native `EventSource` API (which cannot set an `Authorization` header). See [docs/web-ui.md](web-ui.md) for the full operational guide.
