@@ -89,6 +89,10 @@ describe('Browser', () => {
     await waitFor(() => {
       expect(client.createFolder).toHaveBeenCalledWith('myproj', 'prod', '/', 'myfolder');
     });
+    // Listing should be refetched after folder creation.
+    await waitFor(() => {
+      expect(client.listFolders).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('Delete secret → confirm → calls deleteSecret and refetches', async () => {

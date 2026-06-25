@@ -9,6 +9,8 @@ interface ConfirmDialogProps {
   danger?: boolean;
   onConfirm(): Promise<void>;
   onClose(): void;
+  /** Called when the API returns 401/403 so the parent can lock the session. */
+  onAuthError?(): void;
 }
 
 export default function ConfirmDialog({
@@ -18,11 +20,13 @@ export default function ConfirmDialog({
   danger = false,
   onConfirm,
   onClose,
+  onAuthError,
 }: ConfirmDialogProps) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleConfirm() {
+    if (pending) return; // re-entrancy guard
     setPending(true);
     setError(null);
     try {
@@ -30,6 +34,11 @@ export default function ConfirmDialog({
       onClose();
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.status === 401) {
+          // Token expired/invalid — lock the session immediately.
+          onAuthError?.();
+          return;
+        }
         if (err.status === 403) {
           setError('Insufficient permissions: a member role or higher is required');
         } else {
@@ -44,7 +53,7 @@ export default function ConfirmDialog({
   }
 
   return (
-    <Modal onClose={onClose} aria-label={title}>
+    <Modal onClose={onClose} locked={pending} aria-label={title}>
       <h2 className="modal-title">{title}</h2>
       <p className="modal-body">{message}</p>
       {error && <p className="modal-error" role="alert">{error}</p>}

@@ -34,6 +34,21 @@ describe('FormModal', () => {
     expect(input).toHaveAttribute('type', 'text');
   });
 
+  it('role="dialog" is on the panel element, not the backdrop', () => {
+    render(
+      <FormModal
+        title="New secret"
+        fields={[{ name: 'name', label: 'Name', required: true }]}
+        submitLabel="Save"
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('modal-panel');
+    expect(dialog.className).not.toContain('modal-backdrop');
+  });
+
   it('calls onSubmit with typed field values', async () => {
     const mockSubmit = vi.fn().mockResolvedValue(undefined);
     const mockClose = vi.fn();
@@ -104,6 +119,30 @@ describe('FormModal', () => {
     });
   });
 
+  it('calls onAuthError on 401 instead of showing inline error', async () => {
+    const { ApiError } = await import('../api');
+    const mockSubmit = vi.fn().mockRejectedValue(new ApiError(401, 'token expired'));
+    const mockClose = vi.fn();
+    const mockAuthError = vi.fn();
+
+    render(
+      <FormModal
+        title="Test"
+        fields={[{ name: 'name', label: 'Name', required: true }]}
+        submitLabel="Save"
+        onSubmit={mockSubmit}
+        onClose={mockClose}
+        onAuthError={mockAuthError}
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => expect(mockAuthError).toHaveBeenCalled());
+    expect(mockClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('clears the secret field value from state when cancel is clicked', () => {
     const mockClose = vi.fn();
     render(
@@ -146,9 +185,51 @@ describe('FormModal', () => {
     await waitFor(() => expect(mockSubmit).toHaveBeenCalled());
     expect(input.value).toBe('');
   });
+
+  it('Escape does not close the modal while pending (locked)', async () => {
+    // onSubmit never resolves so pending stays true the whole time.
+    const mockClose = vi.fn();
+    const mockSubmit = vi.fn(() => new Promise<void>(() => { /* never resolves */ }));
+
+    render(
+      <FormModal
+        title="Test"
+        fields={[{ name: 'name', label: 'Name', required: true }]}
+        submitLabel="Save"
+        onSubmit={mockSubmit}
+        onClose={mockClose}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    // Wait for pending state to be set (submit button text changes)
+    await waitFor(() => screen.getByRole('button', { name: /saving/i }));
+
+    // Escape should be ignored while locked
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(mockClose).not.toHaveBeenCalled();
+  });
 });
 
 describe('ConfirmDialog', () => {
+  it('role="dialog" is on the panel element, not the backdrop', () => {
+    render(
+      <ConfirmDialog
+        title="Delete secret"
+        message="Are you sure?"
+        confirmLabel="Delete"
+        danger
+        onConfirm={vi.fn().mockResolvedValue(undefined)}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.className).toContain('modal-panel');
+    expect(dialog.className).not.toContain('modal-backdrop');
+  });
+
   it('calls onConfirm when confirm button is clicked', async () => {
     const mockConfirm = vi.fn().mockResolvedValue(undefined);
     const mockClose = vi.fn();
@@ -229,6 +310,54 @@ describe('ConfirmDialog', () => {
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent('boom');
     });
+    expect(mockClose).not.toHaveBeenCalled();
+  });
+
+  it('calls onAuthError on 401 and does not show inline error', async () => {
+    const { ApiError } = await import('../api');
+    const mockConfirm = vi.fn().mockRejectedValue(new ApiError(401, 'expired'));
+    const mockClose = vi.fn();
+    const mockAuthError = vi.fn();
+
+    render(
+      <ConfirmDialog
+        title="Delete"
+        message="Sure?"
+        confirmLabel="Delete"
+        danger
+        onConfirm={mockConfirm}
+        onClose={mockClose}
+        onAuthError={mockAuthError}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+
+    await waitFor(() => expect(mockAuthError).toHaveBeenCalled());
+    expect(mockClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('Escape does not close the dialog while pending (locked)', async () => {
+    const mockClose = vi.fn();
+    const mockConfirm = vi.fn(() => new Promise<void>(() => { /* never resolves */ }));
+
+    render(
+      <ConfirmDialog
+        title="Delete"
+        message="Sure?"
+        confirmLabel="Delete"
+        danger
+        onConfirm={mockConfirm}
+        onClose={mockClose}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }));
+    await waitFor(() => screen.getByRole('button', { name: /working/i }));
+
+    // Escape while pending — must be suppressed
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(mockClose).not.toHaveBeenCalled();
   });
 });

@@ -279,13 +279,15 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
                       <td className="version-date">{new Date(v.created_at).toLocaleString()}</td>
                       <td className="version-comment">{v.comment ?? <span className="text-muted">—</span>}</td>
                       <td>
-                        <button
-                          className="btn-row-action"
-                          onClick={() => setModal({ kind: 'restore', version: Number(v.version) })}
-                          aria-label={`Restore to version ${v.version}`}
-                        >
-                          Restore
-                        </button>
+                        {v.version !== currentVersion && (
+                          <button
+                            className="btn-row-action"
+                            onClick={() => setModal({ kind: 'restore', version: Number(v.version) })}
+                            aria-label={`Restore to version ${v.version}`}
+                          >
+                            Restore
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -309,6 +311,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
           submitLabel="Save"
           onSubmit={handleSetValue}
           onClose={closeModal}
+          onAuthError={clear}
         />
       )}
 
@@ -320,6 +323,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
           danger
           onConfirm={handleDelete}
           onClose={closeModal}
+          onAuthError={clear}
         />
       )}
 
@@ -331,6 +335,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
           danger
           onConfirm={() => handleRestore(modal.version)}
           onClose={closeModal}
+          onAuthError={clear}
         />
       )}
     </div>

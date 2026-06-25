@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import Modal from './Modal';
 import { ApiError } from '../api';
 
@@ -16,32 +16,50 @@ interface FormModalProps {
   submitLabel: string;
   onSubmit(values: Record<string, string>): Promise<void>;
   onClose(): void;
+  /** Called when the API returns 401/403 so the parent can lock the session. */
+  onAuthError?(): void;
 }
 
-export default function FormModal({ title, fields, submitLabel, onSubmit, onClose }: FormModalProps) {
+const emptyValues = (fields: FieldDef[]) =>
+  Object.fromEntries(fields.map((f) => [f.name, '']));
+
+export default function FormModal({
+  title,
+  fields,
+  submitLabel,
+  onSubmit,
+  onClose,
+  onAuthError,
+}: FormModalProps) {
   const [values, setValues] = useState<Record<string, string>>(
     () => Object.fromEntries(fields.map((f) => [f.name, f.initialValue ?? ''])),
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function handleClose() {
-    // Clear all field values (especially secret ones) before closing.
-    setValues(Object.fromEntries(fields.map((f) => [f.name, ''])));
+  // Stable close handler: clears all field values (especially secrets) before closing.
+  const handleClose = useCallback(() => {
+    setValues(emptyValues(fields));
     onClose();
-  }
+  }, [fields, onClose]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return; // re-entrancy guard
     setPending(true);
     setError(null);
     try {
       await onSubmit(values);
       // Clear values on success before the modal unmounts.
-      setValues(Object.fromEntries(fields.map((f) => [f.name, ''])));
+      setValues(emptyValues(fields));
       onClose();
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.status === 401) {
+          // Token expired/invalid — lock the session immediately.
+          onAuthError?.();
+          return;
+        }
         if (err.status === 403) {
           setError('Insufficient permissions: a member role or higher is required');
         } else {
@@ -56,7 +74,7 @@ export default function FormModal({ title, fields, submitLabel, onSubmit, onClos
   }
 
   return (
-    <Modal onClose={handleClose} aria-label={title}>
+    <Modal onClose={handleClose} locked={pending} aria-label={title}>
       <h2 className="modal-title">{title}</h2>
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="form-rows">

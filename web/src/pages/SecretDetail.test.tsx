@@ -5,6 +5,16 @@ import SecretDetail from './SecretDetail';
 import { TokenProvider } from '../auth';
 import * as apiModule from '../api';
 
+// Capture navigate calls so we can assert navigation after delete.
+const mockNavigate = vi.fn();
+vi.mock('react-router-dom', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-router-dom')>();
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+  };
+});
+
 // Mock ApiClient
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof apiModule>();
@@ -33,6 +43,7 @@ function renderDetail(project = 'myproj', env = 'prod', splatPath = 'mysecret') 
 describe('SecretDetail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockNavigate.mockReset();
   });
 
   afterEach(() => {
@@ -207,7 +218,7 @@ describe('SecretDetail', () => {
     });
   });
 
-  it('Delete → confirm → calls deleteSecret', async () => {
+  it('Delete → confirm → calls deleteSecret and navigates back to the browser', async () => {
     const mockDeleteSecret = vi.fn().mockResolvedValue(undefined);
     vi.mocked(apiModule.ApiClient).mockImplementation(() => ({
       listVersions: vi.fn().mockResolvedValue([{ id: 'v1', version: 1, created_at: 0, comment: null }]),
@@ -227,6 +238,28 @@ describe('SecretDetail', () => {
     await waitFor(() => {
       expect(mockDeleteSecret).toHaveBeenCalledWith('myproj', 'prod', '/', 'mysecret');
     });
+    // Must navigate back to the folder browser, not leave a stale 404 detail view.
+    await waitFor(() => {
+      expect(mockNavigate).toHaveBeenCalledWith('/p/myproj/e/prod/');
+    });
+  });
+
+  it('Restore button is NOT shown for the current (latest) version', async () => {
+    vi.mocked(apiModule.ApiClient).mockImplementation(() => ({
+      listVersions: vi.fn().mockResolvedValue([
+        { id: 'v1', version: 1, created_at: 1700000000000, comment: null },
+        { id: 'v2', version: 2, created_at: 1700001000000, comment: 'latest' },
+      ]),
+      getSecret: vi.fn(),
+    } as unknown as apiModule.ApiClient));
+
+    renderDetail();
+    await waitFor(() => screen.getByRole('button', { name: /restore to version 1/i }));
+
+    // Version 1 has a Restore button (it's not current).
+    expect(screen.getByRole('button', { name: /restore to version 1/i })).toBeInTheDocument();
+    // Version 2 is current — its Restore button must be absent.
+    expect(screen.queryByRole('button', { name: /restore to version 2/i })).not.toBeInTheDocument();
   });
 
   it('Restore → confirm → calls restoreVersion, clears revealed value, and refetches', async () => {

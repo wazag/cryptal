@@ -216,6 +216,7 @@ export default function Browser({ project, env }: BrowserProps) {
           submitLabel="Create"
           onSubmit={handleNewSecret}
           onClose={closeModal}
+          onAuthError={clear}
         />
       )}
 
@@ -226,6 +227,7 @@ export default function Browser({ project, env }: BrowserProps) {
           submitLabel="Create"
           onSubmit={handleNewFolder}
           onClose={closeModal}
+          onAuthError={clear}
         />
       )}
 
@@ -237,6 +239,7 @@ export default function Browser({ project, env }: BrowserProps) {
           danger
           onConfirm={() => handleDeleteSecret(modal.secret)}
           onClose={closeModal}
+          onAuthError={clear}
         />
       )}
     </div>
