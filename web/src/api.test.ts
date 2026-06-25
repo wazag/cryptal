@@ -247,4 +247,125 @@ describe('ApiClient', () => {
       expect(sentBody.name).toBe('newdir');
     });
   });
+
+  // ── Admin read methods ────────────────────────────────────────────────────
+
+  describe('listMembers', () => {
+    it('GET /v1/members with Bearer when no project given', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ members: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listMembers();
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/members');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+    });
+
+    it('GET /v1/projects/{project}/members when project given', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ members: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listMembers('my-project');
+
+      const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/projects/my-project/members');
+    });
+
+    it('URL-encodes project slug with special chars', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ members: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listMembers('my project/sub');
+
+      const [url] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toContain(encodeURIComponent('my project/sub'));
+    });
+
+    it('throws ApiError with status 403', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(new Response('', { status: 403 }));
+
+      const client = new ApiClient(TOKEN);
+      await expect(client.listMembers()).rejects.toMatchObject({ status: 403 });
+    });
+  });
+
+  describe('listIdentities', () => {
+    it('GET /v1/identities with Bearer header', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ identities: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listIdentities();
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/identities');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+    });
+  });
+
+  describe('listTokens', () => {
+    it('GET /v1/identities/{id}/tokens with Bearer header', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ tokens: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listTokens('id-abc');
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/identities/id-abc/tokens');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+    });
+  });
+
+  describe('getRotationStatus', () => {
+    it('GET /v1/admin/rotation-status with Bearer header', async () => {
+      const mockFetch = vi.mocked(fetch);
+      const rotStatus = {
+        kms: { last_rotated_at: 0, age_days: 5, policy_days: 30, auto: true, due: false, rotation_count: 2 },
+        root: { last_rotated_at: 0, age_days: 90, policy_days: null, auto: false, due: false, rotation_count: 1 },
+      };
+      mockFetch.mockResolvedValueOnce(mockResponse(rotStatus));
+
+      const client = new ApiClient(TOKEN);
+      const result = await client.getRotationStatus();
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/admin/rotation-status');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+      expect(result.kms.age_days).toBe(5);
+    });
+  });
+
+  describe('listProviders', () => {
+    it('GET /v1/projects/{project}/dynamic-secrets/providers with Bearer header', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ providers: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listProviders('alpha');
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/projects/alpha/dynamic-secrets/providers');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+    });
+  });
+
+  describe('listLeases', () => {
+    it('GET /v1/projects/{project}/dynamic-secrets/leases with Bearer header', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ leases: [] }));
+
+      const client = new ApiClient(TOKEN);
+      await client.listLeases('beta');
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('/v1/projects/beta/dynamic-secrets/leases');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+    });
+  });
 });

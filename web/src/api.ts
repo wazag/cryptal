@@ -5,6 +5,12 @@ import type {
   SecretListItem,
   SecretVersionMetaDto,
   AuditEventDto,
+  RoleAssignmentDto,
+  IdentityDto,
+  AccessTokenMetaDto,
+  RotationStatusResponse,
+  ProviderConfigView,
+  LeaseView,
 } from './types';
 
 export class ApiError extends Error {
@@ -132,6 +138,47 @@ export class ApiClient {
       `/v1/audit?${qs}`,
     );
     return data.events;
+  }
+
+  async listMembers(project?: string): Promise<RoleAssignmentDto[]> {
+    const path = project !== undefined
+      ? `/v1/projects/${encodeURIComponent(project)}/members`
+      : '/v1/members';
+    const data = await this.request<{ members: RoleAssignmentDto[] }>('GET', path);
+    return data.members;
+  }
+
+  async listIdentities(): Promise<IdentityDto[]> {
+    const data = await this.request<{ identities: IdentityDto[] }>('GET', '/v1/identities');
+    return data.identities;
+  }
+
+  async listTokens(identityId: string): Promise<AccessTokenMetaDto[]> {
+    const data = await this.request<{ tokens: AccessTokenMetaDto[] }>(
+      'GET',
+      `/v1/identities/${encodeURIComponent(identityId)}/tokens`,
+    );
+    return data.tokens;
+  }
+
+  async getRotationStatus(): Promise<RotationStatusResponse> {
+    return this.request<RotationStatusResponse>('GET', '/v1/admin/rotation-status');
+  }
+
+  async listProviders(project: string): Promise<ProviderConfigView[]> {
+    const data = await this.request<{ providers: ProviderConfigView[] }>(
+      'GET',
+      `/v1/projects/${encodeURIComponent(project)}/dynamic-secrets/providers`,
+    );
+    return data.providers;
+  }
+
+  async listLeases(project: string): Promise<LeaseView[]> {
+    const data = await this.request<{ leases: LeaseView[] }>(
+      'GET',
+      `/v1/projects/${encodeURIComponent(project)}/dynamic-secrets/leases`,
+    );
+    return data.leases;
   }
 
   async putSecret(

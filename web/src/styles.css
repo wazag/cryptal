@@ -779,3 +779,20 @@ html, body {
   flex-wrap: wrap;
   margin-bottom: 1.25rem;
 }
+
+/* ── Admin pages ── */
+.admin-scope-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.admin-scope-select {
+  max-width: 280px;
+}
+
+.admin-due-yes {
+  color: var(--color-error);
+  font-weight: 600;
+}

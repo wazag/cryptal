@@ -77,3 +77,62 @@ export interface ServerEvent {
   name: string | null;
   ts: number;
 }
+
+// ── Admin DTOs (metadata only — no secret material) ──────────────────────────
+
+export interface RoleAssignmentDto {
+  id: string;
+  identity_id: string;
+  project: string | null;
+  role: string;
+  created_at: number;
+}
+
+export interface IdentityDto {
+  id: string;
+  name: string;
+  kind: string;
+  created_at: number;
+}
+
+export interface AccessTokenMetaDto {
+  id: string;
+  identity_id: string;
+  scope: string[];
+  expires_at: number | null;
+  created_at: number;
+  last_used_at: number | null;
+}
+
+export interface KeyRotationStatus {
+  last_rotated_at: number;
+  age_days: number;
+  policy_days: number | null;
+  auto: boolean;
+  due: boolean;
+  rotation_count: number;
+}
+
+export interface RotationStatusResponse {
+  kms: KeyRotationStatus;
+  root: KeyRotationStatus;
+}
+
+export interface ProviderConfigView {
+  name: string;
+  kind: string;
+  default_ttl_secs: number;
+  creation_sql: string;
+  revocation_sql: string;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface LeaseView {
+  id: string;
+  config_id: string;
+  username: string;
+  created_at: number;
+  expires_at: number;
+  revoked_at: number | null;
+}
