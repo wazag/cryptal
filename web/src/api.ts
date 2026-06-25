@@ -11,6 +11,10 @@ import type {
   RotationStatusResponse,
   ProviderConfigView,
   LeaseView,
+  AccessTokenMintResponse,
+  RotateKmsResponse,
+  RotateRootResponse,
+  IssuedCredsResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -238,6 +242,101 @@ export class ApiClient {
     await this.request<unknown>(
       'POST',
       `/v1/projects/${encodeURIComponent(project)}/environments/${encodeURIComponent(env)}/secrets/${encodeURIComponent(name)}/restore?${params}`,
+      body,
+    );
+  }
+
+  // ── Admin mutations (3.C.2) ───────────────────────────────────────────────
+
+  async assignMember(project: string | undefined, identityId: string, role: string): Promise<void> {
+    const base = project !== undefined
+      ? `/v1/projects/${encodeURIComponent(project)}`
+      : '/v1';
+    await this.request<unknown>('POST', `${base}/members`, { identity_id: identityId, role });
+  }
+
+  async removeMember(project: string | undefined, identityId: string, role: string): Promise<void> {
+    const base = project !== undefined
+      ? `/v1/projects/${encodeURIComponent(project)}`
+      : '/v1';
+    const params = new URLSearchParams({ role });
+    await this.request<unknown>('DELETE', `${base}/members/${encodeURIComponent(identityId)}?${params}`);
+  }
+
+  async createIdentity(name: string, kind: string): Promise<void> {
+    await this.request<unknown>('POST', '/v1/identities', { name, kind });
+  }
+
+  async deleteIdentity(id: string): Promise<void> {
+    await this.request<unknown>('DELETE', `/v1/identities/${encodeURIComponent(id)}`);
+  }
+
+  async revokeToken(tokenId: string): Promise<void> {
+    await this.request<unknown>('DELETE', `/v1/tokens/${encodeURIComponent(tokenId)}`);
+  }
+
+  async rotateKms(): Promise<RotateKmsResponse> {
+    return this.request<RotateKmsResponse>('POST', '/v1/admin/rotate-kms-key');
+  }
+
+  async putProvider(
+    project: string,
+    name: string,
+    kind: string,
+    ttl: number,
+    dsn: string,
+    creationSql?: string,
+    revocationSql?: string,
+  ): Promise<void> {
+    const body: Record<string, unknown> = { kind, default_ttl_secs: ttl, dsn };
+    if (creationSql !== undefined) body.creation_sql = creationSql;
+    if (revocationSql !== undefined) body.revocation_sql = revocationSql;
+    await this.request<unknown>(
+      'PUT',
+      `/v1/projects/${encodeURIComponent(project)}/dynamic-secrets/providers/${encodeURIComponent(name)}`,
+      body,
+    );
+  }
+
+  async deleteProvider(project: string, name: string): Promise<void> {
+    await this.request<unknown>(
+      'DELETE',
+      `/v1/projects/${encodeURIComponent(project)}/dynamic-secrets/providers/${encodeURIComponent(name)}`,
+    );
+  }
+
+  async revokeLease(project: string, leaseId: string): Promise<void> {
+    await this.request<unknown>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(project)}/dynamic-secrets/leases/${encodeURIComponent(leaseId)}/revoke`,
+    );
+  }
+
+  // ── One-time-secret-returning mutations (3.C.2) ───────────────────────────
+
+  async mintToken(identityId: string, scope: string[], expiresAt: number | null): Promise<AccessTokenMintResponse> {
+    const body: Record<string, unknown> = { scope };
+    if (expiresAt !== null) body.expires_at = expiresAt;
+    // Result is returned directly to the caller, which must route it only into SecretOnceModal.
+    return this.request<AccessTokenMintResponse>(
+      'POST',
+      `/v1/identities/${encodeURIComponent(identityId)}/tokens`,
+      body,
+    );
+  }
+
+  async rotateRoot(): Promise<RotateRootResponse> {
+    // Result is returned directly to the caller, which must route it only into SecretOnceModal.
+    return this.request<RotateRootResponse>('POST', '/v1/admin/rotate-root-key');
+  }
+
+  async issueCreds(project: string, providerName: string, ttlSecs: number | null): Promise<IssuedCredsResponse> {
+    const body: Record<string, unknown> = {};
+    if (ttlSecs !== null) body.ttl_secs = ttlSecs;
+    // Result is returned directly to the caller, which must route it only into SecretOnceModal.
+    return this.request<IssuedCredsResponse>(
+      'POST',
+      `/v1/projects/${encodeURIComponent(project)}/dynamic-secrets/providers/${encodeURIComponent(providerName)}/creds`,
       body,
     );
   }

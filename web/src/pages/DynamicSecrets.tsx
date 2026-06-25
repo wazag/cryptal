@@ -1,9 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
 import { Loading, ErrorBanner } from '../components/Loading';
+import FormModal from '../components/FormModal';
+import ConfirmDialog from '../components/ConfirmDialog';
+import SecretOnceModal from '../components/SecretOnceModal';
 import type { ProjectDto, ProviderConfigView, LeaseView } from '../types';
+
+interface OneTimeSecret {
+  title: string;
+  label: string;
+  value: string;
+  extra?: [string, string][];
+}
 
 export default function DynamicSecrets() {
   const { token, clear } = useToken();
@@ -15,6 +25,13 @@ export default function DynamicSecrets() {
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Modal state
+  const [showNewProvider, setShowNewProvider] = useState(false);
+  const [deletingProvider, setDeletingProvider] = useState<ProviderConfigView | null>(null);
+  const [issuingProvider, setIssuingProvider] = useState<ProviderConfigView | null>(null);
+  const [revokingLease, setRevokingLease] = useState<LeaseView | null>(null);
+  const [oneTimeSecret, setOneTimeSecret] = useState<OneTimeSecret | null>(null);
 
   // Load projects for selector
   useEffect(() => {
@@ -37,12 +54,11 @@ export default function DynamicSecrets() {
     return () => { cancelled = true; };
   }, [token, clear]);
 
-  // Load providers + leases whenever project selection changes
-  useEffect(() => {
+  const loadProvisioningData = useCallback(() => {
     if (!selectedProject) {
       setProviders(null);
       setLeases(null);
-      return;
+      return () => { /* nothing to cancel */ };
     }
 
     let cancelled = false;
@@ -78,6 +94,92 @@ export default function DynamicSecrets() {
     void load();
     return () => { cancelled = true; };
   }, [selectedProject, token, clear]);
+
+  // Reload leases only (after issue/revoke)
+  const loadLeases = useCallback(() => {
+    if (!selectedProject) return;
+    let cancelled = false;
+    async function load() {
+      try {
+        const client = new ApiClient(token!);
+        const leas = await client.listLeases(selectedProject);
+        if (!cancelled) setLeases(leas);
+      } catch (err) {
+        if (cancelled) return;
+        if (err instanceof ApiError && err.status === 401) clear();
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [selectedProject, token, clear]);
+
+  // Load providers + leases whenever project selection changes
+  useEffect(() => {
+    return loadProvisioningData();
+  }, [loadProvisioningData]);
+
+  async function handleNewProvider(values: Record<string, string>): Promise<void> {
+    const ttl = parseInt(values.default_ttl_secs, 10);
+    if (!Number.isFinite(ttl) || ttl <= 0) {
+      throw new Error('Default TTL must be a positive integer (seconds)');
+    }
+    const client = new ApiClient(token!);
+    await client.putProvider(
+      selectedProject,
+      values.name,
+      values.kind,
+      ttl,
+      values.dsn,
+      values.creation_sql.trim() || undefined,
+      values.revocation_sql.trim() || undefined,
+    );
+    setShowNewProvider(false);
+    loadProvisioningData();
+  }
+
+  async function handleDeleteProvider(): Promise<void> {
+    if (!deletingProvider) return;
+    const client = new ApiClient(token!);
+    await client.deleteProvider(selectedProject, deletingProvider.name);
+    setDeletingProvider(null);
+    loadProvisioningData();
+  }
+
+  async function handleIssueCreds(values: Record<string, string>): Promise<void> {
+    if (!issuingProvider) return;
+    const rawTtl = values.ttl_secs.trim();
+    let ttlSecs: number | null = null;
+    if (rawTtl) {
+      const v = parseInt(rawTtl, 10);
+      if (!Number.isFinite(v) || v <= 0) {
+        throw new Error('TTL must be a positive integer (seconds), or leave blank for the provider default');
+      }
+      ttlSecs = v;
+    }
+    const client = new ApiClient(token!);
+    // issueCreds returns the one-time password; route ONLY to SecretOnceModal state.
+    const resp = await client.issueCreds(selectedProject, issuingProvider.name, ttlSecs);
+    setIssuingProvider(null);
+    // Route the one-time password ONLY into the modal — never into a list/status/log.
+    setOneTimeSecret({
+      title: 'Dynamic credentials',
+      label: 'password',
+      value: resp.password,
+      extra: [
+        ['username', resp.username],
+        ['expires', new Date(resp.expires_at).toLocaleString()],
+      ],
+    });
+    loadLeases();
+  }
+
+  async function handleRevokeLease(): Promise<void> {
+    if (!revokingLease) return;
+    const client = new ApiClient(token!);
+    await client.revokeLease(selectedProject, revokingLease.id);
+    setRevokingLease(null);
+    loadLeases();
+  }
 
   return (
     <div>
@@ -116,7 +218,17 @@ export default function DynamicSecrets() {
 
       {!loading && !error && selectedProject && providers !== null && (
         <>
-          <h3 className="section-title">Providers</h3>
+          <div className="section-title-row">
+            <h3 className="section-title">Providers</h3>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setShowNewProvider(true)}
+            >
+              + New provider
+            </button>
+          </div>
+
           {providers.length === 0 ? (
             <p className="status-msg">No providers configured for this project.</p>
           ) : (
@@ -128,6 +240,7 @@ export default function DynamicSecrets() {
                     <th scope="col">Kind</th>
                     <th scope="col">Default TTL</th>
                     <th scope="col">Updated</th>
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -137,6 +250,22 @@ export default function DynamicSecrets() {
                       <td className="font-mono">{p.kind}</td>
                       <td className="font-mono">{p.default_ttl_secs}s</td>
                       <td className="audit-ts">{new Date(p.updated_at).toLocaleString()}</td>
+                      <td className="table-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setIssuingProvider(p)}
+                        >
+                          Issue creds
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => setDeletingProvider(p)}
+                        >
+                          Delete
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -157,6 +286,7 @@ export default function DynamicSecrets() {
                     <th scope="col">Created</th>
                     <th scope="col">Expires</th>
                     <th scope="col">Revoked</th>
+                    <th scope="col">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -169,6 +299,17 @@ export default function DynamicSecrets() {
                       <td className={`font-mono${l.revoked_at !== null ? ' text-muted' : ''}`}>
                         {l.revoked_at !== null ? new Date(l.revoked_at).toLocaleString() : 'active'}
                       </td>
+                      <td>
+                        {l.revoked_at === null && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => setRevokingLease(l)}
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -176,6 +317,72 @@ export default function DynamicSecrets() {
             </div>
           )}
         </>
+      )}
+
+      {showNewProvider && (
+        <FormModal
+          title="New provider"
+          fields={[
+            { name: 'name', label: 'Name', required: true },
+            { name: 'kind', label: 'Kind', kind: 'select', options: ['postgres'] },
+            { name: 'default_ttl_secs', label: 'Default TTL (seconds)', initialValue: '3600', required: true },
+            { name: 'dsn', label: 'DSN (admin connection string)', kind: 'password', required: true },
+            { name: 'creation_sql', label: 'Creation SQL (optional)' },
+            { name: 'revocation_sql', label: 'Revocation SQL (optional)' },
+          ]}
+          submitLabel="Create"
+          onSubmit={handleNewProvider}
+          onClose={() => setShowNewProvider(false)}
+          onAuthError={clear}
+        />
+      )}
+
+      {deletingProvider !== null && (
+        <ConfirmDialog
+          title="Delete provider"
+          message={`Permanently delete provider "${deletingProvider.name}"? All associated leases will become invalid.`}
+          confirmLabel="Delete"
+          danger
+          onConfirm={handleDeleteProvider}
+          onClose={() => setDeletingProvider(null)}
+          onAuthError={clear}
+        />
+      )}
+
+      {issuingProvider !== null && (
+        <FormModal
+          title={`Issue credentials — ${issuingProvider.name}`}
+          fields={[
+            { name: 'ttl_secs', label: `TTL (seconds, blank = provider default of ${issuingProvider.default_ttl_secs}s)` },
+          ]}
+          submitLabel="Issue"
+          onSubmit={handleIssueCreds}
+          onClose={() => setIssuingProvider(null)}
+          onAuthError={clear}
+        />
+      )}
+
+      {revokingLease !== null && (
+        <ConfirmDialog
+          title="Revoke lease"
+          message={`Revoke lease ${revokingLease.id} (user: ${revokingLease.username})? This will drop the database user if the provider is reachable.`}
+          confirmLabel="Revoke"
+          danger
+          onConfirm={handleRevokeLease}
+          onClose={() => setRevokingLease(null)}
+          onAuthError={clear}
+        />
+      )}
+
+      {/* One-time secret modal: issued password lives ONLY here, cleared on dismiss. */}
+      {oneTimeSecret !== null && (
+        <SecretOnceModal
+          title={oneTimeSecret.title}
+          label={oneTimeSecret.label}
+          value={oneTimeSecret.value}
+          extra={oneTimeSecret.extra}
+          onClose={() => setOneTimeSecret(null)}
+        />
       )}
     </div>
   );

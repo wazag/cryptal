@@ -136,3 +136,32 @@ export interface LeaseView {
   expires_at: number;
   revoked_at: number | null;
 }
+
+// ── Mutation response DTOs (3.C.2) ───────────────────────────────────────────
+
+/** Returned by POST /v1/identities/{id}/tokens. `token` is one-time. */
+export interface AccessTokenMintResponse {
+  token: string;
+  meta: AccessTokenMetaDto;
+}
+
+/** Returned by POST /v1/admin/rotate-kms-key. */
+export interface RotateKmsResponse {
+  rotated_projects: number;
+}
+
+/**
+ * Returned by POST /v1/admin/rotate-root-key.
+ * `new_root_key` is one-time and only present when `!persisted`.
+ */
+export interface RotateRootResponse {
+  persisted: boolean;
+  new_root_key: string | null;
+}
+
+/** Returned by POST .../providers/{name}/creds. `password` is one-time. */
+export interface IssuedCredsResponse {
+  username: string;
+  password: string;
+  expires_at: number;
+}

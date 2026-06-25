@@ -5,9 +5,19 @@ import { ApiError } from '../api';
 export interface FieldDef {
   name: string;
   label: string;
+  /** Render as a password input. Mutually exclusive with kind:'select'. */
   secret?: boolean;
   required?: boolean;
   initialValue?: string;
+  /**
+   * Field kind. Defaults to 'text'.
+   * - 'text'     — plain text input
+   * - 'password' — masked input (equivalent to secret:true)
+   * - 'select'   — native <select>; requires `options`
+   */
+  kind?: 'text' | 'password' | 'select';
+  /** Required when kind === 'select'. */
+  options?: string[];
 }
 
 interface FormModalProps {
@@ -20,8 +30,22 @@ interface FormModalProps {
   onAuthError?(): void;
 }
 
+function defaultForField(f: FieldDef): string {
+  if (f.initialValue !== undefined) return f.initialValue;
+  if ((f.kind === 'select' || (!f.kind && !f.secret)) && f.options && f.options.length > 0) {
+    return f.options[0];
+  }
+  return '';
+}
+
 const emptyValues = (fields: FieldDef[]) =>
-  Object.fromEntries(fields.map((f) => [f.name, '']));
+  Object.fromEntries(fields.map((f) => [f.name, f.kind === 'select' && f.options?.length ? f.options[0] : '']));
+
+function resolveKind(f: FieldDef): 'text' | 'password' | 'select' {
+  if (f.kind) return f.kind;
+  if (f.secret) return 'password';
+  return 'text';
+}
 
 export default function FormModal({
   title,
@@ -32,7 +56,7 @@ export default function FormModal({
   onAuthError,
 }: FormModalProps) {
   const [values, setValues] = useState<Record<string, string>>(
-    () => Object.fromEntries(fields.map((f) => [f.name, f.initialValue ?? ''])),
+    () => Object.fromEntries(fields.map((f) => [f.name, defaultForField(f)])),
   );
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,6 +89,9 @@ export default function FormModal({
         } else {
           setError(err.message);
         }
+      } else if (err instanceof Error) {
+        // Inline validation errors from the submit handler (e.g. bad scope/ttl)
+        setError(err.message);
       } else {
         setError('An unexpected error occurred');
       }
@@ -78,24 +105,41 @@ export default function FormModal({
       <h2 className="modal-title">{title}</h2>
       <form onSubmit={(e) => void handleSubmit(e)}>
         <div className="form-rows">
-          {fields.map((f) => (
-            <div key={f.name} className="form-row">
-              <label className="form-label" htmlFor={`form-field-${f.name}`}>
-                {f.label}
-                {f.required && <span aria-hidden="true"> *</span>}
-              </label>
-              <input
-                id={`form-field-${f.name}`}
-                type={f.secret ? 'password' : 'text'}
-                className="form-input"
-                value={values[f.name] ?? ''}
-                onChange={(e) => setValues((prev) => ({ ...prev, [f.name]: e.target.value }))}
-                required={f.required}
-                disabled={pending}
-                autoComplete={f.secret ? 'new-password' : 'off'}
-              />
-            </div>
-          ))}
+          {fields.map((f) => {
+            const kind = resolveKind(f);
+            return (
+              <div key={f.name} className="form-row">
+                <label className="form-label" htmlFor={`form-field-${f.name}`}>
+                  {f.label}
+                  {f.required && <span aria-hidden="true"> *</span>}
+                </label>
+                {kind === 'select' ? (
+                  <select
+                    id={`form-field-${f.name}`}
+                    className="form-input"
+                    value={values[f.name] ?? (f.options?.[0] ?? '')}
+                    onChange={(e) => setValues((prev) => ({ ...prev, [f.name]: e.target.value }))}
+                    disabled={pending}
+                  >
+                    {(f.options ?? []).map((opt) => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    id={`form-field-${f.name}`}
+                    type={kind === 'password' ? 'password' : 'text'}
+                    className="form-input"
+                    value={values[f.name] ?? ''}
+                    onChange={(e) => setValues((prev) => ({ ...prev, [f.name]: e.target.value }))}
+                    required={f.required}
+                    disabled={pending}
+                    autoComplete={kind === 'password' ? 'new-password' : 'off'}
+                  />
+                )}
+              </div>
+            );
+          })}
         </div>
         {error && <p className="modal-error" role="alert">{error}</p>}
         <div className="modal-actions modal-actions--form">
