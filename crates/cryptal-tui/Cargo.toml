@@ -16,7 +16,7 @@ cryptal-client = { path = "../cryptal-client" }
 cryptal-connect = { path = "../cryptal-connect" }
 cryptal-proto = { path = "../cryptal-proto" }
 
-ratatui = { version = "0.29", features = ["crossterm"] }
+ratatui = { version = "0.30", features = ["crossterm"] }
 crossterm = { version = "0.28", features = ["event-stream"] }
 tokio = { workspace = true }
 tokio-stream = "0.1"
