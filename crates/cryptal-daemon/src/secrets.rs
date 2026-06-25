@@ -39,6 +39,11 @@ struct ListQuery {
     tags: Vec<String>,
     #[serde(default)]
     include_imports: bool,
+    /// When true, blank the `value` field of every secret in the response.
+    /// All metadata (id, name, path, versions, tags, …) is preserved.
+    /// Default: false (unchanged behaviour — full value is returned).
+    #[serde(default)]
+    mask: bool,
 }
 
 fn default_root() -> String {
@@ -232,6 +237,7 @@ async fn get_one(
         ("include_tags" = Option<bool>, Query, description = "Include tag data"),
         ("tag" = Option<Vec<String>>, Query, description = "Filter by tag slugs"),
         ("include_imports" = Option<bool>, Query, description = "Include imported secrets"),
+        ("mask" = Option<bool>, Query, description = "Blank secret values in the response (metadata only); use for listings where values aren't needed"),
     ),
     responses(
         (status = 200, description = "List of secrets", body = ListSecretsResponse),
@@ -243,6 +249,7 @@ async fn list(
     ExtraQuery(q): ExtraQuery<ListQuery>,
 ) -> Result<Json<ListSecretsResponse>, ApiError> {
     let path = FolderPath::parse(&q.path)?;
+    let mask = q.mask;
     Ok(Json(ListSecretsResponse {
         secrets: s
             .storage
@@ -256,7 +263,13 @@ async fn list(
                 q.include_imports,
             )?
             .into_iter()
-            .map(|x| to_dto(x, false))
+            .map(|x| {
+                let mut dto = to_dto(x, false);
+                if mask {
+                    dto.value = String::new();
+                }
+                dto
+            })
             .collect(),
     }))
 }
@@ -668,4 +681,111 @@ async fn restore_personal(
 /// Never fails — `AppState::publish` discards send errors silently.
 fn emit(state: &AppState, kind: &str, project: &str, env: &str, path: &FolderPath, name: &str) {
     state.publish(make_server_event(kind, project, env, path.as_str(), name));
+}
+
+// ── Tests ──────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{AppState, RootKeySource, RotationPolicy};
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use cryptal_core::crypto::Key32;
+    use cryptal_proto::ListSecretsResponse;
+    use std::time::Duration;
+    use tempfile::tempdir;
+    use tower::util::ServiceExt as _;
+
+    /// Build a minimal AppState over a temp SQLite database.
+    /// The returned `TempDir` must be kept alive for the test's duration.
+    fn make_state() -> (AppState, tempfile::TempDir) {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("cryptal.db");
+        let rk = Key32::random();
+        let policy = RotationPolicy {
+            kms_rotate_days: None,
+            root_remind_days: None,
+            check_interval: Duration::from_secs(3600),
+            lease_sweep_interval: None,
+        };
+        let state = AppState::new(db_path, rk, RootKeySource::Env, policy).unwrap();
+        (state, dir)
+    }
+
+    /// Seed one project + dev environment + one secret, return the `AppState`.
+    fn seed_secret(state: &AppState, value: &str) {
+        state.storage.create_project("myapp", "My App", None).unwrap();
+        // The default three environments are created automatically; "dev" is one of them.
+        let path = cryptal_core::FolderPath::parse("/").unwrap();
+        state
+            .storage
+            .put_secret("myapp", "dev", &path, "api-key", value, None, None)
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn list_without_mask_returns_real_value() {
+        let (state, _dir) = make_state();
+        seed_secret(&state, "super-secret-value");
+
+        let app = router().with_state(state);
+
+        let req = Request::builder()
+            .uri("/v1/projects/myapp/environments/dev/secrets?path=/")
+            .body(Body::empty())
+            .unwrap();
+
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: ListSecretsResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.secrets.len(), 1);
+        assert_eq!(body.secrets[0].name, "api-key");
+        assert_eq!(
+            body.secrets[0].value, "super-secret-value",
+            "without mask=true the real value must be returned"
+        );
+    }
+
+    #[tokio::test]
+    async fn list_with_mask_blanks_value_keeps_metadata() {
+        let (state, _dir) = make_state();
+        seed_secret(&state, "super-secret-value");
+
+        let app = router().with_state(state);
+
+        let req = Request::builder()
+            .uri("/v1/projects/myapp/environments/dev/secrets?path=/&mask=true")
+            .body(Body::empty())
+            .unwrap();
+
+        let resp = app.oneshot(req).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let body: ListSecretsResponse = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body.secrets.len(), 1);
+        let secret = &body.secrets[0];
+        assert_eq!(
+            secret.value, "",
+            "with mask=true the value field must be blank"
+        );
+        // Metadata must be present and correct.
+        assert_eq!(secret.name, "api-key", "name must be preserved under mask");
+        assert_eq!(secret.path, "/", "path must be preserved under mask");
+        assert_eq!(
+            secret.current_version, 1,
+            "current_version must be preserved under mask"
+        );
+        assert!(
+            !secret.id.is_empty(),
+            "id must be non-empty even when masked"
+        );
+    }
 }

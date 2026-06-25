@@ -57,7 +57,7 @@ The machine-readable OpenAPI 3.x spec is served at `/v1/openapi.json` (no auth r
 | Method | Path | Auth | Query params | Description |
 |---|---|---|---|---|
 | `PUT` | `/v1/projects/{project}/environments/{env}/secrets` | write | — | Upsert secret (create or bump version). Body: `{"path":"…","name":"…","value":"…","comment":"…"}` |
-| `GET` | `/v1/projects/{project}/environments/{env}/secrets` | read | `path` (default `/`), `recursive`, `include_tags`, `tag` (multi), `include_imports` | List secrets in folder. |
+| `GET` | `/v1/projects/{project}/environments/{env}/secrets` | read | `path` (default `/`), `recursive`, `include_tags`, `tag` (multi), `include_imports`, `mask` (bool, default false) — blank secret values in the response (metadata only); use for listings where values aren't needed | List secrets in folder. |
 | `GET` | `/v1/projects/{project}/environments/{env}/secrets/{name}` | read | `path`, `include_tags`, `include_imports`, `resolve` | Get one secret. With `resolve=true`, applies personal-shadow and import resolution. |
 | `DELETE` | `/v1/projects/{project}/environments/{env}/secrets/{name}` | delete | `path` | Delete secret and all versions. |
 | `GET` | `/v1/projects/{project}/environments/{env}/secrets/{name}/versions` | read | `path` | List version metadata. |
