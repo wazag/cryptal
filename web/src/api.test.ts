@@ -142,4 +142,109 @@ describe('ApiClient', () => {
     expect(decoded).toContain('path=');
     expect(decoded).toContain('/secrets/db');
   });
+
+  describe('putSecret', () => {
+    it('issues PUT to secrets collection with correct body and Bearer header', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ id: 's1', name: 'foo', value: 'v', path: '/', folder_id: 'f1', current_version: 2, created_at: 0, updated_at: 0 }));
+
+      const client = new ApiClient(TOKEN);
+      await client.putSecret('proj', 'prod', '/', 'foo', 'supersecret');
+
+      expect(mockFetch).toHaveBeenCalledOnce();
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(url).toContain('/v1/projects/proj/environments/prod/secrets');
+      expect(init.method).toBe('PUT');
+      expect((init.headers as Record<string, string>)['Authorization']).toBe(`Bearer ${TOKEN}`);
+      const sentBody = JSON.parse(init.body as string) as Record<string, string>;
+      expect(sentBody.path).toBe('/');
+      expect(sentBody.name).toBe('foo');
+      expect(sentBody.value).toBe('supersecret');
+    });
+
+    it('throws ApiError on 403 whose message does NOT contain the secret value', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(new Response('', { status: 403 }));
+
+      const client = new ApiClient(TOKEN);
+      try {
+        await client.putSecret('proj', 'prod', '/', 'foo', 'topsecretvalue');
+        expect.fail('should have thrown');
+      } catch (err) {
+        expect(err).toBeInstanceOf(ApiError);
+        const apiErr = err as ApiError;
+        expect(apiErr.status).toBe(403);
+        expect(apiErr.message).not.toContain('topsecretvalue');
+      }
+    });
+
+    it('returns void and does not expose the response body', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ id: 's1', name: 'foo', value: 'plaintext-from-server', path: '/', folder_id: 'f1', current_version: 2, created_at: 0, updated_at: 0 }));
+
+      const client = new ApiClient(TOKEN);
+      const result = await client.putSecret('proj', 'prod', '/', 'foo', 'supersecret');
+      expect(result).toBeUndefined();
+    });
+  });
+
+  describe('deleteSecret', () => {
+    it('issues DELETE with ?path= query param', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(new Response('null', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+
+      const client = new ApiClient(TOKEN);
+      await client.deleteSecret('proj', 'prod', '/mypath', 'myname');
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(init.method).toBe('DELETE');
+      const decoded = decodeURIComponent(url as string);
+      expect(decoded).toContain('/v1/projects/proj/environments/prod/secrets/myname');
+      expect(decoded).toContain('path=/mypath');
+    });
+  });
+
+  describe('restoreVersion', () => {
+    it('issues POST to .../restore with body containing version', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ id: 's1', name: 'foo', value: 'restored', path: '/', folder_id: 'f1', current_version: 3, created_at: 0, updated_at: 0 }));
+
+      const client = new ApiClient(TOKEN);
+      await client.restoreVersion('proj', 'prod', '/', 'foo', 2);
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(init.method).toBe('POST');
+      const decoded = decodeURIComponent(url as string);
+      expect(decoded).toContain('/v1/projects/proj/environments/prod/secrets/foo/restore');
+      expect(decoded).toContain('path=/');
+      const sentBody = JSON.parse(init.body as string) as Record<string, unknown>;
+      expect(sentBody.version).toBe(2);
+    });
+
+    it('returns void and does not expose restored secret value', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ id: 's1', name: 'foo', value: 'restored-plaintext', path: '/', folder_id: 'f1', current_version: 3, created_at: 0, updated_at: 0 }));
+
+      const client = new ApiClient(TOKEN);
+      const result = await client.restoreVersion('proj', 'prod', '/', 'foo', 2);
+      expect(result).toBeUndefined();
+    });
+  });
+
+  describe('createFolder', () => {
+    it('issues POST to .../folders with body { parent_path, name }', async () => {
+      const mockFetch = vi.mocked(fetch);
+      mockFetch.mockResolvedValueOnce(mockResponse({ id: 'f1', name: 'newdir', path: '/newdir', created_at: 0, updated_at: 0 }));
+
+      const client = new ApiClient(TOKEN);
+      await client.createFolder('proj', 'prod', '/', 'newdir');
+
+      const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+      expect(init.method).toBe('POST');
+      expect(url).toContain('/v1/projects/proj/environments/prod/folders');
+      const sentBody = JSON.parse(init.body as string) as Record<string, string>;
+      expect(sentBody.parent_path).toBe('/');
+      expect(sentBody.name).toBe('newdir');
+    });
+  });
 });
