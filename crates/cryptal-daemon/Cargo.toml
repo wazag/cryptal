@@ -10,7 +10,15 @@ publish = false
 name = "cryptal-daemon"
 path = "src/main.rs"
 
+[features]
+# Embed the pre-built React SPA from web/dist into the daemon binary.
+# Requires running `just build-web` first, then `just build-daemon-web`.
+# Off by default so the standard `cargo build` / `cargo test` remain Node-free.
+web-ui = ["dep:rust-embed", "dep:mime_guess"]
+
 [dependencies]
+rust-embed = { version = "8", features = ["interpolate-folder-path"], optional = true }
+mime_guess = { version = "2", optional = true }
 cryptal-core = { path = "../cryptal-core" }
 cryptal-proto = { path = "../cryptal-proto" }
 serde.workspace = true
@@ -37,6 +45,7 @@ ulid.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

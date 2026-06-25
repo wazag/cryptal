@@ -74,3 +74,23 @@ build-wheel:
 # Build the MkDocs documentation site (strict mode — no warnings).
 docs:
     mkdocs build --strict
+
+# ---------------------------------------------------------------------------
+# Web UI (phase 3.A.x) — requires Node.js
+# ---------------------------------------------------------------------------
+
+# Build the React SPA into web/dist/ (requires Node.js + npm).
+build-web:
+    cd web && npm ci && npm run build
+
+# Build the daemon binary with the embedded SPA (requires web/dist to exist — run build-web first).
+build-daemon-web:
+    cargo build --release -p cryptal-daemon --features web-ui
+
+# Lint the frontend TypeScript/React source (placeholder — wired in 3.A.1).
+web-lint:
+    cd web && npm run lint && npx tsc --noEmit
+
+# Run frontend unit tests (placeholder — wired in 3.A.1).
+web-test:
+    cd web && npm run test

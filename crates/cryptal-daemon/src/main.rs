@@ -23,6 +23,7 @@ mod state;
 mod tags;
 mod tls;
 mod tokens;
+mod web;
 
 use axum::{Json, Router, routing::get};
 use clap::Parser;
@@ -188,7 +189,9 @@ async fn main() -> anyhow::Result<()> {
         let uds_app: Router = public_router
             .clone()
             .merge(protected_router.clone())
-            .with_state(state.clone());
+            .with_state(state.clone())
+            .fallback(web::spa_fallback)
+            .layer(axum::middleware::from_fn(web::security_headers));
         let unix_listener = listener::bind_unix(&socket_path)?;
         tracing::info!(socket=?socket_path, "cryptal-daemon UDS listener");
         tokio::spawn(async move {
@@ -207,7 +210,9 @@ async fn main() -> anyhow::Result<()> {
         let pipe_app: Router = public_router
             .clone()
             .merge(protected_router.clone())
-            .with_state(state.clone());
+            .with_state(state.clone())
+            .fallback(web::spa_fallback)
+            .layer(axum::middleware::from_fn(web::security_headers));
         let pipe_name = listener::pipe_name(&socket_path);
         tracing::info!(pipe=%pipe_name, "cryptal-daemon named-pipe listener");
         // Eagerly bind (and singleton-check) before entering the background task.
@@ -243,7 +248,9 @@ async fn main() -> anyhow::Result<()> {
 
         let tcp_app: Router = public_router
             .merge(protected_with_auth)
-            .with_state(state.clone());
+            .with_state(state.clone())
+            .fallback(web::spa_fallback)
+            .layer(axum::middleware::from_fn(web::security_headers));
 
         if args.no_tls {
             tracing::warn!("TCP listener plaintext (--no-tls), loopback only");
