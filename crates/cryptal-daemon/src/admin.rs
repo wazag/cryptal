@@ -19,8 +19,8 @@ use axum::{
 use cryptal_core::crypto::Key32;
 use cryptal_core::{Identity, RotationRecord, now_ms};
 use cryptal_proto::{
-    KeyRotationStatus, RotateKmsResponse, RotateRootKeyRequest, RotateRootKeyResponse,
-    RotationStatusResponse,
+    KeyRotationStatus, ProblemDetails, RotateKmsResponse, RotateRootKeyRequest,
+    RotateRootKeyResponse, RotationStatusResponse,
 };
 
 pub fn router() -> Router<AppState> {
@@ -30,7 +30,19 @@ pub fn router() -> Router<AppState> {
         .route("/v1/admin/rotation-status", get(rotation_status))
 }
 
-async fn rotate_kms_key(
+#[utoipa::path(
+    post,
+    path = "/v1/admin/rotate-kms-key",
+    tag = "Admin",
+    description = "Owner-only. Re-wraps all project DEKs under a freshly generated KMS key.",
+    responses(
+        (status = 200, description = "KMS key rotated", body = RotateKmsResponse),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden — requires owner role", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn rotate_kms_key(
     State(state): State<AppState>,
     identity: Option<Extension<Identity>>,
 ) -> Result<(StatusCode, Json<RotateKmsResponse>), ApiError> {
@@ -39,7 +51,23 @@ async fn rotate_kms_key(
     Ok((StatusCode::OK, Json(RotateKmsResponse { rotated_projects })))
 }
 
-async fn rotate_root_key(
+#[utoipa::path(
+    post,
+    path = "/v1/admin/rotate-root-key",
+    tag = "Admin",
+    description = "Rotate the daemon's root key. When env-backed (`CRYPTAL_ROOT_KEY`), \
+                   the new root key is returned once in `new_root_key` and \
+                   **must be saved** — the daemon cannot persist it automatically. \
+                   When file-backed, the key is written to disk and `new_root_key` is null.",
+    request_body = RotateRootKeyRequest,
+    responses(
+        (status = 200, description = "Root key rotated", body = RotateRootKeyResponse),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden — requires owner role", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn rotate_root_key(
     State(state): State<AppState>,
     identity: Option<Extension<Identity>>,
     Json(body): Json<RotateRootKeyRequest>,
@@ -87,7 +115,19 @@ async fn rotate_root_key(
     Ok((StatusCode::OK, Json(response)))
 }
 
-async fn rotation_status(
+#[utoipa::path(
+    get,
+    path = "/v1/admin/rotation-status",
+    tag = "Admin",
+    description = "Return per-key rotation age, configured policy, and whether rotation is due.",
+    responses(
+        (status = 200, description = "Rotation status for KMS and root keys", body = RotationStatusResponse),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden — requires owner role", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn rotation_status(
     State(state): State<AppState>,
     _identity: Option<Extension<Identity>>,
 ) -> Result<(StatusCode, Json<RotationStatusResponse>), ApiError> {
