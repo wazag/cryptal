@@ -55,7 +55,7 @@ pub async fn list(
         .iter()
         .map(|e| {
             vec![
-                output::fmt_timestamp(e.ts),
+                output::fmt_timestamp(e.ts / 1000),
                 e.actor_id.clone().unwrap_or_else(|| "-".to_string()),
                 e.action.clone(),
                 e.resource_path.clone().unwrap_or_else(|| "-".to_string()),

@@ -95,8 +95,14 @@ pub async fn get(flag_project: Option<&str>, slug: &str, json: bool) -> Result<(
         vec!["slug".to_string(), e.slug.clone()],
         vec!["name".to_string(), e.name.clone()],
         vec!["position".to_string(), e.position.to_string()],
-        vec!["created".to_string(), output::fmt_timestamp(e.created_at)],
-        vec!["updated".to_string(), output::fmt_timestamp(e.updated_at)],
+        vec![
+            "created".to_string(),
+            output::fmt_timestamp(e.created_at / 1000),
+        ],
+        vec![
+            "updated".to_string(),
+            output::fmt_timestamp(e.updated_at / 1000),
+        ],
     ];
     print_table(headers, &rows);
     Ok(())

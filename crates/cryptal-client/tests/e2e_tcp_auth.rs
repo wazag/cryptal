@@ -1,6 +1,6 @@
 use assert_cmd::cargo::CommandCargoExt;
 use cryptal_client::Client;
-use cryptal_core::{Role, Storage, crypto::Key32};
+use cryptal_core::{Role, Storage, crypto::Key32, now_ms};
 use rustls::pki_types::pem::PemObject;
 use std::{
     net::TcpListener,
@@ -289,4 +289,90 @@ async fn tcp_health_is_public() {
         .unwrap();
     let res = sender.send_request(req).await.unwrap();
     assert_eq!(res.status(), 200);
+}
+
+/// A token minted with a FUTURE expiry (1 hour from now, in ms) must be
+/// accepted by the daemon over TCP.  This is the regression test for the CLI
+/// bug where `expires_at` was stored in seconds instead of milliseconds,
+/// causing the daemon to treat every expiring token as already expired (401).
+#[tokio::test]
+async fn tcp_token_with_future_expiry_is_accepted() {
+    let (tls_dir, data_dir, sock_dir, _) = make_dirs();
+    let uds = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds);
+    wait_tcp_listening(h.tcp_port).await;
+
+    // Mint a token with an expiry 1 hour in the future (absolute ms epoch).
+    let expires_at_ms = now_ms() + 3_600_000; // 1 h from now, in ms
+
+    let uds_client = Client::unix(&h.uds_socket);
+    let ident_name = format!("expiry-{}", rand_suffix());
+    let ident = uds_client
+        .create_identity(&ident_name, "service-account")
+        .await
+        .unwrap();
+    let scopes_vec: Vec<String> = vec!["*:*:*".to_string()];
+    let mint = uds_client
+        .mint_token(&ident.id, &scopes_vec, Some(expires_at_ms as i64))
+        .await
+        .unwrap();
+
+    // The identity needs an owner role so list_projects succeeds (not just 403).
+    assign_instance_owner(&h.data_dir, h.root_key.clone(), &ident.id);
+
+    let client = Client::tcp(&format!("https://127.0.0.1:{}", h.tcp_port))
+        .token(&mint.token)
+        .trust_cert_file(&h.cert_path)
+        .unwrap()
+        .build()
+        .unwrap();
+
+    // This must succeed — the token is valid and not yet expired.
+    let resp = client
+        .list_projects()
+        .await
+        .expect("TCP request with future-expiry token should succeed (not 401)");
+    // The response is valid (may be empty or contain projects — we don't care).
+    let _ = resp;
+}
+
+/// A token minted with an ALREADY-EXPIRED expiry (1 second in the past, in ms)
+/// must be rejected by the daemon over TCP with 401 Unauthorized.
+#[tokio::test]
+async fn tcp_token_with_past_expiry_is_rejected() {
+    let (tls_dir, data_dir, sock_dir, _) = make_dirs();
+    let uds = sock_dir.path().join("c.sock");
+    let h = spawn_daemon(tls_dir.path(), data_dir.path(), &uds);
+    wait_tcp_listening(h.tcp_port).await;
+
+    // Mint a token with an expiry 1 second in the past (absolute ms epoch).
+    let expires_at_ms = now_ms() - 1000; // 1 s ago, in ms
+
+    let uds_client = Client::unix(&h.uds_socket);
+    let ident_name = format!("expired-{}", rand_suffix());
+    let ident = uds_client
+        .create_identity(&ident_name, "service-account")
+        .await
+        .unwrap();
+    let scopes_vec: Vec<String> = vec!["*:*:*".to_string()];
+    let mint = uds_client
+        .mint_token(&ident.id, &scopes_vec, Some(expires_at_ms as i64))
+        .await
+        .unwrap();
+
+    assign_instance_owner(&h.data_dir, h.root_key.clone(), &ident.id);
+
+    let client = Client::tcp(&format!("https://127.0.0.1:{}", h.tcp_port))
+        .token(&mint.token)
+        .trust_cert_file(&h.cert_path)
+        .unwrap()
+        .build()
+        .unwrap();
+
+    // This must fail with 401 — the token is expired.
+    let err = client.list_projects().await.unwrap_err();
+    match err {
+        cryptal_client::ClientError::Api { status, .. } => assert_eq!(status, 401),
+        other => panic!("expected 401 for expired token, got {other:?}"),
+    }
 }

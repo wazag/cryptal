@@ -65,6 +65,25 @@ fn parse_duration_secs(s: &str) -> Result<u64, CliError> {
 }
 
 // ---------------------------------------------------------------------------
+// Expiry helpers
+// ---------------------------------------------------------------------------
+
+/// Compute an absolute `expires_at` epoch in **milliseconds** from
+/// `now_ms` (u128 ms) and `dur_secs` (duration in seconds).
+///
+/// Separated into a pure helper so it is unit-testable without a real clock.
+fn expires_at_ms(now_ms: u128, dur_secs: u64) -> Result<i64, CliError> {
+    let dur_ms = (dur_secs as u128)
+        .checked_mul(1000)
+        .ok_or_else(|| CliError::Usage("expires_in overflows; use a smaller duration".into()))?;
+    let abs_ms = now_ms.checked_add(dur_ms).ok_or_else(|| {
+        CliError::Usage("expires_in overflows epoch; use a smaller duration".into())
+    })?;
+    i64::try_from(abs_ms)
+        .map_err(|_| CliError::Usage("expires_in overflows i64; use a smaller duration".into()))
+}
+
+// ---------------------------------------------------------------------------
 // list
 // ---------------------------------------------------------------------------
 
@@ -85,10 +104,10 @@ pub async fn list(identity_id: &str, json: bool) -> Result<(), CliError> {
                 t.id.clone(),
                 t.scope.join(","),
                 t.expires_at
-                    .map(output::fmt_timestamp)
+                    .map(|ms| output::fmt_timestamp(ms / 1000))
                     .unwrap_or_else(|| "never".to_string()),
                 t.last_used_at
-                    .map(output::fmt_timestamp)
+                    .map(|ms| output::fmt_timestamp(ms / 1000))
                     .unwrap_or_else(|| "-".to_string()),
             ]
         })
@@ -113,20 +132,16 @@ pub async fn mint(
         ));
     }
 
-    // Compute absolute expires_at epoch from optional --expires-in duration.
+    // Compute absolute expires_at epoch (ms) from optional --expires-in duration.
     let expires_at: Option<i64> = match expires_in {
         None => None,
-        Some(dur) => {
-            let secs = parse_duration_secs(dur)?;
-            let now = SystemTime::now()
+        Some(dur) => Some(expires_at_ms(
+            SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
                 .map_err(|e| CliError::Other(anyhow::anyhow!("system clock error: {e}")))?
-                .as_secs();
-            let abs = now.checked_add(secs).ok_or_else(|| {
-                CliError::Usage("expires_in overflows epoch; use a smaller duration".into())
-            })?;
-            Some(abs as i64)
-        }
+                .as_millis(),
+            parse_duration_secs(dur)?,
+        )?),
     };
 
     // Resolve the client BEFORE printing anything — any connection error must
@@ -148,7 +163,7 @@ pub async fn mint(
             "expires:   {}",
             resp.meta
                 .expires_at
-                .map(output::fmt_timestamp)
+                .map(|ms| output::fmt_timestamp(ms / 1000))
                 .unwrap_or_else(|| "never".to_string())
         );
     }
@@ -190,7 +205,7 @@ pub async fn revoke(token_id: &str, yes: bool, quiet: bool) -> Result<(), CliErr
 }
 
 // ---------------------------------------------------------------------------
-// Unit tests for duration parsing
+// Unit tests for duration parsing and expires_at_ms
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
@@ -232,6 +247,46 @@ mod tests {
     #[test]
     fn parse_empty_is_usage_error() {
         let e = parse_duration_secs("").unwrap_err();
+        assert!(matches!(e, CliError::Usage(_)));
+    }
+
+    // ── expires_at_ms ────────────────────────────────────────────────────────
+
+    /// Basic: now_ms=1_000_000 ms, dur=86_400 s → abs = 1_000_000 + 86_400_000 ms
+    #[test]
+    fn expires_at_ms_one_day() {
+        let result = expires_at_ms(1_000_000, 86_400).unwrap();
+        assert_eq!(result, 1_000_000 + 86_400_000);
+    }
+
+    /// Zero duration: expires_at equals now_ms.
+    #[test]
+    fn expires_at_ms_zero_dur() {
+        let result = expires_at_ms(5_000, 0).unwrap();
+        assert_eq!(result, 5_000);
+    }
+
+    /// Overflow in dur_ms multiplication (u64::MAX seconds) → CliError::Usage.
+    #[test]
+    fn expires_at_ms_overflow_dur_mul_is_usage_error() {
+        let e = expires_at_ms(0, u64::MAX).unwrap_err();
+        assert!(matches!(e, CliError::Usage(_)));
+    }
+
+    /// Overflow in abs_ms addition (both at u128::MAX) → CliError::Usage.
+    #[test]
+    fn expires_at_ms_overflow_add_is_usage_error() {
+        // now_ms close to u128::MAX, any non-zero dur overflows the add.
+        let e = expires_at_ms(u128::MAX, 1).unwrap_err();
+        assert!(matches!(e, CliError::Usage(_)));
+    }
+
+    /// Result must fit in i64 — a value > i64::MAX overflows → CliError::Usage.
+    #[test]
+    fn expires_at_ms_overflow_i64_cast_is_usage_error() {
+        // i64::MAX as u128 + 1 ms puts us just past the i64 limit.
+        let now_ms = i64::MAX as u128 + 1;
+        let e = expires_at_ms(now_ms, 0).unwrap_err();
         assert!(matches!(e, CliError::Usage(_)));
     }
 }

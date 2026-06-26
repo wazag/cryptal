@@ -233,7 +233,10 @@ async fn tokens_mint_quiet_stdout_only() {
     );
 }
 
-/// mint with --expires-in 1h → listed token has non-null expiry ≈ now+3600.
+/// mint with --expires-in 1h → listed token has non-null expiry ≈ now_ms + 3_600_000.
+///
+/// The daemon stores all epoch timestamps in **milliseconds**; the CLI must
+/// therefore write `expires_at` in ms, not seconds.
 #[tokio::test]
 async fn tokens_mint_expires_in() {
     let h = spawn_daemon();
@@ -243,10 +246,10 @@ async fn tokens_mint_expires_in() {
     client.create_identity_kind("svc", None).await.unwrap();
     let identity = client.create_identity("expiry-test", "svc").await.unwrap();
 
-    let before = std::time::SystemTime::now()
+    let before_ms = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap()
-        .as_secs() as i64;
+        .as_millis() as i64;
 
     cmd_global(&h.socket)
         .args([
@@ -262,10 +265,10 @@ async fn tokens_mint_expires_in() {
         .assert()
         .success();
 
-    let after = std::time::SystemTime::now()
+    let after_ms = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
         .unwrap()
-        .as_secs() as i64;
+        .as_millis() as i64;
 
     // Fetch list via client to inspect expiry.
     let resp = client.list_tokens(&identity.id).await.unwrap();
@@ -273,13 +276,15 @@ async fn tokens_mint_expires_in() {
     let tok = &resp.tokens[0];
     let expires_at = tok.expires_at.expect("expected non-null expires_at");
 
-    // Must be within [before+3600, after+3600] with a generous 60s slack.
-    let slack = 60i64;
+    // expires_at must be an absolute ms epoch ≈ now_ms + 3_600_000.
+    // Allow 60 s (= 60_000 ms) of slack in both directions.
+    let slack_ms = 60_000i64;
+    let dur_ms = 3_600_000i64;
     assert!(
-        expires_at >= before + 3600 - slack && expires_at <= after + 3600 + slack,
-        "expires_at {expires_at} not in expected range [{}, {}]",
-        before + 3600 - slack,
-        after + 3600 + slack,
+        expires_at >= before_ms + dur_ms - slack_ms && expires_at <= after_ms + dur_ms + slack_ms,
+        "expires_at {expires_at} not in expected ms range [{}, {}]",
+        before_ms + dur_ms - slack_ms,
+        after_ms + dur_ms + slack_ms,
     );
 }
 
