@@ -3,15 +3,17 @@ use cryptal_proto::{
     CreateEnvironmentRequest, CreateFolderImportRequest, CreateFolderRequest,
     CreateIdentityKindRequest, CreateIdentityRequest, CreateProjectRequest, CreateTagRequest,
     EnvironmentDto, FolderDto, FolderImportDto, HealthResponse, IdentityDto, IdentityKindDto,
-    ImportSourceDto, ListAccessTokensResponse, ListAuditEventsResponse, ListEnvironmentsResponse,
+    ImportSourceDto, IssueCredsRequest, IssuedCredsResponse, KeyRotationStatus, LeaseListResponse,
+    LeaseView, ListAccessTokensResponse, ListAuditEventsResponse, ListEnvironmentsResponse,
     ListFolderImportsResponse, ListFoldersResponse, ListIdentitiesResponse,
     ListIdentityKindsResponse, ListMembersResponse, ListProjectsResponse,
     ListSecretVersionsResponse, ListSecretsResponse, ListTagsResponse, MintTokenRequest,
-    ProblemDetails, ProjectDto, PruneVersionsRequest, PruneVersionsResponse, PutSecretRequest,
-    RestoreVersionRequest, RoleAssignmentDto, SecretDto, SecretVersionMetaDto,
-    SecretVersionWithValueDto, SecretWithValueDto, TagDto, UpdateEnvironmentRequest,
-    UpdateFolderImportRequest, UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest,
-    UpdateTagRequest,
+    ProblemDetails, ProjectDto, ProviderConfigView, ProviderListResponse, PruneVersionsRequest,
+    PruneVersionsResponse, PutProviderRequest, PutSecretRequest, RestoreVersionRequest,
+    RoleAssignmentDto, RotateKmsResponse, RotateRootKeyRequest, RotateRootKeyResponse,
+    RotationStatusResponse, SecretDto, SecretVersionMetaDto, SecretVersionWithValueDto,
+    SecretWithValueDto, TagDto, UpdateEnvironmentRequest, UpdateFolderImportRequest,
+    UpdateFolderRequest, UpdateIdentityRequest, UpdateProjectRequest, UpdateTagRequest,
 };
 use utoipa::{
     OpenApi,
@@ -111,6 +113,17 @@ impl utoipa::Modify for BearerAuth {
         crate::audit::list_events,
         // Events
         crate::events::stream_events,
+        // Admin
+        crate::admin::rotate_kms_key,
+        crate::admin::rotate_root_key,
+        crate::admin::rotation_status,
+        // Dynamic secrets
+        crate::dynamic_secrets::put_provider,
+        crate::dynamic_secrets::list_providers,
+        crate::dynamic_secrets::delete_provider,
+        crate::dynamic_secrets::issue_creds,
+        crate::dynamic_secrets::list_leases,
+        crate::dynamic_secrets::revoke_lease_route,
     ),
     components(
         schemas(
@@ -164,6 +177,20 @@ impl utoipa::Modify for BearerAuth {
             AssignRoleRequest,
             RoleAssignmentDto,
             ListMembersResponse,
+            // Admin
+            RotateKmsResponse,
+            RotateRootKeyRequest,
+            RotateRootKeyResponse,
+            RotationStatusResponse,
+            KeyRotationStatus,
+            // Dynamic secrets
+            PutProviderRequest,
+            ProviderConfigView,
+            ProviderListResponse,
+            IssueCredsRequest,
+            IssuedCredsResponse,
+            LeaseView,
+            LeaseListResponse,
         )
     ),
     tags(
@@ -181,7 +208,79 @@ impl utoipa::Modify for BearerAuth {
         (name = "Members", description = "RBAC role assignment management"),
         (name = "Audit", description = "Audit log"),
         (name = "Events", description = "Server-Sent Events stream"),
+        (name = "Admin", description = "Key rotation and rotation status"),
+        (name = "DynamicSecrets", description = "Dynamic secret providers and leases"),
     ),
     modifiers(&BearerAuth)
 )]
 pub struct ApiDoc;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Asserts that the generated OpenAPI spec includes all admin and
+    /// dynamic-secrets paths and their key response schemas.
+    #[test]
+    fn spec_covers_admin_and_dynamic_secrets_paths() {
+        let spec = ApiDoc::openapi();
+        let json = serde_json::to_value(&spec).expect("ApiDoc must serialise to JSON");
+
+        let paths = json
+            .get("paths")
+            .expect("spec must have a 'paths' key")
+            .as_object()
+            .expect("'paths' must be an object");
+
+        // ── Admin paths ──────────────────────────────────────────────────────
+        let required_paths = [
+            "/v1/admin/rotate-kms-key",
+            "/v1/admin/rotate-root-key",
+            "/v1/admin/rotation-status",
+            // ── Dynamic-secrets paths ────────────────────────────────────────
+            "/v1/projects/{slug}/dynamic-secrets/providers",
+            "/v1/projects/{slug}/dynamic-secrets/providers/{name}",
+            "/v1/projects/{slug}/dynamic-secrets/providers/{name}/creds",
+            "/v1/projects/{slug}/dynamic-secrets/leases",
+            "/v1/projects/{slug}/dynamic-secrets/leases/{id}/revoke",
+        ];
+
+        let actual_keys: Vec<&str> = paths.keys().map(String::as_str).collect();
+        for path in required_paths {
+            assert!(
+                paths.contains_key(path),
+                "spec is missing path {path:?}; actual paths: {actual_keys:?}"
+            );
+        }
+
+        // ── Schema components ────────────────────────────────────────────────
+        let schemas = json
+            .pointer("/components/schemas")
+            .expect("spec must have components.schemas")
+            .as_object()
+            .expect("components.schemas must be an object");
+
+        let required_schemas = [
+            "RotationStatusResponse",
+            "RotateKmsResponse",
+            "RotateRootKeyRequest",
+            "RotateRootKeyResponse",
+            "KeyRotationStatus",
+            "ProviderConfigView",
+            "ProviderListResponse",
+            "PutProviderRequest",
+            "IssueCredsRequest",
+            "IssuedCredsResponse",
+            "LeaseView",
+            "LeaseListResponse",
+        ];
+
+        let actual_schemas: Vec<&str> = schemas.keys().map(String::as_str).collect();
+        for schema in required_schemas {
+            assert!(
+                schemas.contains_key(schema),
+                "spec is missing schema {schema:?}; actual schemas: {actual_schemas:?}"
+            );
+        }
+    }
+}

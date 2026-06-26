@@ -80,7 +80,7 @@ The daemon maintains a `tokio::sync::broadcast` channel (capacity 256) shared vi
 
 ### OpenAPI spec
 
-`GET /v1/openapi.json` (no auth) serves the utoipa-generated OpenAPI 3.x document at runtime. The spec is registered on the public router alongside `/v1/health`.
+`GET /v1/openapi.json` (no auth) serves the utoipa-generated OpenAPI 3.x document at runtime. The spec is registered on the public router alongside `/v1/health`. All route groups are covered: projects, environments, folders, secrets (shared + personal), tags, imports, identities, tokens, members, audit, events, **admin** (key rotation), and **dynamic-secrets** (providers and leases).
 
 ### Unix-domain socket (always active)
 

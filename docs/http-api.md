@@ -13,7 +13,7 @@ The machine-readable OpenAPI 3.x spec is served at `/v1/openapi.json` (no auth r
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/v1/health` | none | Liveness probe. Returns `{"status":"ok"}`. |
-| `GET` | `/v1/openapi.json` | none | OpenAPI 3.x spec (utoipa, auto-generated). 28 paths, 46 schemas. |
+| `GET` | `/v1/openapi.json` | none | OpenAPI 3.x spec (utoipa, auto-generated). Covers all routes including admin (key rotation) and dynamic-secrets (providers, leases). |
 
 ---
 

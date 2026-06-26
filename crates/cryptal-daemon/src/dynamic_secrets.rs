@@ -9,8 +9,8 @@ use axum::{
 };
 use cryptal_core::Identity;
 use cryptal_proto::{
-    IssueCredsRequest, IssuedCredsResponse, LeaseListResponse, LeaseView, ProviderConfigView,
-    ProviderListResponse, PutProviderRequest,
+    IssueCredsRequest, IssuedCredsResponse, LeaseListResponse, LeaseView, ProblemDetails,
+    ProviderConfigView, ProviderListResponse, PutProviderRequest,
 };
 use serde::Deserialize;
 
@@ -48,7 +48,23 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-async fn put_provider(
+#[utoipa::path(
+    put,
+    path = "/v1/projects/{slug}/dynamic-secrets/providers/{name}",
+    tag = "DynamicSecrets",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+        ("name" = String, Path, description = "Provider name"),
+    ),
+    request_body = PutProviderRequest,
+    responses(
+        (status = 200, description = "Provider created or updated", body = ProviderConfigView),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn put_provider(
     State(state): State<AppState>,
     identity: Option<Extension<Identity>>,
     Path((slug, name)): Path<(String, String)>,
@@ -96,7 +112,21 @@ async fn put_provider(
     Ok((StatusCode::OK, Json(view)))
 }
 
-async fn list_providers(
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{slug}/dynamic-secrets/providers",
+    tag = "DynamicSecrets",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+    ),
+    responses(
+        (status = 200, description = "List of dynamic secret providers", body = ProviderListResponse),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn list_providers(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, ApiError> {
@@ -116,7 +146,23 @@ async fn list_providers(
     Ok(Json(ProviderListResponse { providers }))
 }
 
-async fn delete_provider(
+#[utoipa::path(
+    delete,
+    path = "/v1/projects/{slug}/dynamic-secrets/providers/{name}",
+    tag = "DynamicSecrets",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+        ("name" = String, Path, description = "Provider name"),
+    ),
+    responses(
+        (status = 204, description = "Provider deleted"),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden", body = ProblemDetails),
+        (status = 404, description = "Provider not found", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn delete_provider(
     State(state): State<AppState>,
     identity: Option<Extension<Identity>>,
     Path((slug, name)): Path<(String, String)>,
@@ -128,7 +174,27 @@ async fn delete_provider(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn issue_creds(
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{slug}/dynamic-secrets/providers/{name}/creds",
+    tag = "DynamicSecrets",
+    description = "Issue short-lived credentials from a dynamic-secret provider. \
+                   The `password` field is returned **once** and cannot be retrieved again.",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+        ("name" = String, Path, description = "Provider name"),
+    ),
+    request_body = IssueCredsRequest,
+    responses(
+        (status = 200, description = "Credentials issued (password returned once)", body = IssuedCredsResponse),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden", body = ProblemDetails),
+        (status = 404, description = "Provider not found", body = ProblemDetails),
+        (status = 502, description = "Upstream provider error", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn issue_creds(
     State(state): State<AppState>,
     identity: Option<Extension<Identity>>,
     Path((slug, name)): Path<(String, String)>,
@@ -163,12 +229,27 @@ async fn issue_creds(
 }
 
 #[derive(Deserialize)]
-struct AllQuery {
+pub(crate) struct AllQuery {
     #[serde(default)]
     all: bool,
 }
 
-async fn list_leases(
+#[utoipa::path(
+    get,
+    path = "/v1/projects/{slug}/dynamic-secrets/leases",
+    tag = "DynamicSecrets",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+        ("all" = Option<bool>, Query, description = "Include expired and revoked leases (default: false)"),
+    ),
+    responses(
+        (status = 200, description = "List of active credential leases", body = LeaseListResponse),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn list_leases(
     State(state): State<AppState>,
     Path(slug): Path<String>,
     Query(q): Query<AllQuery>,
@@ -190,7 +271,24 @@ async fn list_leases(
     }))
 }
 
-async fn revoke_lease_route(
+#[utoipa::path(
+    post,
+    path = "/v1/projects/{slug}/dynamic-secrets/leases/{id}/revoke",
+    tag = "DynamicSecrets",
+    params(
+        ("slug" = String, Path, description = "Project slug"),
+        ("id" = String, Path, description = "Lease ID"),
+    ),
+    responses(
+        (status = 204, description = "Lease revoked"),
+        (status = 401, description = "Unauthenticated", body = ProblemDetails),
+        (status = 403, description = "Forbidden", body = ProblemDetails),
+        (status = 404, description = "Lease not found in project", body = ProblemDetails),
+        (status = 502, description = "Upstream provider error during revocation", body = ProblemDetails),
+    ),
+    security(("bearer_token" = []))
+)]
+pub async fn revoke_lease_route(
     State(state): State<AppState>,
     identity: Option<Extension<Identity>>,
     Path((slug, lease_id)): Path<(String, String)>,
