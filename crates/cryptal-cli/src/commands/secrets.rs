@@ -142,7 +142,7 @@ pub async fn list(
             let mut row = vec![
                 s.name.clone(),
                 s.current_version.to_string(),
-                output::fmt_timestamp(s.updated_at),
+                output::fmt_timestamp(s.updated_at / 1000),
                 from,
             ];
             if reveal {

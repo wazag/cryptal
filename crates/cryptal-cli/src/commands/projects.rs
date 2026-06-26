@@ -48,7 +48,7 @@ pub async fn list(json: bool) -> Result<(), CliError> {
             vec![
                 p.slug.clone(),
                 p.name.clone(),
-                output::fmt_timestamp(p.created_at),
+                output::fmt_timestamp(p.created_at / 1000),
             ]
         })
         .collect();
@@ -85,8 +85,14 @@ pub async fn get(slug: &str, json: bool) -> Result<(), CliError> {
     let rows = vec![
         vec!["slug".to_string(), p.slug.clone()],
         vec!["name".to_string(), p.name.clone()],
-        vec!["created".to_string(), output::fmt_timestamp(p.created_at)],
-        vec!["updated".to_string(), output::fmt_timestamp(p.updated_at)],
+        vec![
+            "created".to_string(),
+            output::fmt_timestamp(p.created_at / 1000),
+        ],
+        vec![
+            "updated".to_string(),
+            output::fmt_timestamp(p.updated_at / 1000),
+        ],
     ];
     print_table(headers, &rows);
     Ok(())

@@ -82,7 +82,7 @@ pub async fn get(id: &str, json: bool) -> Result<(), CliError> {
         vec!["kind".to_string(), identity.kind.clone()],
         vec![
             "created".to_string(),
-            output::fmt_timestamp(identity.created_at),
+            output::fmt_timestamp(identity.created_at / 1000),
         ],
     ];
     print_table(headers, &rows);
