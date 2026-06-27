@@ -59,6 +59,32 @@ describe('ApiClient', () => {
     expect(result[0].slug).toBe('my-project');
   });
 
+  it('resolves (does not throw) on a 204 No Content empty body — revoke/delete', async () => {
+    const mockFetch = vi.mocked(fetch);
+    // The daemon returns 204 with an empty body for revoke lease / delete provider /
+    // delete secret etc. The client must NOT try to JSON-parse the empty body.
+    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const client = new ApiClient(TOKEN);
+    await expect(
+      client.revokeLease('demo', '01TESTLEASEID'),
+    ).resolves.toBeUndefined();
+
+    const [url, init] = mockFetch.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe('POST');
+    expect(url).toContain('/dynamic-secrets/leases/01TESTLEASEID/revoke');
+  });
+
+  it('resolves on an empty 200 body without throwing', async () => {
+    const mockFetch = vi.mocked(fetch);
+    mockFetch.mockResolvedValueOnce(new Response('', { status: 200 }));
+
+    const client = new ApiClient(TOKEN);
+    await expect(
+      client.deleteSecret('demo', 'prod', '/', 'API_KEY'),
+    ).resolves.toBeUndefined();
+  });
+
   it('throws ApiError with status 401 on unauthorized', async () => {
     const mockFetch = vi.mocked(fetch);
     mockFetch.mockResolvedValueOnce(

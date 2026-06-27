@@ -69,7 +69,15 @@ export class ApiClient {
       throw new ApiError(res.status, message);
     }
 
-    return res.json() as Promise<T>;
+    // 204 No Content (and any other empty body) carries nothing to parse.
+    // The void-returning mutations — delete/revoke — hit this path; calling
+    // res.json() on an empty body throws a SyntaxError, so read text first and
+    // only parse when non-empty.
+    if (res.status === 204) {
+      return undefined as T;
+    }
+    const text = await res.text();
+    return (text ? (JSON.parse(text) as T) : (undefined as T));
   }
 
   async listProjects(): Promise<ProjectDto[]> {
