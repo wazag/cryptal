@@ -37,7 +37,7 @@ pub fn view(app: &App, frame: &mut Frame) {
     render_breadcrumb(app, frame, chunks[0]);
 
     // Optionally split main area to include the live feed pane at the bottom.
-    if app.show_feed && !app.events.is_empty() {
+    if app.show_feed {
         let main_chunks =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(8)]).split(chunks[1]);
         render_main(app, frame, main_chunks[0]);
@@ -66,6 +66,23 @@ pub fn view(app: &App, frame: &mut Frame) {
     if let Some(ref secret) = app.secret_once {
         render_secret_once_overlay(frame, area, secret);
     }
+}
+
+/// Render `msg` centred and dimmed inside `block` — used when a list/table is
+/// empty so the user sees an explanation instead of a blank bordered box.
+fn render_empty(frame: &mut Frame, area: Rect, block: Block, msg: &str) {
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let rows = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+    ])
+    .split(inner);
+    let para = Paragraph::new(msg)
+        .style(Style::default().fg(Color::DarkGray))
+        .alignment(Alignment::Center);
+    frame.render_widget(para, rows[1]);
 }
 
 // ---------------------------------------------------------------------------
@@ -228,6 +245,11 @@ fn render_projects(app: &App, frame: &mut Frame, area: Rect) {
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Blue));
 
+    if items.is_empty() {
+        render_empty(frame, area, block, "No projects yet.");
+        return;
+    }
+
     let list = List::new(items)
         .block(block)
         .highlight_style(
@@ -269,6 +291,11 @@ fn render_environments(app: &App, frame: &mut Frame, area: Rect) {
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Green));
+
+    if items.is_empty() {
+        render_empty(frame, area, block, "No environments yet.");
+        return;
+    }
 
     let list = List::new(items)
         .block(block)
@@ -332,6 +359,11 @@ fn render_browser(app: &App, frame: &mut Frame, area: Rect) {
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(border_color));
+
+    if items.is_empty() {
+        render_empty(frame, area, block, "This folder is empty.");
+        return;
+    }
 
     let list = List::new(items)
         .block(block)
@@ -535,6 +567,11 @@ fn render_audit(app: &App, frame: &mut Frame, area: Rect) {
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::Magenta));
 
+    if rows.is_empty() {
+        render_empty(frame, area, block, "No audit events.");
+        return;
+    }
+
     let table = Table::new(
         rows,
         [
@@ -611,6 +648,11 @@ fn render_members(app: &App, frame: &mut Frame, area: Rect) {
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::LightBlue));
 
+    if rows.is_empty() {
+        render_empty(frame, area, block, "No members in this scope.");
+        return;
+    }
+
     let table = Table::new(
         rows,
         [
@@ -653,6 +695,11 @@ fn render_identities(app: &App, frame: &mut Frame, area: Rect) {
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::LightBlue));
+
+    if rows.is_empty() {
+        render_empty(frame, area, block, "No identities yet.");
+        return;
+    }
 
     let table = Table::new(
         rows,
@@ -770,6 +817,11 @@ fn render_tokens(app: &App, frame: &mut Frame, area: Rect) {
         .title(title)
         .borders(Borders::ALL)
         .border_style(Style::default().fg(Color::LightBlue));
+
+    if rows.is_empty() {
+        render_empty(frame, area, block, "No tokens for this identity.");
+        return;
+    }
 
     let table = Table::new(
         rows,
@@ -939,6 +991,14 @@ fn render_feed_pane(app: &App, frame: &mut Frame, area: Rect) {
 
     let inner = block.inner(area);
     frame.render_widget(block, area);
+
+    if app.events.is_empty() {
+        let para = Paragraph::new("No events yet.")
+            .style(Style::default().fg(Color::DarkGray))
+            .alignment(Alignment::Center);
+        frame.render_widget(para, inner);
+        return;
+    }
 
     // Show newest events first (iterate in reverse).
     let max_lines = inner.height as usize;

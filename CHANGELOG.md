@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **TUI (visual pass):** empty lists/tables now render a centred message (e.g. "No projects yet.", "This folder is empty.", "No tokens for this identity.") across the projects, environments, browser, members, identities, tokens, and audit screens, instead of a blank bordered box. The live-feed pane now appears as soon as it is toggled on (showing "No events yet." until the first event) rather than staying hidden until an event arrives. See [docs/tui.md](docs/tui.md).
+
 - **Web dashboard (visual pass — part 2):** replaced the emoji glyphs (which render inconsistently across platforms) with a consistent set of inline, monochrome **SVG icons** (`currentColor`, no external assets) for the admin sections and the folder/secret rows. Bare "No X found" paragraphs are now consistent **empty-state blocks** (muted icon + message) via a reusable `EmptyState` component. New `Icon` + `EmptyState` components. See [docs/web-ui.md](docs/web-ui.md).
 
 - **Web dashboard (visual pass — part 1):** a CSS-level polish pass for a more professional feel — larger, bolder page titles with a divider rule; list rows gain a hover accent bar and an animated trailing chevron to signal navigability; buttons get a pressed (`:active`) state and consistent transitions; the login card gains elevation and a cleaner focus ring; and the whole layout is now **responsive** (header wraps, the live-feed pane stacks below the content, and padding tightens on narrow screens). Added a Vite dev-server proxy (`npm run dev` → hot-reload against a running daemon) — see [docs/web-ui.md](docs/web-ui.md).
