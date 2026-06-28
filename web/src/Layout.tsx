@@ -1,4 +1,4 @@
-import { Routes, Route, Link, useParams } from 'react-router-dom';
+import { Routes, Route, NavLink, useParams } from 'react-router-dom';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useToken } from './auth';
 import Projects from './pages/Projects';
@@ -72,8 +72,8 @@ function HeaderWithLock({
     <header className="header">
       <span className="header-logo">cryptal</span>
       <nav className="header-nav" aria-label="Main navigation">
-        <Link to="/audit" className="header-nav-link">Audit</Link>
-        <Link to="/admin" className="header-nav-link">Admin</Link>
+        <NavLink to="/audit" className="header-nav-link">Audit</NavLink>
+        <NavLink to="/admin" className="header-nav-link">Admin</NavLink>
       </nav>
       <div className="header-actions">
         <button
