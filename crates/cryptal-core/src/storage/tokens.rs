@@ -1,13 +1,15 @@
 use super::{Storage, now_ms};
 use crate::Result;
-use crate::crypto::{hash_token, random_token, verify_token_hash};
+use crate::crypto::{hash_token, random_token, token_sha256, verify_token_hash};
 use crate::domain::{AccessTokenMeta, AccessTokenMint, Capability, Identity};
 use crate::error::CoreError;
 use rusqlite::params;
 use ulid::Ulid;
 
-/// Row type fetched when scanning tokens for verification.
+/// Row type fetched when scanning tokens for verification (with scope).
 type TokenRow = (String, String, Vec<u8>, String, Option<i64>);
+/// Row type fetched when scanning tokens for verification (without scope).
+type TokenRowNoScope = (String, String, Vec<u8>, Option<i64>);
 
 impl Storage {
     pub fn mint_token(
@@ -27,6 +29,7 @@ impl Storage {
         let id = Ulid::new().to_string();
         let plaintext = random_token();
         let phc = hash_token(&plaintext)?;
+        let sha = token_sha256(&plaintext);
         let now = now_ms();
         let scope_strings: Vec<String> = scope.iter().map(|c| c.as_string()).collect();
         let scope_json = serde_json::to_string(&scope_strings)
@@ -35,9 +38,18 @@ impl Storage {
         self.with_tx(|c| {
             c.execute(
                 "INSERT INTO access_token
-                   (id, identity_id, token_hash, scope, expires_at, created_at, last_used_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
-                params![id, identity_id, phc.as_bytes(), scope_json, expires_at, now],
+                   (id, identity_id, token_hash, scope, expires_at, created_at, last_used_at,
+                    token_sha256)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7)",
+                params![
+                    id,
+                    identity_id,
+                    phc.as_bytes(),
+                    scope_json,
+                    expires_at,
+                    now,
+                    sha
+                ],
             )?;
             self.record_event(
                 c,
@@ -130,19 +142,23 @@ impl Storage {
             return Err(CoreError::NotFound("access_token:malformed".into()));
         }
         let now = now_ms();
-        let matched = self.with_conn(|c| {
+        let sha = token_sha256(plaintext);
+
+        // ── Fast path: index lookup on token_sha256 (new rows) ───────────────
+        let fast_rows: Vec<TokenRowNoScope> = self.with_conn(|c| {
             let mut stmt = c.prepare(
                 "SELECT id, identity_id, token_hash, expires_at
                    FROM access_token
-                  LIMIT 1000",
+                  WHERE token_sha256 = ?1",
             )?;
-            let rows: Vec<(String, String, Vec<u8>, Option<i64>)> = stmt
-                .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok(rows)
+            stmt.query_map(params![sha], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(CoreError::Storage)
         })?;
 
-        for (token_id, identity_id, phc_bytes, expires_at) in matched {
+        for (token_id, identity_id, phc_bytes, expires_at) in fast_rows {
             let Ok(phc_str) = std::str::from_utf8(&phc_bytes) else {
                 continue;
             };
@@ -154,11 +170,46 @@ impl Storage {
             {
                 return Err(CoreError::NotFound("access_token:expired".into()));
             }
-            // Best-effort update of last_used_at; ignore failure.
             let _ = self.with_conn(|c| {
                 c.execute(
                     "UPDATE access_token SET last_used_at = ?1 WHERE id = ?2",
                     params![now, token_id],
+                )?;
+                Ok(())
+            });
+            return self.get_identity(&identity_id);
+        }
+
+        // ── Fallback path: scan legacy rows that have no sha256 yet ──────────
+        let legacy_rows: Vec<TokenRowNoScope> = self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, identity_id, token_hash, expires_at
+                   FROM access_token
+                  WHERE token_sha256 IS NULL
+                  LIMIT 1000",
+            )?;
+            stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(CoreError::Storage)
+        })?;
+
+        for (token_id, identity_id, phc_bytes, expires_at) in legacy_rows {
+            let Ok(phc_str) = std::str::from_utf8(&phc_bytes) else {
+                continue;
+            };
+            if !verify_token_hash(plaintext, phc_str) {
+                continue;
+            }
+            if let Some(exp) = expires_at
+                && exp < now
+            {
+                return Err(CoreError::NotFound("access_token:expired".into()));
+            }
+            // Opportunistically backfill token_sha256 so future verifies use the fast path.
+            let _ = self.with_conn(|c| {
+                c.execute(
+                    "UPDATE access_token SET last_used_at = ?1, token_sha256 = ?2 WHERE id = ?3",
+                    params![now, sha, token_id],
                 )?;
                 Ok(())
             });
@@ -176,21 +227,23 @@ impl Storage {
             return Err(CoreError::NotFound("access_token:malformed".into()));
         }
         let now = now_ms();
-        let matched = self.with_conn(|c| {
+        let sha = token_sha256(plaintext);
+
+        // ── Fast path: index lookup on token_sha256 (new rows) ───────────────
+        let fast_rows: Vec<TokenRow> = self.with_conn(|c| {
             let mut stmt = c.prepare(
                 "SELECT id, identity_id, token_hash, scope, expires_at
                    FROM access_token
-                  LIMIT 1000",
+                  WHERE token_sha256 = ?1",
             )?;
-            let rows: Vec<TokenRow> = stmt
-                .query_map([], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok(rows)
+            stmt.query_map(params![sha], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(CoreError::Storage)
         })?;
 
-        for (token_id, identity_id, phc_bytes, scope_json, expires_at) in matched {
+        for (token_id, identity_id, phc_bytes, scope_json, expires_at) in fast_rows {
             let Ok(phc_str) = std::str::from_utf8(&phc_bytes) else {
                 continue;
             };
@@ -206,6 +259,48 @@ impl Storage {
                 c.execute(
                     "UPDATE access_token SET last_used_at = ?1 WHERE id = ?2",
                     params![now, token_id],
+                )?;
+                Ok(())
+            });
+            let scopes: Vec<String> = serde_json::from_str(&scope_json).map_err(|_| {
+                CoreError::Invalid(format!("corrupt scope JSON for token {token_id}"))
+            })?;
+            let identity = self.get_identity(&identity_id)?;
+            return Ok((identity, scopes));
+        }
+
+        // ── Fallback path: scan legacy rows that have no sha256 yet ──────────
+        let legacy_rows: Vec<TokenRow> = self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT id, identity_id, token_hash, scope, expires_at
+                   FROM access_token
+                  WHERE token_sha256 IS NULL
+                  LIMIT 1000",
+            )?;
+            stmt.query_map([], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(CoreError::Storage)
+        })?;
+
+        for (token_id, identity_id, phc_bytes, scope_json, expires_at) in legacy_rows {
+            let Ok(phc_str) = std::str::from_utf8(&phc_bytes) else {
+                continue;
+            };
+            if !crate::crypto::verify_token_hash(plaintext, phc_str) {
+                continue;
+            }
+            if let Some(exp) = expires_at
+                && exp < now
+            {
+                return Err(CoreError::NotFound("access_token:expired".into()));
+            }
+            // Opportunistically backfill token_sha256 so future verifies use the fast path.
+            let _ = self.with_conn(|c| {
+                c.execute(
+                    "UPDATE access_token SET last_used_at = ?1, token_sha256 = ?2 WHERE id = ?3",
+                    params![now, sha, token_id],
                 )?;
                 Ok(())
             });

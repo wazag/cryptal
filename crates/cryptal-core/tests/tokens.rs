@@ -1,4 +1,5 @@
 use cryptal_core::{Capability, CoreError, Storage, crypto::Key32};
+use rusqlite::Connection;
 use tempfile::tempdir;
 
 fn new_store() -> (tempfile::TempDir, Storage) {
@@ -242,4 +243,110 @@ fn revoke_token_records_audit_event() {
         row.4.as_deref(),
         Some(format!("tokens/{}", mint.meta.id).as_str())
     );
+}
+
+// ── SHA-256 prefilter tests ───────────────────────────────────────────────────
+
+/// Mint a token and verify it — should succeed via the fast (SHA-256 index) path.
+#[test]
+fn sha256_prefilter_fast_path_verify() {
+    let (_d, s) = new_store();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
+    let mint = s
+        .mint_token(&i.id, &caps(&["secrets:*:read"]), None, None)
+        .unwrap();
+    // Fast path: the row has token_sha256 populated at mint time.
+    let (ident, scopes) = s.verify_token_with_scopes(&mint.token).unwrap();
+    assert_eq!(ident.id, i.id);
+    assert_eq!(scopes, vec!["secrets:*:read".to_string()]);
+}
+
+/// An unknown/wrong token must return not_found even with the prefilter in place.
+#[test]
+fn sha256_prefilter_wrong_token_not_found() {
+    let (_d, s) = new_store();
+    let err = s
+        .verify_token_with_scopes("cryp_thisdoesnotexist1234567890AA")
+        .unwrap_err();
+    assert!(matches!(err, CoreError::NotFound(_)), "got: {err:?}");
+}
+
+/// An expired token must still return :expired via the fast path.
+#[test]
+fn sha256_prefilter_expired_token_via_fast_path() {
+    let (_d, s) = new_store();
+    let i = s.create_identity("ci", "service-account", None).unwrap();
+    // expires_at = 0  ⟹ already expired
+    let mint = s
+        .mint_token(&i.id, &caps(&["secrets:*:read"]), Some(0), None)
+        .unwrap();
+    let err = s.verify_token_with_scopes(&mint.token).unwrap_err();
+    assert!(
+        matches!(&err, CoreError::NotFound(msg) if msg.contains("expired")),
+        "got: {err:?}"
+    );
+}
+
+/// Simulate a legacy token row (token_sha256 IS NULL) and confirm it still
+/// authenticates via the fallback scan.  After verification the column must be
+/// backfilled so a second verify also works.
+#[test]
+fn sha256_prefilter_legacy_fallback_and_backfill() {
+    let (dir, s) = new_store();
+    let db_path = dir.path().join("cryptal.db");
+
+    let i = s.create_identity("ci", "service-account", None).unwrap();
+    let mint = s
+        .mint_token(&i.id, &caps(&["secrets:*:read"]), None, None)
+        .unwrap();
+
+    // Wipe token_sha256 to simulate a pre-migration row.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "UPDATE access_token SET token_sha256 = NULL WHERE id = ?1",
+            rusqlite::params![mint.meta.id],
+        )
+        .unwrap();
+    }
+
+    // Fallback scan must still authenticate.
+    let (ident, scopes) = s.verify_token_with_scopes(&mint.token).unwrap();
+    assert_eq!(ident.id, i.id);
+    assert_eq!(scopes, vec!["secrets:*:read".to_string()]);
+
+    // After the fallback verify, token_sha256 must have been backfilled.
+    {
+        let conn = Connection::open(&db_path).unwrap();
+        let sha_opt: Option<Vec<u8>> = conn
+            .query_row(
+                "SELECT token_sha256 FROM access_token WHERE id = ?1",
+                rusqlite::params![mint.meta.id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(
+            sha_opt.is_some(),
+            "token_sha256 must be backfilled after fallback verify"
+        );
+        assert_eq!(
+            sha_opt.unwrap(),
+            cryptal_core::crypto::token_sha256(&mint.token),
+            "backfilled digest must match crypto::token_sha256"
+        );
+    }
+
+    // A second verify should now hit the fast path (sha256 is populated).
+    let (ident2, _) = s.verify_token_with_scopes(&mint.token).unwrap();
+    assert_eq!(ident2.id, i.id);
+}
+
+/// crypto::token_sha256 must be deterministic and exactly 32 bytes.
+#[test]
+fn crypto_token_sha256_deterministic_and_correct_length() {
+    let tok = "cryp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let a = cryptal_core::crypto::token_sha256(tok);
+    let b = cryptal_core::crypto::token_sha256(tok);
+    assert_eq!(a.len(), 32, "SHA-256 must be 32 bytes");
+    assert_eq!(a, b, "SHA-256 must be deterministic");
 }

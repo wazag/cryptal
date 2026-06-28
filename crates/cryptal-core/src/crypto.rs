@@ -211,6 +211,20 @@ pub fn hash_token(plaintext: &str) -> crate::Result<String> {
         .map_err(|e| crate::CoreError::Crypto(format!("argon2 hash: {e}")))
 }
 
+/// Compute an unsalted SHA-256 digest of a plaintext token.
+///
+/// This is safe to use as an indexed lookup key because access tokens carry
+/// 256 bits of CSPRNG entropy (`cryp_` + base64url(32 random bytes)), making
+/// the digest non-brute-forceable in practice — the same approach used by
+/// GitHub and Stripe for API token storage.  The digest is stored in
+/// `access_token.token_sha256` and looked up before running Argon2, reducing
+/// verification from O(n_tokens) Argon2 ops to O(1).  Argon2id remains the
+/// actual credential check (defense in depth).
+pub fn token_sha256(plaintext: &str) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(plaintext.as_bytes()).to_vec()
+}
+
 /// Verify a plaintext token against its stored PHC hash.
 /// Returns false on any error (malformed PHC, mismatch, etc.) — never panics.
 pub fn verify_token_hash(plaintext: &str, phc_hash: &str) -> bool {
@@ -291,5 +305,21 @@ mod token_tests {
     #[test]
     fn verify_token_hash_rejects_malformed_phc() {
         assert!(!verify_token_hash("cryp_x", "not-a-phc-string"));
+    }
+
+    #[test]
+    fn token_sha256_is_deterministic_and_32_bytes() {
+        let t = random_token();
+        let a = token_sha256(&t);
+        let b = token_sha256(&t);
+        assert_eq!(a.len(), 32, "SHA-256 must be 32 bytes");
+        assert_eq!(a, b, "SHA-256 must be deterministic");
+    }
+
+    #[test]
+    fn token_sha256_differs_for_different_inputs() {
+        let a = token_sha256("cryp_aaa");
+        let b = token_sha256("cryp_bbb");
+        assert_ne!(a, b);
     }
 }
