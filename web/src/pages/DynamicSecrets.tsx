@@ -294,7 +294,7 @@ export default function DynamicSecrets() {
                     <th scope="col">Username</th>
                     <th scope="col">Created</th>
                     <th scope="col">Expires</th>
-                    <th scope="col">Revoked</th>
+                    <th scope="col">Status</th>
                     <th scope="col">Actions</th>
                   </tr>
                 </thead>
@@ -305,8 +305,16 @@ export default function DynamicSecrets() {
                       <td className="font-mono">{l.username}</td>
                       <td className="audit-ts">{new Date(l.created_at).toLocaleString()}</td>
                       <td className="audit-ts">{new Date(l.expires_at).toLocaleString()}</td>
-                      <td className={`font-mono${l.revoked_at !== null ? ' text-muted' : ''}`}>
-                        {l.revoked_at !== null ? new Date(l.revoked_at).toLocaleString() : 'active'}
+                      <td>
+                        {l.revoked_at !== null ? (
+                          <span className="lease-status lease-status--revoked">
+                            revoked {new Date(l.revoked_at).toLocaleString()}
+                          </span>
+                        ) : l.expires_at < Date.now() ? (
+                          <span className="lease-status lease-status--expired">expired</span>
+                        ) : (
+                          <span className="lease-status lease-status--active">active</span>
+                        )}
                       </td>
                       <td>
                         {l.revoked_at === null && (
