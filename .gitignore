@@ -20,3 +20,8 @@ __pycache__/
 .mypy_cache/
 .claude/
 .superpowers/
+
+# Local UI screenshots / browser tooling
+.playwright-mcp/
+/*-before.png
+/*-after.png
