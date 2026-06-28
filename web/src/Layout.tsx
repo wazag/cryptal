@@ -106,21 +106,24 @@ export default function Layout() {
   const startFeed = useCallback(() => {
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    // Start as not-connected; only real data flow flips the indicator to
-    // "connected". We never optimistically claim Connected.
+    // Start not-connected; the stream becoming established (onOpen) flips it to
+    // "connected". We rely on stream establishment, NOT on the first business
+    // event — the server's keep-alive heartbeats produce no events, so an
+    // idle-but-healthy stream is still genuinely connected.
     setFeedConnected(false);
     openEventStream(
       token!,
       (ev) => {
-        // Data is flowing — the stream is genuinely live.
-        setFeedConnected(true);
         setFeedEvents((prev) => addToRing(prev, ev));
       },
       {
         signal: ctrl.signal,
+        onOpen: () => {
+          // The stream is established (HTTP 200 + body) — show connected.
+          setFeedConnected(true);
+        },
         onError: () => {
           // Stream errored; openEventStream handles its own backoff reconnect.
-          // Reflect the real state: not connected until data flows again.
           setFeedConnected(false);
         },
       },

@@ -99,7 +99,7 @@ A collapsible feed pane (toggle via the **Feed** button in the header) shows the
 kind  ·  project/env  ·  path/name  ·  time
 ```
 
-No secret **values** appear in the feed; `ServerEvent` carries only metadata (kind, project, env, path, name, timestamp). A green dot indicates the stream is connected; a pulsing red dot indicates reconnection is in progress (exponential backoff, up to 10 s).
+No secret **values** appear in the feed; `ServerEvent` carries only metadata (kind, project, env, path, name, timestamp). A green dot indicates the stream is connected (shown as soon as the stream is established — the server's keep-alive heartbeats keep an idle stream healthy without producing events); a pulsing red dot indicates reconnection is in progress (exponential backoff, up to 10 s).
 
 ## Security posture
 
