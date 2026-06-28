@@ -25,18 +25,19 @@ theme:
 
 nav:
   - Overview: index.md
+  - Cryptal explained (e2e): cryptal-explained.md
   - Architecture: architecture.md
-  - HTTP API: http-api.md
-  - Python SDK: python-sdk.md
-  - CLI: cli.md
-  - RBAC: rbac.md
-  - References: references.md
   - Security Model: security-model.md
+  - RBAC: rbac.md
+  - HTTP API: http-api.md
+  - References: references.md
+  - Dynamic Secrets: dynamic-secrets.md
+  - CLI: cli.md
+  - Python SDK: python-sdk.md
+  - Terminal UI: tui.md
+  - Web Dashboard: web-ui.md
   - Operations: operations.md
   - Roadmap: roadmap.md
-  - Original design: 2026-04-22-cryptal-design.md
-  - Delivery plan: 2026-06-01-cryptal-delivery-plan.md
-  - Historical docs: history/README.md
 
 markdown_extensions:
   - tables
