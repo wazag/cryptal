@@ -6,7 +6,9 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap},
+    widgets::{
+        Block, Borders, Cell, Clear, List, ListItem, ListState, Paragraph, Row, Table, Wrap,
+    },
 };
 
 use crate::model::{
@@ -526,7 +528,7 @@ fn render_audit(app: &App, frame: &mut Frame, area: Rect) {
         })
         .collect();
 
-    let page = app.audit_offset / app.audit_limit + 1;
+    let page = app.audit_offset / app.audit_limit.max(1) + 1;
     let title = format!(" Audit Log — page {page} (offset {}) ", app.audit_offset);
     let block = Block::default()
         .title(title)
@@ -865,16 +867,19 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
         .map(|l| {
             let created = format_epoch_ms(l.created_at);
             let expires = format_epoch_ms(l.expires_at);
-            let revoked = l
-                .revoked_at
-                .map(format_epoch_ms)
-                .unwrap_or_else(|| "active".to_string());
+            // Three states: revoked > expired > active. A lease past its expiry
+            // that was never explicitly revoked must NOT read as "active".
+            let (status_text, status_color) = match l.revoked_at {
+                Some(ts) => (format!("revoked {}", format_epoch_ms(ts)), Color::DarkGray),
+                None if l.expires_at < app.now_ms => ("expired".to_string(), Color::Yellow),
+                None => ("active".to_string(), Color::Green),
+            };
             Row::new(vec![
-                l.id.clone(),
-                l.username.clone(),
-                created,
-                expires,
-                revoked,
+                Cell::from(l.id.clone()),
+                Cell::from(l.username.clone()),
+                Cell::from(created),
+                Cell::from(expires),
+                Cell::from(Span::styled(status_text, Style::default().fg(status_color))),
             ])
         })
         .collect();
@@ -1012,8 +1017,11 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 
     let (status_color, hint_color) = if app.filter_input_mode {
         (Color::White, Color::Yellow)
-    } else {
+    } else if app.status_is_error {
         (Color::Red, Color::DarkGray)
+    } else {
+        // Success / informational status (e.g. "set KEY", "created folder").
+        (Color::Green, Color::DarkGray)
     };
 
     let left = Span::styled(status_text, Style::default().fg(status_color));

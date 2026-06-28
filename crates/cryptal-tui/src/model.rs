@@ -796,6 +796,15 @@ pub struct App {
     pub dyn_leases: Vec<LeaseView>,
     /// Which table (Providers or Leases) has keyboard focus on the DynamicSecrets screen.
     pub dyn_focus: DynFocus,
+
+    /// Current wall-clock epoch (milliseconds), refreshed by the runtime before each
+    /// draw. The view is render-only and must not read the clock, so it reads this
+    /// instead (e.g. to mark dynamic-secret leases as expired).
+    pub now_ms: i64,
+    /// Whether the current `status` line is an error (red) vs. a success/info message
+    /// (green). Set by the `Msg::Failed` (error) and `Msg::Saved`/`Msg::SecretMinted`
+    /// (success) arms.
+    pub status_is_error: bool,
 }
 
 impl App {
@@ -838,6 +847,8 @@ impl App {
             dyn_providers: Vec::new(),
             dyn_leases: Vec::new(),
             dyn_focus: DynFocus::Providers,
+            now_ms: 0,
+            status_is_error: false,
         }
     }
 
@@ -974,6 +985,8 @@ impl std::fmt::Debug for App {
             .field("tokens_identity", &self.tokens_identity)
             .field("rotation", &self.rotation)
             .field("dyn_focus", &self.dyn_focus)
+            .field("now_ms", &self.now_ms)
+            .field("status_is_error", &self.status_is_error)
             .finish_non_exhaustive()
     }
 }

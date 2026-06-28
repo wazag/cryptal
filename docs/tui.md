@@ -86,6 +86,8 @@ cryptal › <project> › <env> › <path> › <secret-name>
 
 Press `/` to enter filter mode. Type to filter the current list by name/path. Press `Enter` to confirm (filter stays active), `Esc` to cancel (filter cleared). The active filter is shown in the status bar.
 
+Status-bar messages are colour-coded: **success/informational** messages (e.g. "set KEY", "created folder", "re-wrapped N project DEKs") appear in green; **errors** (e.g. a 403 or a failed operation) appear in red.
+
 ## Write operations
 
 The TUI supports mutating secrets and admin entities from the keyboard. All write operations are RBAC-gated server-side; a 403 from the daemon surfaces as an error in the status bar.
@@ -259,7 +261,7 @@ Shows the rotation status for both the KMS key and the root key (`KIND | LAST RO
 Shows two stacked tables:
 
 - **Providers** (`NAME | KIND | DEFAULT TTL | UPDATED`) — the configured dynamic-secret provider configurations.
-- **Leases** (`ID | USERNAME | CREATED | EXPIRES | REVOKED`) — active and historical leases. `REVOKED` shows the revocation timestamp or `active`.
+- **Leases** (`ID | USERNAME | CREATED | EXPIRES | STATUS`) — active and historical leases. The `STATUS` column shows one of three states, colour-coded: **revoked** (grey, with the revocation timestamp), **expired** (yellow — past `EXPIRES` but never explicitly revoked), or **active** (green). A lease past its expiry is never shown as "active".
 
 The focused table is highlighted with a `▸` prefix and a bright border; the unfocused table dims. No DSN, no password, no secret material is ever shown in these tables — the DTOs are metadata-only.
 

@@ -36,6 +36,18 @@ impl Drop for TerminalGuard {
 // Public entry point
 // ---------------------------------------------------------------------------
 
+/// Refresh the model's wall-clock, then render. `view` is render-only and must not
+/// read the clock, so the only I/O layer (this runtime) stamps `app.now_ms` here and
+/// the view consumes it (e.g. to mark dynamic-secret leases as expired).
+fn redraw(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> std::io::Result<()> {
+    app.now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    terminal.draw(|f| view(app, f))?;
+    Ok(())
+}
+
 /// Run the TUI event loop.
 ///
 /// - `client` must already be built and connected.
@@ -94,13 +106,13 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
     }
 
     // Initial draw.
-    terminal.draw(|f| view(&app, f))?;
+    redraw(&mut terminal, &mut app)?;
 
     loop {
         tokio::select! {
             // Redraw tick (keeps loading spinner alive + periodic refresh)
             _ = tick.tick() => {
-                terminal.draw(|f| view(&app, f))?;
+                redraw(&mut terminal, &mut app)?;
             }
 
             // Key / resize events from crossterm
@@ -111,16 +123,16 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
                         for cmd in cmds {
                             spawn_cmd(cmd, client.clone(), tx.clone());
                         }
-                        terminal.draw(|f| view(&app, f))?;
+                        redraw(&mut terminal, &mut app)?;
                     }
                     Some(Ok(Event::Resize(_, _))) => {
-                        terminal.draw(|f| view(&app, f))?;
+                        redraw(&mut terminal, &mut app)?;
                     }
                     Some(Err(e)) => {
                         // I/O error reading events — surface as status message.
                         let cmds = update(&mut app, Msg::Failed(format!("input error: {e}")));
                         debug_assert!(cmds.is_empty());
-                        terminal.draw(|f| view(&app, f))?;
+                        redraw(&mut terminal, &mut app)?;
                     }
                     _ => {}
                 }
@@ -132,7 +144,7 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
                 for cmd in cmds {
                     spawn_cmd(cmd, client.clone(), tx.clone());
                 }
-                terminal.draw(|f| view(&app, f))?;
+                redraw(&mut terminal, &mut app)?;
             }
 
             // SSE live event stream — only polled when the stream is active.
@@ -146,7 +158,7 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
                     Some(Ok(event)) => {
                         let cmds = update(&mut app, Msg::Event(event));
                         debug_assert!(cmds.is_empty());
-                        terminal.draw(|f| view(&app, f))?;
+                        redraw(&mut terminal, &mut app)?;
                     }
                     Some(Err(e)) => {
                         sse_stream = None;
@@ -154,13 +166,13 @@ pub async fn run(client: Client, mut app: App) -> anyhow::Result<()> {
                             &mut app,
                             Msg::Failed(format!("events disconnected: {e}")),
                         );
-                        terminal.draw(|f| view(&app, f))?;
+                        redraw(&mut terminal, &mut app)?;
                     }
                     None => {
                         // Stream ended cleanly.
                         sse_stream = None;
                         app.status = Some("events stream ended".to_string());
-                        terminal.draw(|f| view(&app, f))?;
+                        redraw(&mut terminal, &mut app)?;
                     }
                 }
             }
