@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Web dashboard:** added an app-level error boundary. A render-time throw anywhere in the dashboard previously blanked the entire page; it now shows a recoverable "Something went wrong / Reload" fallback. The error text goes to the console only — never surfaced into the UI (so a render error can't leak data). See [docs/web-ui.md](docs/web-ui.md).
+
 - **Web dashboard:** graceful session-resume on reload/deep-link. The token is in-memory only, so reloading returns you to login — but the route was already preserved (re-entering the token returns you to where you were). The login screen now acknowledges this with a "Session ended — you'll return to `<route>`" hint and clearer copy, instead of silently appearing as a cold start. See [docs/web-ui.md](docs/web-ui.md).
 
 - **Web dashboard:** a **403** on a read (browsing a project/environment/folder/secret you lack permission for) now surfaces inline as "Insufficient permissions for this resource" and keeps you logged in, instead of clearing the session — a viewer browsing into one folder they cannot read is no longer logged out of the whole dashboard. Only a 401 locks the session. (The API client now gives 401 and 403 distinct messages.) Removed the dead `SecretPlaceholder` page.
