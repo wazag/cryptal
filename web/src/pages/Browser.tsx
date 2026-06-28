@@ -53,7 +53,7 @@ export default function Browser({ project, env }: BrowserProps) {
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError) {
-          if (err.status === 401 || err.status === 403) { clear(); return; }
+          if (err.status === 401) { clear(); return; }
           setError(err.message);
         } else {
           setError('Failed to load contents');

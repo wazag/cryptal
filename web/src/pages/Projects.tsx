@@ -20,10 +20,11 @@ export default function Projects() {
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError) {
-          if (err.status === 401 || err.status === 403) {
+          if (err.status === 401) {
             clear();
             return;
           }
+          // 403 and other API errors: show inline, keep the session.
           setError(err.message);
         } else {
           setError('Failed to load projects');

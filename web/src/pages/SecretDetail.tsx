@@ -78,7 +78,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
       } catch (err) {
         if (cancelled) return;
         if (err instanceof ApiError) {
-          if (err.status === 401 || err.status === 403) { clear(); return; }
+          if (err.status === 401) { clear(); return; }
           setLoadError(err.message);
         } else {
           setLoadError('Failed to load secret metadata');
@@ -107,7 +107,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
       setRevealedValue(secret.value);
     } catch (err) {
       if (err instanceof ApiError) {
-        if (err.status === 401 || err.status === 403) { clear(); return; }
+        if (err.status === 401) { clear(); return; }
         setRevealError(err.message);
       } else {
         setRevealError('Failed to reveal secret');
@@ -135,7 +135,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
         setRevealedValue(secret.value);
       } catch (err) {
         if (err instanceof ApiError) {
-          if (err.status === 401 || err.status === 403) { clear(); return; }
+          if (err.status === 401) { clear(); return; }
           setRevealError(err.message);
         } else {
           setRevealError('Failed to reveal secret');

@@ -66,6 +66,8 @@ cryptal tokens mint --identity <name> --scope "secrets:read audit:read"
 
 The token is stored **exclusively in JavaScript memory** for the duration of the session. It is never written to `localStorage`, `sessionStorage`, cookies, or the URL. Clicking **Lock** immediately clears the token from memory, aborts the live SSE stream, and returns to the login screen. Closing the tab has the same effect.
 
+Only a **401** (invalid/expired token) locks the session. A **403** (a resource you lack permission for — on a read or a write) is surfaced inline as "Insufficient permissions for this resource" and keeps you logged in, so a viewer browsing into one folder they cannot read is never logged out of the whole dashboard.
+
 ## What is available
 
 ### Browse
