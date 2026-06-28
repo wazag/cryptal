@@ -118,6 +118,7 @@ No secret **values** appear in the feed; `ServerEvent` carries only metadata (ki
 | Content-Security-Policy | `default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'; connect-src 'self'` |
 | Deployment | Loopback / trusted network only. No public Internet exposure without proper TLS and network controls. |
 | Native EventSource | Not used (cannot set `Authorization` header). All SSE is via `fetch` + `ReadableStream`. |
+| Error boundary | An app-level error boundary catches render-time errors and shows a recoverable "Something went wrong / Reload" fallback instead of a blank page; the error text is sent to the console only, never surfaced into the UI. |
 
 ## Write operations (3.B)
 
