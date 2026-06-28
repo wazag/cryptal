@@ -48,6 +48,10 @@ const MAX_BACKOFF_MS = 10_000;
  *
  * - Uses `fetch` + `ReadableStream` so the `Authorization` header can be set
  *   (native `EventSource` cannot set headers).
+ * - Calls `onOpen` once the stream is established (HTTP 200 + body), so callers
+ *   can show a "connected" state. This is the correct liveness signal — the
+ *   server's keep-alive heartbeats are comment frames that produce no `onEvent`,
+ *   so a healthy-but-idle stream would otherwise never appear connected.
  * - Reconnects with exponential backoff on stream end or non-abort errors.
  * - On 401 calls `onError` and stops reconnecting.
  * - Respects `opts.signal` for cancellation.
@@ -55,10 +59,11 @@ const MAX_BACKOFF_MS = 10_000;
 export function openEventStream(
   token: string,
   onEvent: (e: ServerEvent) => void,
-  opts?: { signal?: AbortSignal; onError?: (e: unknown) => void },
+  opts?: { signal?: AbortSignal; onError?: (e: unknown) => void; onOpen?: () => void },
 ): void {
   const signal = opts?.signal;
   const onError = opts?.onError;
+  const onOpen = opts?.onOpen;
   let backoffMs = MIN_BACKOFF_MS;
 
   async function connect(): Promise<void> {
@@ -93,6 +98,11 @@ export function openEventStream(
       scheduleReconnect();
       return;
     }
+
+    // Stream established — signal "connected". Heartbeats are comment frames
+    // that yield no onEvent, so this (not the first business event) is the
+    // correct moment to report a live connection.
+    onOpen?.();
 
     // NOTE: we do NOT reset the backoff merely on a successful handshake. A
     // server (or proxy) that completes the handshake and then immediately

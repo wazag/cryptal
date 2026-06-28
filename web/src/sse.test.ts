@@ -151,4 +151,37 @@ describe('openEventStream backoff', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
+
+  it('calls onOpen when the stream is established, even with no events (heartbeat-only)', async () => {
+    vi.useFakeTimers();
+    // 200 + body but zero parsed events — a healthy idle stream.
+    const fetchMock = vi.fn(() => Promise.resolve(emptyBodyResponse()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onOpen = vi.fn();
+    const ctrl = new AbortController();
+    openEventStream('tok', () => {}, { signal: ctrl.signal, onOpen });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onOpen).toHaveBeenCalled();
+    ctrl.abort();
+  });
+
+  it('does NOT call onOpen when the handshake fails (non-2xx)', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response('', { status: 401 })),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onOpen = vi.fn();
+    const onError = vi.fn();
+    const ctrl = new AbortController();
+    openEventStream('tok', () => {}, { signal: ctrl.signal, onOpen, onError });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalled();
+    ctrl.abort();
+  });
 });
