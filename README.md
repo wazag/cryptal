@@ -1,25 +1,71 @@
 # cryptal
 
-Local, infrastructure-free secrets manager modelled on Infisical. Rust core + daemon, Python SDK, and a native `cryptal` CLI.
+Local, infrastructure-free secrets manager modelled on Infisical. A Rust core + daemon storing every secret encrypted at rest in a single SQLite database, reached through four front ends — a native **CLI**, a **Python SDK**, an interactive **terminal UI**, and a browser **web dashboard** — all talking to the same daemon over a Unix socket (locally) or TCP+TLS+token (remotely).
 
-**Status:** Phase 1 complete (1.A through 1.E). Phase 2.D adds the `cryptal` CLI: an MVP (status/login/logout/init, secrets get/set/list/delete, run, export) plus a full management surface (projects, environments, folders, tags, imports, identities, identity-kinds, tokens, audit). There is no hosted CI; checks run locally (see `CONTRIBUTING.md`).
+No servers to run, no cloud account, no root privileges, no open ports by default.
 
-Full documentation in `docs/` — see [docs/index.md](docs/index.md).
+**→ For a complete end-to-end tour of the project, read [docs/cryptal-explained.md](docs/cryptal-explained.md).**
+
+## Status
+
+The planned roadmap is shipped:
+
+- **Backend** complete through Phase 4 — storage/crypto, versioning, references (`${…}`), personal secrets, folder imports, RBAC, audit log, SSE events, OpenAPI, **key rotation** (manual + scheduled), and **dynamic secrets** (on-demand expiring Postgres credentials).
+- **CLI** (`cryptal`) and **Python SDK** — full management surface.
+- **Terminal UI** (`cryptal-tui`) — browse, edit, and admin (incl. one-time-secret flows). Feature-complete.
+- **Web dashboard** — browse + reveal, writes, and admin surfaces, served same-origin by the daemon. Feature-complete.
+
+There is **no hosted CI**; checks run locally via the `justfile` (`just lint`, `just test`) — see [CONTRIBUTING.md](CONTRIBUTING.md). The Windows named-pipe transport is implemented but unverified. Full phase history: [docs/roadmap.md](docs/roadmap.md).
+
+## Interfaces
+
+| Interface | Binary / module | Use it for |
+|---|---|---|
+| CLI | `cryptal` (`cargo run -p cryptal-cli`) | scripting, `run`/`export`, day-to-day local use; auto-spawns the daemon |
+| Python SDK | `import cryptal` (`cryptal-py`) | embedding secrets access in Python apps (`inject_env`, …) |
+| Terminal UI | `cryptal-tui` | interactive browse/edit/admin in the terminal |
+| Web dashboard | served by the daemon (`--features web-ui`) | a graphical browser dashboard |
 
 ## Quick start (dev)
 
+**CLI (local-first — the daemon auto-spawns over the Unix socket):**
+```bash
+cargo run -p cryptal-cli -- status
+cargo run -p cryptal-cli -- projects create demo "Demo"
+cargo run -p cryptal-cli -- secrets set --project demo --env dev API_KEY s3cr3t
+cargo run -p cryptal-cli -- secrets get --project demo --env dev API_KEY
+cargo run -p cryptal-cli -- run --project demo --env dev -- printenv API_KEY   # inject + exec
+```
+
+**Python SDK:**
 ```bash
 cargo build --release -p cryptal-daemon
 ./scripts/bundle-daemon.sh
 python -m venv .venv && . .venv/bin/activate
-pip install maturin
-maturin develop --release
+pip install maturin && maturin develop --release
 python -c "import cryptal; c = cryptal.Client(); print(c.projects.create('demo', 'Demo'))"
 ```
 
+**Terminal UI:**
+```bash
+cargo run -p cryptal-tui            # same local-first connection model as the CLI
+```
+
+**Web dashboard** (needs Node; the browser uses the TCP listener, not the socket):
+```bash
+cd web && npm ci && npm run build && cd ..
+cargo build --release -p cryptal-daemon --features web-ui
+./target/release/cryptal-daemon --listen-tcp 127.0.0.1:8443 --no-tls   # stop any running daemon first
+# bootstrap an identity + mint a token over the socket, then open http://127.0.0.1:8443/
+cargo run -p cryptal-cli -- identities create --name admin --kind user
+cargo run -p cryptal-cli -- members assign --identity <id> --role owner
+cargo run -p cryptal-cli -- tokens mint --identity <id> --scope '*:*:*'
+```
+Full web bring-up and security notes: [docs/web-ui.md](docs/web-ui.md).
+
 ## Files & locations
 
-cryptal stores everything under two per-user directories (resolved via the `dirs` crate) plus one runtime socket. No system-wide files, no root privileges, no network services.
+cryptal stores everything under two per-user directories (resolved via the `dirs` crate) plus one runtime socket. No system-wide files, no root privileges, no network services by default.
 
 | File | macOS | Linux | Windows | Purpose |
 |---|---|---|---|---|
@@ -27,6 +73,8 @@ cryptal stores everything under two per-user directories (resolved via the `dirs
 | `cryptal.db-wal`, `cryptal.db-shm` | same as `cryptal.db` | same | same | SQLite WAL journal + shared-memory index. Auto-managed; safe to leave in place. Deleting them while the daemon is stopped is harmless |
 | `root.key` | `~/Library/Application Support/cryptal/` | `$XDG_CONFIG_HOME/cryptal/` (default `~/.config/cryptal/`) | `%APPDATA%\cryptal\` | Base64 32-byte Root Key, mode 0600. Wraps every other key in the hierarchy. **Losing this file = losing all encrypted data** |
 | `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | `\\.\pipe\cryptal-<USERNAME>` (named pipe) | Unix-domain socket / named pipe the daemon listens on. Auto-recreated on each daemon start |
+
+When the TCP listener is enabled, a self-signed TLS cert/key are auto-generated under the config dir's `tls/` folder (unless you pass `--tls-cert`/`--tls-key`).
 
 Override locations with `cryptal-daemon --data-dir <path> --socket <path>` or the `CRYPTAL_SOCKET` / `CRYPTAL_ROOT_KEY` env vars.
 
@@ -59,9 +107,10 @@ Step 3 is destructive: once the root key is deleted, the database is unrecoverab
 
 ## Documentation
 
-See [docs/index.md](docs/index.md) for the full documentation set, including
-the [CLI reference](docs/cli.md).
-The original design document is at [docs/2026-04-22-cryptal-design.md](docs/2026-04-22-cryptal-design.md).
+- **[docs/cryptal-explained.md](docs/cryptal-explained.md)** — the full end-to-end overview (start here).
+- **[docs/index.md](docs/index.md)** — the documentation map (architecture, security model, RBAC, HTTP API, CLI, Python SDK, TUI, web UI, dynamic secrets, operations, roadmap).
+
+The original design document is preserved at [docs/2026-04-22-cryptal-design.md](docs/2026-04-22-cryptal-design.md); per-phase design records are the dated `docs/*-design.md` files.
 
 ## License
 

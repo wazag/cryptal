@@ -1,5 +1,9 @@
 # Roadmap
 
+**Current status (2026-06):** the planned roadmap is shipped. Backend is complete through Phase 4 (storage/crypto, references, personal secrets, imports, RBAC, audit, SSE, OpenAPI, key rotation + scheduled rotation, dynamic secrets). The **CLI** and **Python SDK** are complete. The **terminal UI** (Phase 5, 5.A–5.D) and the **web dashboard** (Phase 3, 3.A–3.C) are both feature-complete, and the OpenAPI spec now covers the admin + dynamic-secrets routes. No track is currently in progress; open future work (none planned) includes TLS-to-DB for the Postgres dynamic provider, additional dynamic-secret providers (e.g. MySQL), and personal-secret writes in the TUI/web surfaces.
+
+For the full picture see [cryptal-explained.md](cryptal-explained.md).
+
 ## Phase 1 — Local daemon + Python SDK
 
 All sub-phases are complete (1.A through 1.E).
