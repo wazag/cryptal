@@ -191,7 +191,7 @@ The dashboard includes a full admin surface reachable via the **Admin** header l
 
 **Key Rotation** — **Rotate KMS** opens a confirmation dialog; on success a status message reports how many project DEKs were re-wrapped. **Rotate root key** opens an emphatic confirmation dialog; on success, if the deployment is file-backed the key is persisted automatically (status message only); if env-backed, a `SecretOnceModal` displays the new root key once.
 
-**Dynamic Secrets** — **New provider** opens a form (name + kind select `[postgres]` + default TTL seconds + **DSN password field** + optional creation/revocation SQL). Per-provider **Issue creds** opens a small form (optional TTL override) and on success a `SecretOnceModal` displays the issued password. Per-provider **Delete** and per-lease **Revoke** are gated by confirmation dialogs.
+**Dynamic Secrets** — **New provider** opens a form (name + kind select `[postgres]` + default TTL seconds + **DSN password field** + optional creation/revocation SQL). Per-provider **Issue creds** opens a small form (optional TTL override) and on success a `SecretOnceModal` displays the issued password. Per-provider **Delete** and per-lease **Revoke** are gated by confirmation dialogs. The leases table's **Status** column shows one of three colour-coded states — **active** (green), **expired** (amber — past its expiry but not yet revoked), or **revoked** (muted, with the revocation time); a lease past its expiry is never shown as "active". Revoke remains available for any non-revoked lease (it drops the lingering database role).
 
 ### One-time-secret modal (`SecretOnceModal`)
 

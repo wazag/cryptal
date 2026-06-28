@@ -16,6 +16,7 @@
   --color-accent-hover: #8e9bff;
   --color-error: #ff6b6b;
   --color-success: #4caf82;
+  --color-warning: #e0a64e;
   --font-mono: ui-monospace, 'Cascadia Code', 'Fira Code', monospace;
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
@@ -904,4 +905,19 @@ html, body {
 .secret-once-extra-row dd {
   color: var(--color-text);
   word-break: break-all;
+}
+
+/* ── Dynamic-secret lease status ── */
+.lease-status {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+}
+.lease-status--active {
+  color: var(--color-success);
+}
+.lease-status--expired {
+  color: var(--color-warning);
+}
+.lease-status--revoked {
+  color: var(--color-text-muted);
 }
