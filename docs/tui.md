@@ -106,12 +106,13 @@ The typed value is **not masked on screen** while you type — this matches the 
 
 Triggered by destructive actions (`d`, `D`, `u`, `x`). A red-bordered popup presents the pending action:
 
-```
-┌─ Confirm ──────────────────────────────────────────────────────┐
-│  Delete provider 'pg-main'? (y/N)                              │
-│                                                                │
-│  y confirm   n/Esc cancel                                      │
-└────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    Q["Confirm<br/>Delete provider 'pg-main'? (y/N)"]
+    OK["Action dispatched<br/>(screen refreshes)"]
+    CX["Cancelled<br/>(overlay closes)"]
+    Q -->|"y or Y"| OK
+    Q -->|"n / N / Esc"| CX
 ```
 
 - Press `y` or `Y` to confirm — the action is dispatched, the screen refreshes on success.

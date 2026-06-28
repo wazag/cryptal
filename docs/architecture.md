@@ -14,29 +14,37 @@ The Python package (`python/cryptal/`) wraps `cryptal-py` with thin API classes 
 
 ## Data model
 
-```
-project
-  └─ environment (ordered by position)
-       └─ folder (hierarchical, slash-separated path)
-            ├─ secret (type=shared)  ← shared secrets
-            │    └─ secret_version   ← version history
-            └─ secret (type=personal, owner_identity_id=X)  ← personal secrets
-                 └─ secret_version
+```mermaid
+flowchart TB
+    P1["project"]
+    E1["environment<br/>(ordered by position)"]
+    F1["folder<br/>(hierarchical, slash-separated path)"]
+    SS["secret (type=shared)<br/>shared secrets"]
+    SV1["secret_version<br/>version history"]
+    SP["secret (type=personal, owner_identity_id=X)<br/>personal secrets"]
+    SV2["secret_version"]
+    P1 --> E1 --> F1
+    F1 --> SS --> SV1
+    F1 --> SP --> SV2
 
-project
-  └─ tag  ← project-scoped labels; attached to secrets via secret_tag
+    P2["project"]
+    T["tag<br/>project-scoped labels; attached to secrets via secret_tag"]
+    P2 --> T
 
-project
-  └─ environment
-       └─ folder
-            └─ folder_import  ← points to another (env, path) within the same project
+    P3["project"]
+    E2["environment"]
+    F2["folder"]
+    FI["folder_import<br/>points to another (env, path) within the same project"]
+    P3 --> E2 --> F2 --> FI
 
-identity_kind  ← user-defined categories (e.g. "human", "ci-bot")
-identity       ← named principal with a kind
-  └─ access_token  ← bearer token (argon2id hash stored); carries scope list
+    IK["identity_kind<br/>user-defined categories (e.g. 'human', 'ci-bot')"]
+    I["identity<br/>named principal with a kind"]
+    AT["access_token<br/>bearer token (argon2id hash stored); carries scope list"]
+    I --> AT
+    IK -.- I
 
-kms_key       ← single-row table; wrapped KMS key
-audit_log     ← append-only event log
+    KMS["kms_key<br/>single-row table; wrapped KMS key"]
+    AL["audit_log<br/>append-only event log"]
 ```
 
 ### IDs
@@ -47,23 +55,15 @@ All domain object IDs are ULIDs (monotonic, lexicographically sortable, URL-safe
 
 cryptal uses three key layers. Every encryption operation uses AES-256-GCM with a unique random nonce. The AAD (Additional Authenticated Data) binds each ciphertext to its structural position, preventing swapping or transplantation attacks.
 
-```
-Root Key (RK)
-  │  32 random bytes, stored as base64 in root.key (mode 0600)
-  │  Loaded at daemon start. Env override: CRYPTAL_ROOT_KEY
-  │
-  ├─► KMS Key (KK) — encrypted under RK
-  │     AAD: "cryptal:v1:kms-key"
-  │     Stored as nonce||ciphertext in kms_key table (single row)
-  │
-  └─► Project DEK (PDK) — encrypted under KK, one per project
-        AAD: "cryptal:v1:project-dek:<project_id>"
-        Stored as dek_wrapped BLOB on the project row
-        Cached in memory (PdkCache) after first use
-              │
-              └─► Secret value — encrypted under PDK
-                    AAD: "cryptal:v1:secret:<secret_id>:v<version>"
-                    Stored as (value_ct, value_nonce) on secret and secret_version rows
+```mermaid
+flowchart TB
+    RK["Root Key (RK)<br/>32 random bytes, stored as base64 in root.key (mode 0600)<br/>Loaded at daemon start. Env override: CRYPTAL_ROOT_KEY"]
+    KK["KMS Key (KK)<br/>encrypted under RK<br/>AAD: cryptal:v1:kms-key<br/>Stored as nonce||ciphertext in kms_key table (single row)"]
+    PDK["Project DEK (PDK)<br/>encrypted under KK, one per project<br/>AAD: cryptal:v1:project-dek:&lt;project_id&gt;<br/>Stored as dek_wrapped BLOB on the project row<br/>Cached in memory (PdkCache) after first use"]
+    SV["Secret value<br/>encrypted under PDK<br/>AAD: cryptal:v1:secret:&lt;secret_id&gt;:v&lt;version&gt;<br/>Stored as (value_ct, value_nonce) on secret and secret_version rows"]
+    RK -->|"wraps"| KK
+    RK -->|"wraps"| PDK
+    PDK -->|"wraps"| SV
 ```
 
 The version number in the secret-value AAD means that restoring a version re-encrypts it under a new nonce but the AAD still binds to the original version number, preventing version-swap attacks.

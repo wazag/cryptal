@@ -29,28 +29,24 @@ On top of static secrets it also does **versioning**, **secret references** (`${
 
 ## 2. The big picture
 
-```
-        ┌──────────┐   ┌────────────┐   ┌──────────────┐   ┌──────────────────┐
-        │ cryptal  │   │ Python SDK │   │ cryptal-tui  │   │ Web dashboard    │
-        │  (CLI)   │   │ (cryptal)  │   │ (ratatui)    │   │ (React, in-browser)│
-        └────┬─────┘   └─────┬──────┘   └──────┬───────┘   └────────┬─────────┘
-             │  HTTP/JSON over UDS (local) or TCP+TLS+token (remote) │
-             └───────────────┬───────────────────────────────┬──────┘
-                             ▼                                ▼
-                    ┌───────────────────────────────────────────────┐
-                    │            cryptal-daemon (axum)               │
-                    │  transports · auth · RBAC · routes · SSE       │
-                    │  scheduler (rotation reminders, lease sweep)   │
-                    │  embedded web assets (web-ui feature)          │
-                    └───────────────────────┬───────────────────────┘
-                                            ▼
-                    ┌───────────────────────────────────────────────┐
-                    │              cryptal-core (storage)            │
-                    │  SQLite (WAL) · crypto · key hierarchy · RBAC  │
-                    └───────────────────────┬───────────────────────┘
-                                            ▼
-                    cryptal.db  (every value AES-256-GCM sealed)
-                    root.key    (0600, wraps the whole key tree)
+```mermaid
+flowchart TB
+    CLI["cryptal CLI"]
+    SDK["Python SDK"]
+    TUI["cryptal-tui"]
+    WEB["Web dashboard (in browser)"]
+    DAEMON["cryptal-daemon (axum)<br/>transports · auth · RBAC · routes · SSE<br/>scheduler · embedded web assets"]
+    CORE["cryptal-core<br/>SQLite (WAL) · crypto · key hierarchy · RBAC"]
+    DB[("cryptal.db<br/>every value AES-256-GCM sealed")]
+    RK["root.key (0600)<br/>wraps the whole key tree"]
+
+    CLI -->|"HTTP/JSON · UDS (local) or TCP+TLS+token (remote)"| DAEMON
+    SDK --> DAEMON
+    TUI --> DAEMON
+    WEB --> DAEMON
+    DAEMON --> CORE
+    CORE --> DB
+    CORE --> RK
 ```
 
 A request flows: **client → daemon transport → (auth middleware on TCP) → route handler → `Storage` → encrypted SQLite**, and back. Mutations also append an **audit event** and publish a metadata-only **server event** to any SSE subscribers.
@@ -92,14 +88,15 @@ This is a secrets manager, so the crypto model is the foundation. It lives in `c
 
 Three layers, so that high-level rotations are cheap and the on-disk database is inert without the root key:
 
-```
-Root Key (RK)            root.key file, base64 32 bytes, mode 0600
-   │ wraps
-KMS Key (KK)             kms_key table (wrapped blob)
-   │ wraps
-Per-project DEK          one Data Encryption Key per project (wrapped under KK)
-   │ encrypts
-Secret values            each value sealed under its project's DEK, AAD-bound to (secret_id, version)
+```mermaid
+flowchart TB
+    RK["Root Key (RK)<br/>root.key file · base64 32 bytes · mode 0600"]
+    KK["KMS Key (KK)<br/>kms_key table (wrapped blob)"]
+    DEK["Per-project DEK<br/>one Data Encryption Key per project (wrapped under KK)"]
+    VAL["Secret values<br/>each value sealed under its project DEK<br/>AAD-bound to (secret_id, version)"]
+    RK -->|wraps| KK
+    KK -->|wraps| DEK
+    DEK -->|encrypts| VAL
 ```
 
 - **Losing `root.key` = losing all data.** It is the only thing that isn't derivable; back it up.
@@ -132,14 +129,19 @@ Everything is one SQLite database (`cryptal.db`, WAL mode), accessed through a s
 
 The core resource tree:
 
-```
-project ─┬─ environment ─┬─ folder (/ tree) ─┬─ secret ── secret_version (history)
-         │               │                   └─ personal_secret (per identity)
-         │               └─ folder_import (overlay another folder's secrets)
-         └─ tag ── secret_tag (labels)
-identity ── access_token (scoped, hashed)
-role_assignment (identity → role, instance or per-project)
-audit_log (append-only)
+```mermaid
+flowchart TB
+    P["project"] --> E["environment"]
+    P --> TAG["tag"]
+    E --> F["folder (/ tree)"]
+    E --> IMP["folder_import<br/>(overlay another folder's secrets)"]
+    F --> S["secret"]
+    F --> PS["personal_secret<br/>(per identity)"]
+    S --> SV["secret_version<br/>(history)"]
+    TAG --> ST["secret_tag<br/>(labels)"]
+    ID["identity"] --> AT["access_token<br/>(scoped, hashed)"]
+    RA["role_assignment<br/>(identity to role · instance or per-project)"]
+    AL["audit_log<br/>(append-only)"]
 ```
 
 Timestamps are stored in **milliseconds** everywhere (`now_ms()`); this is a deliberate, load-bearing convention. (Display layers that use a seconds formatter must divide by 1000 — a past bug; see the epoch-units note in project memory.)
