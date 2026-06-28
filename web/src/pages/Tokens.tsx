@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
 import EmptyState from '../components/EmptyState';
+import { useToast } from '../toast';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -24,6 +25,7 @@ interface OneTimeSecret {
 export default function Tokens() {
   const { id = '' } = useParams<{ id: string }>();
   const { token, clear } = useToken();
+  const { notify } = useToast();
 
   const [tokens, setTokens] = useState<AccessTokenMetaDto[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -111,6 +113,7 @@ export default function Tokens() {
     if (!revoking) return;
     const client = new ApiClient(token!);
     await client.revokeToken(revoking.id);
+    notify('Token revoked');
     setRevoking(null);
     loadTokens();
   }

@@ -6,6 +6,7 @@ import EmptyState from '../components/EmptyState';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Icon from '../components/Icon';
+import { useToast } from '../toast';
 import type { FolderDto, SecretListItem } from '../types';
 
 interface BrowserProps {
@@ -23,6 +24,7 @@ export default function Browser({ project, env }: BrowserProps) {
   const { '*': splatPath = '' } = useParams();
   const navigate = useNavigate();
   const { token, clear } = useToken();
+  const { notify } = useToast();
 
   // Build the current folder path from the URL splat
   const currentPath = splatPath ? `/${splatPath.replace(/\/$/, '')}` : '/';
@@ -97,18 +99,21 @@ export default function Browser({ project, env }: BrowserProps) {
   async function handleNewSecret(values: Record<string, string>) {
     const client = new ApiClient(token!);
     await client.putSecret(project, env, currentPath, values.name ?? '', values.value ?? '');
+    notify(`Secret "${values.name ?? ''}" created`);
     refetch();
   }
 
   async function handleNewFolder(values: Record<string, string>) {
     const client = new ApiClient(token!);
     await client.createFolder(project, env, currentPath, values.name ?? '');
+    notify(`Folder "${values.name ?? ''}" created`);
     refetch();
   }
 
   async function handleDeleteSecret(secret: SecretListItem) {
     const client = new ApiClient(token!);
     await client.deleteSecret(project, env, currentPath, secret.name);
+    notify(`Secret "${secret.name}" deleted`);
     refetch();
   }
 

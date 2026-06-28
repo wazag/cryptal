@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
 import EmptyState from '../components/EmptyState';
+import { useToast } from '../toast';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -12,6 +13,7 @@ const ROLES = ['viewer', 'member', 'admin', 'owner'];
 
 export default function Members() {
   const { token, clear } = useToken();
+  const { notify } = useToast();
 
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
   const [projectsNote, setProjectsNote] = useState<string | null>(null);
@@ -95,6 +97,7 @@ export default function Members() {
   async function handleAssign(values: Record<string, string>): Promise<void> {
     const client = new ApiClient(token!);
     await client.assignMember(scopeProject, values.identity_id, values.role);
+    notify(`Assigned ${values.role} to ${values.identity_id}`);
     setShowAssign(false);
     loadMembers();
   }
@@ -103,6 +106,7 @@ export default function Members() {
     if (!removing) return;
     const client = new ApiClient(token!);
     await client.removeMember(removing.project ?? undefined, removing.identity_id, removing.role);
+    notify('Member removed');
     setRemoving(null);
     loadMembers();
   }

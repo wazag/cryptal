@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
 import EmptyState from '../components/EmptyState';
+import { useToast } from '../toast';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -10,6 +11,7 @@ import type { IdentityDto } from '../types';
 
 export default function Identities() {
   const { token, clear } = useToken();
+  const { notify } = useToast();
 
   const [identities, setIdentities] = useState<IdentityDto[] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,6 +57,7 @@ export default function Identities() {
   async function handleCreate(values: Record<string, string>): Promise<void> {
     const client = new ApiClient(token!);
     await client.createIdentity(values.name, values.kind || 'user');
+    notify(`Identity "${values.name}" created`);
     setShowCreate(false);
     loadIdentities();
   }
@@ -63,6 +66,7 @@ export default function Identities() {
     if (!deleting) return;
     const client = new ApiClient(token!);
     await client.deleteIdentity(deleting.id);
+    notify(`Identity "${deleting.name}" deleted`);
     setDeleting(null);
     loadIdentities();
   }

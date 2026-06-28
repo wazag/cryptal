@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Web dashboard:** success **toasts** for mutations. Creating/updating/deleting secrets and folders, restoring versions, creating/deleting identities, assigning/removing members, revoking tokens, and creating/deleting providers or revoking leases now show a transient bottom-right confirmation, instead of silently closing the modal and refetching. A small dependency-free `ToastProvider`/`useToast`; toasts carry only outcome messages, never secret values. See [docs/web-ui.md](docs/web-ui.md).
+
 ### Changed
 
 - **TUI:** the help overlay (`?`) is now **scrollable** (`↑`/`↓` or `j`/`k`, `PgUp`/`PgDn`, `g`/`G`). The keymap is longer than a typical terminal is tall, so the lower bindings were previously clipped off-screen and undiscoverable; they're now reachable. `?` or `Esc` closes it. See [docs/tui.md](docs/tui.md).
