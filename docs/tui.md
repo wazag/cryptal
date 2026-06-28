@@ -88,6 +88,8 @@ Press `/` to enter filter mode. Type to filter the current list by name/path. Pr
 
 Status-bar messages are colour-coded: **success/informational** messages (e.g. "set KEY", "created folder", "re-wrapped N project DEKs") appear in green; **errors** (e.g. a 403 or a failed operation) appear in red.
 
+When a list or table is empty, the screen shows a centred message (e.g. "No projects yet.", "This folder is empty.", "No tokens for this identity.") instead of a blank bordered box.
+
 ## Write operations
 
 The TUI supports mutating secrets and admin entities from the keyboard. All write operations are RBAC-gated server-side; a 403 from the daemon surfaces as an error in the status bar.
@@ -211,7 +213,7 @@ All destructive actions (delete, restore) require an explicit `y` confirmation i
 
 ## Live event feed
 
-Press `e` to toggle the live SSE feed pane at the bottom of the screen. The pane shows the 8 most recent server-sent events (newest first), in real time as secrets change.
+Press `e` to toggle the live SSE feed pane at the bottom of the screen. The pane appears as soon as it is toggled on (showing "No events yet." until the first event arrives) and shows the 8 most recent server-sent events (newest first), in real time as secrets change.
 
 When an event matches the current screen's project/environment/path, a yellow `●` indicator appears and the status bar suggests pressing `R` to refresh.
 
