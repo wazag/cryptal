@@ -104,9 +104,12 @@ html, body {
 
 /* ── Page headings ── */
 .page-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  margin-bottom: 1rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .section-title {
@@ -135,7 +138,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.65rem 1rem;
+  padding: 0.7rem 1rem;
   text-decoration: none;
   color: var(--color-text);
   background: transparent;
@@ -145,12 +148,33 @@ html, body {
   font-family: inherit;
   cursor: pointer;
   border: none;
-  transition: background 0.1s;
+  border-left: 2px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
 .item-link:hover,
 .item-button:hover {
   background: var(--color-surface);
+  border-left-color: var(--color-accent);
+}
+
+/* Trailing chevron — appears/animates on hover to signal "navigable". */
+.item-link::after,
+.item-button::after {
+  content: '›';
+  margin-left: auto;
+  padding-left: 0.5rem;
+  color: var(--color-text-muted);
+  font-size: 1.1rem;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.item-link:hover::after,
+.item-button:hover::after {
+  opacity: 1;
+  transform: translateX(0);
 }
 
 .item-link:focus-visible,
@@ -204,7 +228,12 @@ html, body {
   font-family: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease,
+    transform 0.05s ease;
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
 }
 
 .btn:disabled {
@@ -262,6 +291,7 @@ html, body {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 10px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
   padding: 2.5rem 2rem;
   width: 100%;
   max-width: 420px;
@@ -301,7 +331,8 @@ html, body {
 
 .login-input:focus {
   outline: 2px solid var(--color-accent);
-  outline-offset: 0;
+  outline-offset: 2px;
+  border-color: var(--color-accent);
 }
 
 .login-error {
@@ -809,12 +840,16 @@ html, body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 1rem;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--color-border);
   gap: 1rem;
 }
 
 .page-title-row .page-title {
   margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
 }
 
 /* ── Section title row (h3 + action button) ── */
@@ -957,4 +992,35 @@ html, body {
 .error-boundary-msg {
   color: var(--color-text-muted);
   max-width: 28rem;
+}
+
+/* ── Responsive ── */
+@media (max-width: 860px) {
+  .header {
+    padding: 0.65rem 1rem;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .layout-body {
+    flex-direction: column;
+  }
+  .feed-pane {
+    width: 100%;
+    max-height: 40vh;
+    border-left: none;
+    border-top: 1px solid var(--color-border);
+  }
+  .main {
+    padding: 1rem;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .page-title {
+    font-size: 1.3rem;
+  }
+  .header-nav {
+    gap: 0.5rem;
+  }
 }

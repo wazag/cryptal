@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Web dashboard (visual pass — part 1):** a CSS-level polish pass for a more professional feel — larger, bolder page titles with a divider rule; list rows gain a hover accent bar and an animated trailing chevron to signal navigability; buttons get a pressed (`:active`) state and consistent transitions; the login card gains elevation and a cleaner focus ring; and the whole layout is now **responsive** (header wraps, the live-feed pane stacks below the content, and padding tightens on narrow screens). Added a Vite dev-server proxy (`npm run dev` → hot-reload against a running daemon) — see [docs/web-ui.md](docs/web-ui.md).
+
 ### Fixed
 
 - **Web dashboard:** added an app-level error boundary. A render-time throw anywhere in the dashboard previously blanked the entire page; it now shows a recoverable "Something went wrong / Reload" fallback. The error text goes to the console only — never surfaced into the UI (so a render error can't leak data). See [docs/web-ui.md](docs/web-ui.md).

@@ -56,6 +56,16 @@ When using the auto-generated self-signed certificate you will need to:
 
 The dashboard is served at `/`. All `/v1/…` API routes continue to work normally — the SPA fallback only applies to paths that are not recognized API routes.
 
+### Local UI development (hot reload)
+
+For iterating on the dashboard UI you don't need to rebuild the daemon embed each time. Run a daemon (e.g. the loopback/no-TLS form above on `:8443`) and start the Vite dev server:
+
+```bash
+cd web && npm run dev   # serves http://localhost:5173 with hot module reload
+```
+
+The dev server proxies `/v1/*` to `http://127.0.0.1:8443` (edit `web/vite.config.ts` if your daemon listens elsewhere), so the SPA talks to the real daemon while CSS/TSX changes apply instantly. Build the embed (`just build-web` + rebuild the daemon) only when you want the production, same-origin artifact.
+
 ## Authentication
 
 The dashboard requires a bearer token. On the login screen paste a token minted with:
