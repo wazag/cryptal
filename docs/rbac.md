@@ -17,9 +17,9 @@ goes through a two-gate check:
 | Role | Scope | Capabilities |
 |---|---|---|
 | `owner` | Instance | Everything (`*:*:*`). The superuser. |
-| `admin` | Instance or project | Full CRUD on secrets, environments, folders, tags, imports; manage project members; read audit. Not identity/token management. |
-| `member` | Instance or project | Read/write/delete secrets (incl. personal). Read environments, folders, tags. |
-| `viewer` | Instance or project | Read-only on secrets, environments, folders, tags, imports, audit. |
+| `admin` | Instance or project | Full CRUD on secrets, environments, folders, tags, imports; manage project members; manage dynamic-secret providers/leases (`dynamic-secrets:*:*`); read audit. Not identity/token management. |
+| `member` | Instance or project | Read/write/delete secrets (incl. personal). Read environments, folders, tags, and dynamic-secret providers/leases (`dynamic-secrets:*:read`). |
+| `viewer` | Instance or project | Read-only on secrets, environments, folders, tags, imports, audit, and dynamic-secret providers/leases. |
 
 Capability derivation is a pure function in `cryptal-core::rbac::role_capabilities`.
 

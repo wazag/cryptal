@@ -1,6 +1,6 @@
 # cryptal web UI
 
-The cryptal web UI is a browser-based read-only dashboard for browsing secrets, revealing values on demand, inspecting the audit log, and watching the live event feed. It is built with React + Vite and embedded directly in the `cryptal-daemon` binary via the `web-ui` cargo feature.
+The cryptal web UI is a browser-based dashboard for browsing and managing secrets — revealing values on demand, writing (set/delete/restore/new folder), inspecting the audit log, watching the live event feed, and admin surfaces (members, identities, tokens, key rotation, dynamic secrets). It is built with React + Vite and embedded directly in the `cryptal-daemon` binary via the `web-ui` cargo feature.
 
 ## Building and running
 
@@ -8,7 +8,7 @@ The cryptal web UI is a browser-based read-only dashboard for browsing secrets, 
 
 ```bash
 cd web
-npm install
+npm ci
 npm run build
 ```
 
@@ -179,7 +179,7 @@ The dashboard includes a full admin surface reachable via the **Admin** header l
 | Identities | `/admin/identities` | View and manage identities |
 | Tokens | `/admin/identities/:id/tokens` | View and manage access tokens for an identity |
 | Key Rotation | `/admin/rotation` | View rotation status and trigger key rotation |
-| Dynamic Secrets | `/admin/dynamic-secrets` | Manage providers and leases per project |
+| Dynamic Secrets | `/admin/dynamic` | Manage providers and leases per project |
 
 ### Mutations per page
 

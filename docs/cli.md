@@ -84,7 +84,7 @@ Shape:
 ```toml
 [remote]
 url = "https://host:8443"
-token = "cryptal_…"
+token = "cryp_…"
 
 # Exactly one trust option must be present:
 trust_cert = "/path/to/ca.pem"          # pin by CA / server certificate file
@@ -203,7 +203,7 @@ Exactly one trust option must be supplied.
 ```bash
 cryptal login \
   --url https://remote-host:8443 \
-  --token cryptal_abc123 \
+  --token cryp_abc123 \
   --trust-fingerprint aabb1122…  # 64 hex chars; colons accepted
 ```
 
@@ -793,8 +793,8 @@ cryptal audit list [OPTIONS]
 |---|---|
 | `--actor <ID>` | Filter by actor identity ID |
 | `--action <STRING>` | Filter by action (e.g. `secret:put`) |
-| `--since <UNIX_TS>` | Events after this Unix timestamp (seconds) |
-| `--until <UNIX_TS>` | Events before this Unix timestamp (seconds) |
+| `--since <UNIX_TS>` | Events after this Unix timestamp (epoch **milliseconds**) |
+| `--until <UNIX_TS>` | Events before this Unix timestamp (epoch **milliseconds**) |
 | `--limit <INT>` | Maximum number of events to return |
 | `--offset <INT>` | Pagination offset |
 | `--json` | Output as a JSON array |
@@ -810,8 +810,8 @@ cryptal audit list
 # Filtered to a project, last 50, as JSON
 cryptal -p acme audit list --limit 50 --json
 
-# Events by a specific identity since a point in time
-cryptal audit list --actor a1b2c3d4 --since 1750000000
+# Events by a specific identity since a point in time (epoch ms)
+cryptal audit list --actor a1b2c3d4 --since 1750000000000
 ```
 
 ---
@@ -841,6 +841,51 @@ cryptal members remove --identity <id> --role viewer --project myapp --yes
 ```
 
 Roles: `owner` | `admin` | `member` | `viewer`. See [RBAC](rbac.md) for the capability matrix.
+
+---
+
+### `cryptal admin`
+
+Key-rotation commands. **Owner only.** Destructive commands prompt unless `--yes` (or non-tty).
+
+```bash
+# Rotate the KMS key (re-wraps all project DEKs; secrets untouched)
+cryptal admin rotate-kms-key [--yes] [--json]
+
+# Rotate the root key. If env-backed (CRYPTAL_ROOT_KEY), the new key is printed
+# to stdout ONCE — save it and restart with it set. If file-backed, it is
+# persisted to root.key.
+cryptal admin rotate-root-key [--new-key <BASE64>] [--yes] [--json]
+
+# Per-key rotation status (age, policy, due, count) for kms + root
+cryptal admin rotation-status [--json] [--quiet]
+```
+
+---
+
+### `cryptal dynamic-secrets`
+
+Manage dynamic-secret providers and issue/revoke short-lived credentials. Project-scoped (`--project` or `CRYPTAL_PROJECT`/`.cryptal`). Provider management is Admin/Owner; listing is available to Member/Viewer.
+
+```bash
+# Register / update a Postgres provider (admin DSN is sealed at rest, never returned)
+cryptal dynamic-secrets provider set <NAME> --project myapp --kind postgres \
+  --ttl 3600 --dsn 'postgres://admin:pw@localhost:5432/db' \
+  [--creation-sql <FILE>] [--revocation-sql <FILE>]
+
+# List / delete providers
+cryptal dynamic-secrets provider list --project myapp
+cryptal dynamic-secrets provider delete <NAME> --project myapp [--yes]
+
+# Issue credentials (prints username/password/expires_at ONCE to stdout)
+cryptal dynamic-secrets creds <PROVIDER> --project myapp [--ttl <SECS>]
+
+# List / revoke leases
+cryptal dynamic-secrets leases list --project myapp [--all]
+cryptal dynamic-secrets leases revoke <LEASE_ID> --project myapp [--yes]
+```
+
+The Postgres provider connects with `NoTls` — use trusted/loopback databases only. See [dynamic-secrets.md](dynamic-secrets.md).
 
 ---
 

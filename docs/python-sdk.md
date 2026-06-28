@@ -37,7 +37,7 @@ Socket / pipe path resolution (unless `CRYPTAL_SOCKET` is set):
 | `CRYPTAL_URL` | TCP base URL, e.g. `https://127.0.0.1:8443` |
 | `CRYPTAL_TOKEN` | Bearer token for TCP connections |
 | `CRYPTAL_TRUST_CERT` | Path to server PEM certificate for pinning |
-| `CRYPTAL_TRUST_FINGERPRINT` | Hex SHA-256 fingerprint for pinning (no colons) |
+| `CRYPTAL_TRUST_FINGERPRINT` | Hex SHA-256 fingerprint for pinning (colons and an optional `sha256:` prefix are accepted) |
 | `CRYPTAL_TRUST_SYSTEM` | Set to `1` to trust the system CA store |
 
 ## Quick-start
@@ -64,7 +64,7 @@ print(secret["value"])
 tc = cryptal.Client(
     url="https://192.168.1.10:8443",
     token="cryp_...",
-    trust_fingerprint="aabbcc...",  # hex SHA-256, no colons
+    trust_fingerprint="aabbcc...",  # hex SHA-256; colons and an optional `sha256:` prefix are accepted
 )
 ```
 

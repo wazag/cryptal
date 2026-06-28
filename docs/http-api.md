@@ -1,6 +1,6 @@
 # HTTP API Reference
 
-All routes are served under the `/v1/` prefix. This reference documents every route registered in the daemon as of Phase 1.E.
+All routes are served under the `/v1/` prefix. This reference documents every route registered in the daemon.
 
 **Auth note:** On the Unix-domain socket path, all routes are accessible without authentication. On the TCP path, every route except `/v1/health` and `/v1/openapi.json` requires `Authorization: Bearer <token>`. Routes annotated with `admin` below require a token whose scope includes `<domain>:*:admin` (or a wider wildcard).
 
@@ -140,6 +140,21 @@ Tag attach/detach is on the [Secrets](#secrets-shared) resource (`PUT`/`DELETE` 
 
 ---
 
+## Members (RBAC)
+
+All require scope `members:*:admin`. Role assignments are scoped either to a single project or to the whole instance.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/v1/projects/{project}/members` | **admin** | Assign a role to an identity in this project. Body: `{"identity_id":"…","role":"owner\|admin\|member\|viewer"}` |
+| `GET` | `/v1/projects/{project}/members` | **admin** | List this project's role assignments. |
+| `DELETE` | `/v1/projects/{project}/members/{identity_id}` | **admin** | Remove a role assignment (optional `?role=` to target one role). |
+| `POST` | `/v1/members` | **admin** | Assign an instance-scoped role. |
+| `GET` | `/v1/members` | **admin** | List instance-scoped role assignments. |
+| `DELETE` | `/v1/members/{identity_id}` | **admin** | Remove an instance-scoped role assignment (optional `?role=`). |
+
+---
+
 ## Audit
 
 Requires scope `audit:*:read`. TCP-only (the daemon cannot attribute the call to an identity on UDS without a token, but the read API itself works over both transports if a token is supplied).
@@ -149,6 +164,33 @@ Requires scope `audit:*:read`. TCP-only (the daemon cannot attribute the call to
 | `GET` | `/v1/audit` | read | `project`, `actor`, `action`, `since` (ms epoch), `until` (ms epoch), `limit` (default 100, max 1000), `offset` | List audit events. Returns `{"events":[…]}`. All filters are optional. |
 
 Each `AuditEventDto` contains: `id`, `ts` (ms epoch), `actor_id`, `action`, `project_id`, `environment_id`, `resource_path`, `metadata_json`.
+
+---
+
+## Admin (key rotation)
+
+Owner-only (requires `admin:*:*`, satisfied only by the owner `*:*:*`).
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `POST` | `/v1/admin/rotate-kms-key` | **admin** | Rotate the KMS key; re-wraps every project DEK. Returns `{"rotated_projects":N}`. |
+| `POST` | `/v1/admin/rotate-root-key` | **admin** | Rotate the root key. Body (optional): `{"new_root_key":"<b64>"}`. Returns `{"persisted":bool,"new_root_key":<once, if env-backed>}`. |
+| `GET` | `/v1/admin/rotation-status` | **admin** | Per-key age, policy, due-ness, rotation count for `kms` and `root`. |
+
+---
+
+## Dynamic Secrets
+
+Provider management and credential issuance are Admin/Owner (`dynamic-secrets:*:*`); listing is available to Member/Viewer (`dynamic-secrets:*:read`). Project-scoped.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `PUT` | `/v1/projects/{slug}/dynamic-secrets/providers/{name}` | **admin** | Create/update a provider. Body: `{"kind":"postgres","default_ttl_secs":N,"dsn":"…","creation_sql":?,"revocation_sql":?}`. The admin DSN is sealed at rest and never returned. |
+| `GET` | `/v1/projects/{slug}/dynamic-secrets/providers` | read | List providers (no DSN). |
+| `DELETE` | `/v1/projects/{slug}/dynamic-secrets/providers/{name}` | **admin** | Delete a provider. `204`. |
+| `POST` | `/v1/projects/{slug}/dynamic-secrets/providers/{name}/creds` | **admin** | Issue short-lived credentials. Body (optional): `{"ttl_secs":N}`. Returns `{"username","password","expires_at"}` — the password is shown **once**. `502` on upstream provider error. |
+| `GET` | `/v1/projects/{slug}/dynamic-secrets/leases` | read | List leases (optional `?all=true` to include revoked). No passwords. |
+| `POST` | `/v1/projects/{slug}/dynamic-secrets/leases/{id}/revoke` | **admin** | Revoke a lease (drops the DB role). `204`. |
 
 ---
 
