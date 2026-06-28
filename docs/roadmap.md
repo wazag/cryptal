@@ -38,7 +38,7 @@ Phase 1 is now feature-complete. All items below have been implemented and are p
 | Version pruning (`POST .../versions/prune`, Python `secrets.prune_versions(...)`) | Done |
 | Security smoke harness (wrong-RK, AAD tamper, plaintext-at-rest) | Done |
 
-See [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) for detailed workstreams, sequencing, and acceptance criteria.
+For the full feature picture see [cryptal-explained.md](cryptal-explained.md).
 
 ## Phase 2 — CLI + RBAC
 

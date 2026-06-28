@@ -110,7 +110,7 @@ Step 3 is destructive: once the root key is deleted, the database is unrecoverab
 - **[docs/cryptal-explained.md](docs/cryptal-explained.md)** — the full end-to-end overview (start here).
 - **[docs/index.md](docs/index.md)** — the documentation map (architecture, security model, RBAC, HTTP API, CLI, Python SDK, TUI, web UI, dynamic secrets, operations, roadmap).
 
-The original design document is preserved at [docs/2026-04-22-cryptal-design.md](docs/2026-04-22-cryptal-design.md); per-phase design records are the dated `docs/*-design.md` files.
+(Per-phase design records from development live in git history; the living docs above are the current source of truth.)
 
 ## License
 

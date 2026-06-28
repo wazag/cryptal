@@ -46,9 +46,6 @@ The planned roadmap is shipped: backend complete through Phase 4 (storage/crypto
 | [web-ui.md](web-ui.md) | Web dashboard: build/run, auth model, security posture, admin surfaces |
 | [operations.md](operations.md) | File locations, daemon lifecycle, backup, troubleshooting |
 | [roadmap.md](roadmap.md) | Phase history and status |
-| [2026-04-22-cryptal-design.md](2026-04-22-cryptal-design.md) | Original design document (preserved) |
-| [2026-06-01-cryptal-delivery-plan.md](2026-06-01-cryptal-delivery-plan.md) | Living delivery plan (detailed phases + workstreams) |
-| `*-design.md` (dated) | Per-phase design records (the "why" behind each phase) |
 
 ## Crates at a glance
 
