@@ -68,6 +68,8 @@ The token is stored **exclusively in JavaScript memory** for the duration of the
 
 Only a **401** (invalid/expired token) locks the session. A **403** (a resource you lack permission for — on a read or a write) is surfaced inline as "Insufficient permissions for this resource" and keeps you logged in, so a viewer browsing into one folder they cannot read is never logged out of the whole dashboard.
 
+Because the token is in memory only, reloading the page (or opening a deep link) returns you to the login screen — but **your route is preserved**: the current URL is unchanged, so re-entering the token returns you to exactly where you were. The login screen acknowledges this with a "Session ended — you'll return to `<route>`" hint when you arrive at a non-root route.
+
 ## What is available
 
 ### Browse

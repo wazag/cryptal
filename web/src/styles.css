@@ -921,3 +921,19 @@ html, body {
 .lease-status--revoked {
   color: var(--color-text-muted);
 }
+
+/* ── Login: session-resume hint when arriving at a deep route ── */
+.login-return {
+  margin-bottom: 1.25rem;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.85rem;
+  color: var(--color-text);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 5px;
+  word-break: break-all;
+}
+.login-return code {
+  font-family: var(--font-mono);
+  color: var(--color-accent);
+}
