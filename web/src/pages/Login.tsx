@@ -1,12 +1,20 @@
 import { FormEvent, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
 
 export default function Login() {
   const { setToken } = useToken();
+  const location = useLocation();
   const [inputValue, setInputValue] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  // The token lives only in memory, so a reload or a pasted deep link lands here.
+  // The current route is preserved in the URL — re-entering the token returns the
+  // user to exactly where they were (react-router matches the unchanged URL).
+  const returnPath = location.pathname + location.search;
+  const isDeepLink = returnPath !== '/';
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -36,6 +44,12 @@ export default function Login() {
       <div className="login-card">
         <h1 className="login-title">cryptal</h1>
         <p className="login-subtitle">Secrets Manager</p>
+        {isDeepLink && (
+          <p className="login-return" role="status">
+            Session ended — paste your token to continue. You'll return to{' '}
+            <code>{returnPath}</code>.
+          </p>
+        )}
         <form onSubmit={handleSubmit} className="login-form">
           <label htmlFor="token" className="sr-only">
             Access token
@@ -62,7 +76,8 @@ export default function Login() {
           </button>
         </form>
         <p className="login-note">
-          Token is held in memory only and cleared on page reload.
+          Your token is held in memory only — never stored — so reloading the page
+          or opening a link asks for it again.
         </p>
       </div>
     </div>
