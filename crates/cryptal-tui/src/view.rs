@@ -50,7 +50,7 @@ pub fn view(app: &App, frame: &mut Frame) {
 
     // Overlays (drawn last so they appear on top)
     if app.show_help {
-        render_help_overlay(frame, area);
+        render_help_overlay(app, frame, area);
     }
     if let Some(ref form) = app.form {
         render_form_overlay(frame, area, form);
@@ -1103,7 +1103,7 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
 // Help overlay
 // ---------------------------------------------------------------------------
 
-fn render_help_overlay(frame: &mut Frame, area: Rect) {
+fn render_help_overlay(app: &App, frame: &mut Frame, area: Rect) {
     // Centre a popup.
     let popup_width = 66u16.min(area.width.saturating_sub(4));
     let popup_height = 52u16.min(area.height.saturating_sub(4));
@@ -1277,17 +1277,24 @@ fn render_help_overlay(frame: &mut Frame, area: Rect) {
             Span::raw("  secret"),
         ]),
         Line::from(""),
-        Line::from(" Press ? to close ".dark_gray()),
+        Line::from(" ↑/↓ or j/k scroll · ? or Esc to close ".dark_gray()),
     ];
+
+    // Clamp the scroll offset to the actual overflow so it cannot scroll past the
+    // end (the inner height is the popup minus the top/bottom border rows).
+    let inner_height = popup_height.saturating_sub(2);
+    let max_scroll = (help_text.len() as u16).saturating_sub(inner_height);
+    let scroll = app.help_scroll.min(max_scroll);
 
     let para = Paragraph::new(help_text)
         .block(
             Block::default()
-                .title(" Help ")
+                .title(" Help (↑/↓ scroll) ")
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::White)),
         )
-        .wrap(Wrap { trim: false });
+        .wrap(Wrap { trim: false })
+        .scroll((scroll, 0));
 
     frame.render_widget(para, popup_area);
 }

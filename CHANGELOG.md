@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **TUI:** the help overlay (`?`) is now **scrollable** (`↑`/`↓` or `j`/`k`, `PgUp`/`PgDn`, `g`/`G`). The keymap is longer than a typical terminal is tall, so the lower bindings were previously clipped off-screen and undiscoverable; they're now reachable. `?` or `Esc` closes it. See [docs/tui.md](docs/tui.md).
+
 - **TUI (visual pass):** empty lists/tables now render a centred message (e.g. "No projects yet.", "This folder is empty.", "No tokens for this identity.") across the projects, environments, browser, members, identities, tokens, and audit screens, instead of a blank bordered box. The live-feed pane now appears as soon as it is toggled on (showing "No events yet." until the first event) rather than staying hidden until an event arrives. See [docs/tui.md](docs/tui.md).
 
 - **Web dashboard (visual pass — part 2):** replaced the emoji glyphs (which render inconsistently across platforms) with a consistent set of inline, monochrome **SVG icons** (`currentColor`, no external assets) for the admin sections and the folder/secret rows. Bare "No X found" paragraphs are now consistent **empty-state blocks** (muted icon + message) via a reusable `EmptyState` component. New `Icon` + `EmptyState` components. See [docs/web-ui.md](docs/web-ui.md).

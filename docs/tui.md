@@ -65,7 +65,7 @@ cryptal › <project> › <env> › <path> › <secret-name>
 | `Enter` / `l` / `→` | All | Select / descend |
 | `Esc` / `h` / `←` | All | Back / ascend |
 | `q` / `Ctrl-C` | All | Quit |
-| `?` | All | Toggle help overlay |
+| `?` | All | Toggle help overlay (scroll with `↑`/`↓` or `j`/`k`, `PgUp`/`PgDn`, `g`/`G`; `?` or `Esc` to close) |
 | `/` | All | Enter filter mode (type to filter list) |
 | `a` | All | Jump to Audit log |
 | `m` | All | Open admin hub |
