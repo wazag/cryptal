@@ -1,4 +1,7 @@
-use cryptal_core::{CoreError, FolderPath, Storage, crypto::Key32};
+use cryptal_core::{
+    CoreError, FolderPath, PutPersonalSecretOptions, RestorePersonalVersionOptions, Storage,
+    crypto::Key32,
+};
 use tempfile::tempdir;
 
 fn store() -> (tempfile::TempDir, Storage) {
@@ -424,12 +427,14 @@ fn put_personal_then_get_personal_round_trip() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "alice-host",
-        None,
-        &owner.id,
-        Some(&owner.id),
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "alice-host",
+            comment: None,
+            owner_identity_id: &owner.id,
+            actor_id: Some(&owner.id),
+        },
     )
     .unwrap();
     let got = s
@@ -446,24 +451,28 @@ fn put_personal_bumps_version() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "v1",
-        None,
-        &owner.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "v1",
+            comment: None,
+            owner_identity_id: &owner.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     let v2 = s
         .put_personal_secret(
             "myapp",
             "dev",
-            &p("/db/postgres"),
-            "host",
-            "v2",
-            None,
-            &owner.id,
-            None,
+            PutPersonalSecretOptions {
+                path: &p("/db/postgres"),
+                name: "host",
+                value: "v2",
+                comment: None,
+                owner_identity_id: &owner.id,
+                actor_id: None,
+            },
         )
         .unwrap();
     assert_eq!(v2.current_version, 2);
@@ -500,12 +509,14 @@ fn personal_and_shared_coexist_same_name() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "alice-val",
-        None,
-        &owner.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "alice-val",
+            comment: None,
+            owner_identity_id: &owner.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     let shared = s
@@ -526,23 +537,27 @@ fn two_identities_independent_overrides() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "A-val",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "A-val",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "B-val",
-        None,
-        &b.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "B-val",
+            comment: None,
+            owner_identity_id: &b.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     assert_eq!(
@@ -566,12 +581,14 @@ fn put_personal_unknown_identity_rejected() {
         .put_personal_secret(
             "myapp",
             "dev",
-            &p("/db/postgres"),
-            "host",
-            "v",
-            None,
-            "ident_nope",
-            None,
+            PutPersonalSecretOptions {
+                path: &p("/db/postgres"),
+                name: "host",
+                value: "v",
+                comment: None,
+                owner_identity_id: "ident_nope",
+                actor_id: None,
+            },
         )
         .unwrap_err();
     assert!(
@@ -587,12 +604,14 @@ fn put_personal_records_audit_event() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "secret-val",
-        None,
-        &owner.id,
-        Some(&owner.id),
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "secret-val",
+            comment: None,
+            owner_identity_id: &owner.id,
+            actor_id: Some(&owner.id),
+        },
     )
     .unwrap();
     let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
@@ -797,34 +816,40 @@ fn list_personal_secrets_returns_only_owner_rows() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "A1",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "A1",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "port",
-        "A2",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "port",
+            value: "A2",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "B1",
-        None,
-        &b.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "B1",
+            comment: None,
+            owner_identity_id: &b.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     let alice_list = s
@@ -841,12 +866,14 @@ fn delete_personal_secret_round_trip() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "A1",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "A1",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.delete_personal_secret(
@@ -882,12 +909,14 @@ fn delete_personal_secret_records_audit_event() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "A1",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "A1",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.delete_personal_secret(
@@ -914,12 +943,14 @@ fn delete_identity_cascades_personal_secrets() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "A1",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "A1",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.delete_identity(&a.id, None).unwrap();
@@ -944,35 +975,41 @@ fn restore_personal_version_restores_prior_value() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "v1",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "v1",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "v2",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "v2",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     let restored = s
         .restore_personal_version(
             "myapp",
             "dev",
-            &p("/db/postgres"),
-            "host",
-            1,
-            None,
-            &a.id,
-            Some(&a.id),
+            RestorePersonalVersionOptions {
+                path: &p("/db/postgres"),
+                name: "host",
+                version: 1,
+                comment: None,
+                owner_identity_id: &a.id,
+                actor_id: Some(&a.id),
+            },
         )
         .unwrap();
     assert_eq!(restored.current_version, 3);
@@ -990,34 +1027,40 @@ fn restore_personal_version_records_audit_event() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "v1",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "v1",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "v2",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "v2",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.restore_personal_version(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        1,
-        None,
-        &a.id,
-        Some(&a.id),
+        RestorePersonalVersionOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            version: 1,
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: Some(&a.id),
+        },
     )
     .unwrap();
     let c = Connection::open(dir.path().join("cryptal.db")).unwrap();
@@ -1037,12 +1080,14 @@ fn restore_personal_version_404_when_no_personal_secret() {
         s.restore_personal_version(
             "myapp",
             "dev",
-            &p("/db/postgres"),
-            "host",
-            1,
-            None,
-            &a.id,
-            None
+            RestorePersonalVersionOptions {
+                path: &p("/db/postgres"),
+                name: "host",
+                version: 1,
+                comment: None,
+                owner_identity_id: &a.id,
+                actor_id: None,
+            },
         ),
         Err(cryptal_core::CoreError::NotFound(_))
     ));
@@ -1065,12 +1110,14 @@ fn resolved_returns_personal_when_override_exists() {
     s.put_personal_secret(
         "myapp",
         "dev",
-        &p("/db/postgres"),
-        "host",
-        "alice-val",
-        None,
-        &a.id,
-        None,
+        PutPersonalSecretOptions {
+            path: &p("/db/postgres"),
+            name: "host",
+            value: "alice-val",
+            comment: None,
+            owner_identity_id: &a.id,
+            actor_id: None,
+        },
     )
     .unwrap();
     let (sec, is_personal) = s

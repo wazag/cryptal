@@ -7,7 +7,7 @@ use axum::{
     response::IntoResponse,
     routing::{get, post, put},
 };
-use cryptal_core::Identity;
+use cryptal_core::{Identity, PutProviderConfigOptions};
 use cryptal_proto::{
     IssueCredsRequest, IssuedCredsResponse, LeaseListResponse, LeaseView, ProblemDetails,
     ProviderConfigView, ProviderListResponse, PutProviderRequest,
@@ -91,13 +91,15 @@ pub async fn put_provider(
 
     let config = state.storage.put_provider_config(
         &slug,
-        &name,
-        &req.kind,
-        req.default_ttl_secs,
-        &dsn_bytes,
-        &creation_sql,
-        &revocation_sql,
-        actor_id,
+        PutProviderConfigOptions {
+            name: &name,
+            kind: &req.kind,
+            default_ttl_secs: req.default_ttl_secs,
+            connection_json: &dsn_bytes,
+            creation_sql: &creation_sql,
+            revocation_sql: &revocation_sql,
+            actor_id,
+        },
     )?;
 
     let view = ProviderConfigView {

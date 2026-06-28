@@ -6,7 +6,7 @@ use axum::{
     routing::{get, post, put},
 };
 use axum_extra::extract::Query as ExtraQuery;
-use cryptal_core::{FolderPath, Identity};
+use cryptal_core::{FolderPath, Identity, PutPersonalSecretOptions, RestorePersonalVersionOptions};
 use cryptal_proto::{
     ListSecretVersionsResponse, ListSecretsResponse, PruneVersionsRequest, PruneVersionsResponse,
     PutSecretRequest, RestoreVersionRequest, SecretVersionMetaDto, SecretVersionWithValueDto,
@@ -535,12 +535,14 @@ async fn put_personal(
     s.storage.put_personal_secret(
         &project,
         &env,
-        &path,
-        &req.name,
-        &req.value,
-        req.comment.as_deref(),
-        owner,
-        Some(owner),
+        PutPersonalSecretOptions {
+            path: &path,
+            name: &req.name,
+            value: &req.value,
+            comment: req.comment.as_deref(),
+            owner_identity_id: owner,
+            actor_id: Some(owner),
+        },
     )?;
     let full = s
         .storage
@@ -670,12 +672,14 @@ async fn restore_personal(
     s.storage.restore_personal_version(
         &project,
         &env,
-        &path,
-        &name,
-        req.version,
-        req.comment.as_deref(),
-        owner,
-        Some(owner),
+        RestorePersonalVersionOptions {
+            path: &path,
+            name: &name,
+            version: req.version,
+            comment: req.comment.as_deref(),
+            owner_identity_id: owner,
+            actor_id: Some(owner),
+        },
     )?;
     let full = s
         .storage
@@ -819,7 +823,16 @@ mod tests {
         state
             .storage
             .put_personal_secret(
-                "myapp", "dev", &path, "api-key", value, None, &owner.id, None,
+                "myapp",
+                "dev",
+                PutPersonalSecretOptions {
+                    path: &path,
+                    name: "api-key",
+                    value,
+                    comment: None,
+                    owner_identity_id: &owner.id,
+                    actor_id: None,
+                },
             )
             .unwrap();
         owner.id

@@ -193,7 +193,7 @@ pub mod mock {
 mod tests {
     use super::mock::MockProvider;
     use super::*;
-    use cryptal_core::{Storage, crypto::Key32};
+    use cryptal_core::{PutProviderConfigOptions, Storage, crypto::Key32};
     use tempfile::tempdir;
 
     fn open_storage_with_project() -> (Storage, String) {
@@ -208,13 +208,15 @@ mod tests {
         storage
             .put_provider_config(
                 "acme",
-                "primary",
-                "postgres",
-                3600,
-                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
-                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
-                "DROP ROLE IF EXISTS \"{{username}}\";",
-                Some("operator"),
+                PutProviderConfigOptions {
+                    name: "primary",
+                    kind: "postgres",
+                    default_ttl_secs: 3600,
+                    connection_json: br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                    creation_sql: "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                    revocation_sql: "DROP ROLE IF EXISTS \"{{username}}\";",
+                    actor_id: Some("operator"),
+                },
             )
             .unwrap()
     }

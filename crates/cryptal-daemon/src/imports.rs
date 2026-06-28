@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     routing::post,
 };
-use cryptal_core::{FolderPath, Identity};
+use cryptal_core::{CreateFolderImportOptions, FolderPath, Identity, UpdateFolderImportOptions};
 use cryptal_proto::{
     CreateFolderImportRequest, FolderImportDto, ListFolderImportsResponse,
     UpdateFolderImportRequest,
@@ -68,12 +68,14 @@ async fn create(
     Ok(Json(to_dto(s.storage.create_folder_import(
         &project,
         &env,
-        &parent,
-        &req.source_env,
-        &source,
-        req.source_recursive,
-        req.position,
-        actor_id,
+        CreateFolderImportOptions {
+            parent_path: &parent,
+            source_env: &req.source_env,
+            source_path: &source,
+            recursive: req.source_recursive,
+            position: req.position,
+            actor_id,
+        },
     )?)))
 }
 
@@ -135,11 +137,13 @@ async fn update(
         &project,
         &env,
         &id,
-        req.new_source_env.as_deref(),
-        new_source_path.as_ref(),
-        req.new_recursive,
-        req.new_position,
-        actor_id,
+        UpdateFolderImportOptions {
+            new_source_env: req.new_source_env.as_deref(),
+            new_source_path: new_source_path.as_ref(),
+            new_recursive: req.new_recursive,
+            new_position: req.new_position,
+            actor_id,
+        },
     )?)))
 }
 

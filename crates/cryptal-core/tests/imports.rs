@@ -1,4 +1,7 @@
-use cryptal_core::{CoreError, FolderPath, Storage, crypto::Key32};
+use cryptal_core::{
+    CoreError, CreateFolderImportOptions, FolderPath, Storage, UpdateFolderImportOptions,
+    crypto::Key32,
+};
 use tempfile::tempdir;
 
 fn setup_for_import() -> (tempfile::TempDir, Storage, FolderPath) {
@@ -78,12 +81,14 @@ fn import_crud_round_trip() {
         .create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "staging",
-            &pp("/shared"),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "staging",
+                source_path: &pp("/shared"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     assert_eq!(imp.source_env_slug, "staging");
@@ -99,11 +104,13 @@ fn import_crud_round_trip() {
             "myapp",
             "dev",
             &imp.id,
-            None,
-            None,
-            Some(true),
-            Some(5),
-            None,
+            UpdateFolderImportOptions {
+                new_source_env: None,
+                new_source_path: None,
+                new_recursive: Some(true),
+                new_position: Some(5),
+                actor_id: None,
+            },
         )
         .unwrap();
     assert!(updated.source_recursive);
@@ -124,24 +131,28 @@ fn import_position_defaults_to_max_plus_one() {
         .create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "staging",
-            &pp("/shared"),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "staging",
+                source_path: &pp("/shared"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     let b = s
         .create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "staging",
-            &pp("/shared2"),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "staging",
+                source_path: &pp("/shared2"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     assert_eq!(a.position, 0);
@@ -167,12 +178,14 @@ fn cross_project_import_rejected() {
         s.create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "nonexistent_env",
-            &pp("/other_folder"),
-            false,
-            None,
-            None
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "nonexistent_env",
+                source_path: &pp("/other_folder"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         ),
         Err(CoreError::NotFound(_)) | Err(CoreError::Invalid(_))
     ));
@@ -186,12 +199,14 @@ fn self_loop_import_rejected() {
         s.create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "dev",
-            &pp("/a"),
-            false,
-            None,
-            None
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "dev",
+                source_path: &pp("/a"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         ),
         Err(CoreError::Invalid(_))
     ));
@@ -204,12 +219,14 @@ fn update_to_invalid_source_404() {
         .create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "staging",
-            &pp("/shared"),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "staging",
+                source_path: &pp("/shared"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     assert!(matches!(
@@ -217,11 +234,13 @@ fn update_to_invalid_source_404() {
             "myapp",
             "dev",
             &imp.id,
-            None,
-            Some(&pp("/nonexistent")),
-            None,
-            None,
-            None
+            UpdateFolderImportOptions {
+                new_source_env: None,
+                new_source_path: Some(&pp("/nonexistent")),
+                new_recursive: None,
+                new_position: None,
+                actor_id: None,
+            },
         ),
         Err(CoreError::NotFound(_))
     ));
@@ -241,12 +260,14 @@ fn delete_folder_cascades_imports() {
         .create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "staging",
-            &pp("/shared"),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "staging",
+                source_path: &pp("/shared"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     s.delete_folder("myapp", "dev", &pp("/a"), None).unwrap();
@@ -276,12 +297,14 @@ fn delete_source_env_cascades_imports() {
         .create_folder_import(
             "myapp",
             "dev",
-            &pp("/a"),
-            "staging",
-            &pp("/shared"),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &pp("/a"),
+                source_env: "staging",
+                source_path: &pp("/shared"),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     s.delete_environment("myapp", "staging", None).unwrap();
@@ -303,12 +326,14 @@ fn local_secret_wins_over_imported() {
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.put_secret("myapp", "dev", &pp("/a"), "db_url", "dev-local", None, None)
@@ -340,23 +365,27 @@ fn last_position_wins_among_imports() {
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        false,
-        Some(0),
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: false,
+            position: Some(0),
+            actor_id: None,
+        },
     )
     .unwrap();
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/alt"),
-        false,
-        Some(1),
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/alt"),
+            recursive: false,
+            position: Some(1),
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -385,12 +414,14 @@ fn import_recursive_false_pulls_single_folder() {
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -420,12 +451,14 @@ fn import_recursive_true_pulls_subtree() {
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        true,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: true,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -455,23 +488,27 @@ fn transitive_chain_resolves() {
     s.create_folder_import(
         "myapp",
         "staging",
-        &pp("/shared"),
-        "prod",
-        &pp("/base"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/shared"),
+            source_env: "prod",
+            source_path: &pp("/base"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -489,23 +526,27 @@ fn cycle_returns_invalid() {
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.create_folder_import(
         "myapp",
         "staging",
-        &pp("/shared"),
-        "dev",
-        &pp("/a"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/shared"),
+            source_env: "dev",
+            source_path: &pp("/a"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -533,23 +574,27 @@ fn imported_from_populated_with_direct_source() {
     s.create_folder_import(
         "myapp",
         "staging",
-        &pp("/shared"),
-        "prod",
-        &pp("/base"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/shared"),
+            source_env: "prod",
+            source_path: &pp("/base"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
     s.create_folder_import(
         "myapp",
         "dev",
-        &pp("/a"),
-        "staging",
-        &pp("/shared"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &pp("/a"),
+            source_env: "staging",
+            source_path: &pp("/shared"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -568,12 +613,14 @@ fn create_folder_import_records_audit_event() {
         .create_folder_import(
             "myapp",
             "dev",
-            &parent_path,
-            "staging",
-            &FolderPath::parse("/").unwrap(),
-            false,
-            None,
-            Some("ident_abc"),
+            CreateFolderImportOptions {
+                parent_path: &parent_path,
+                source_env: "staging",
+                source_path: &FolderPath::parse("/").unwrap(),
+                recursive: false,
+                position: None,
+                actor_id: Some("ident_abc"),
+            },
         )
         .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
@@ -594,23 +641,27 @@ fn update_folder_import_records_audit_event() {
         .create_folder_import(
             "myapp",
             "dev",
-            &parent_path,
-            "staging",
-            &FolderPath::parse("/").unwrap(),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &parent_path,
+                source_env: "staging",
+                source_path: &FolderPath::parse("/").unwrap(),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     s.update_folder_import(
         "myapp",
         "dev",
         &imp.id,
-        None,
-        None,
-        Some(true),
-        None,
-        Some("ident_xyz"),
+        UpdateFolderImportOptions {
+            new_source_env: None,
+            new_source_path: None,
+            new_recursive: Some(true),
+            new_position: None,
+            actor_id: Some("ident_xyz"),
+        },
     )
     .unwrap();
     let row = latest_audit_row(&dir.path().join("cryptal.db"));
@@ -627,12 +678,14 @@ fn delete_folder_import_records_audit_event() {
         .create_folder_import(
             "myapp",
             "dev",
-            &parent_path,
-            "staging",
-            &FolderPath::parse("/").unwrap(),
-            false,
-            None,
-            None,
+            CreateFolderImportOptions {
+                parent_path: &parent_path,
+                source_env: "staging",
+                source_path: &FolderPath::parse("/").unwrap(),
+                recursive: false,
+                position: None,
+                actor_id: None,
+            },
         )
         .unwrap();
     s.delete_folder_import("myapp", "dev", &imp.id, Some("ident_zzz"))

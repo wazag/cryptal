@@ -6,10 +6,96 @@ use crate::domain::{Secret, SecretVersionMeta, SecretVersionWithValue, SecretWit
 use crate::error::CoreError;
 use crate::path::FolderPath;
 use rusqlite::{OptionalExtension, params};
+use std::fmt;
 use ulid::Ulid;
 
 const SECRET_TYPE: &str = "shared";
 const PERSONAL_TYPE: &str = "personal";
+
+// ── Options structs ────────────────────────────────────────────────────────────
+
+/// Options for [`Storage::list_secrets_with_viewer`].
+#[derive(Clone)]
+pub struct ListSecretsOptions<'a> {
+    /// Folder path to list from.
+    pub path: &'a FolderPath,
+    /// Whether to recurse into sub-folders.
+    pub recursive: bool,
+    /// Whether to include tag metadata on each secret.
+    pub include_tags: bool,
+    /// If non-empty, only secrets carrying at least one of these tag slugs are returned.
+    pub filter_tags: &'a [String],
+    /// Whether to overlay imported secrets (via folder imports).
+    pub include_imports: bool,
+    /// When `Some(id)`, personal secrets owned by this identity are overlaid on top of
+    /// shared secrets. Ignored when `include_imports` is `false`.
+    pub viewer: Option<&'a str>,
+}
+
+impl fmt::Debug for ListSecretsOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ListSecretsOptions")
+            .field("path", &self.path)
+            .field("recursive", &self.recursive)
+            .field("include_tags", &self.include_tags)
+            .field("filter_tags", &self.filter_tags)
+            .field("include_imports", &self.include_imports)
+            .field("viewer", &self.viewer)
+            .finish()
+    }
+}
+
+/// Options for [`Storage::put_personal_secret`].
+///
+/// The `value` field contains a plaintext secret and is redacted in `Debug` output.
+#[derive(Clone)]
+pub struct PutPersonalSecretOptions<'a> {
+    /// Folder path under which the secret lives.
+    pub path: &'a FolderPath,
+    /// Secret name (must satisfy the secret-name validation rules).
+    pub name: &'a str,
+    /// Plaintext secret value.
+    pub value: &'a str,
+    /// Optional version comment.
+    pub comment: Option<&'a str>,
+    /// Identity id that owns this personal secret.
+    pub owner_identity_id: &'a str,
+    /// Identity id of the actor performing the write (for audit).
+    pub actor_id: Option<&'a str>,
+}
+
+impl fmt::Debug for PutPersonalSecretOptions<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PutPersonalSecretOptions")
+            .field("path", &self.path)
+            .field("name", &self.name)
+            .field(
+                "value",
+                &format_args!("<{} bytes redacted>", self.value.len()),
+            )
+            .field("comment", &self.comment)
+            .field("owner_identity_id", &self.owner_identity_id)
+            .field("actor_id", &self.actor_id)
+            .finish()
+    }
+}
+
+/// Options for [`Storage::restore_personal_version`].
+#[derive(Debug, Clone)]
+pub struct RestorePersonalVersionOptions<'a> {
+    /// Folder path containing the secret.
+    pub path: &'a FolderPath,
+    /// Secret name.
+    pub name: &'a str,
+    /// Version number to restore from.
+    pub version: i64,
+    /// Optional comment for the new version; defaults to `"restored from vN"`.
+    pub comment: Option<&'a str>,
+    /// Identity id that owns this personal secret.
+    pub owner_identity_id: &'a str,
+    /// Identity id of the actor performing the restore (for audit).
+    pub actor_id: Option<&'a str>,
+}
 
 impl Storage {
     /// Upsert: create if absent, otherwise bump version + update value.
@@ -178,9 +264,11 @@ impl Storage {
                     &env_id,
                     &folder_id,
                     &path_string,
-                    include_tags,
-                    &[],
-                    viewer,
+                    ResolveOpts {
+                        include_tags,
+                        filter_tags: &[],
+                        viewer,
+                    },
                     &mut visited,
                 )?;
                 Ok(all.into_iter().find(|s| s.name == name))
@@ -255,29 +343,33 @@ impl Storage {
         self.list_secrets_with_viewer(
             project_slug,
             env_slug,
+            ListSecretsOptions {
+                path,
+                recursive,
+                include_tags,
+                filter_tags,
+                include_imports,
+                viewer: None,
+            },
+        )
+    }
+
+    /// Like `list_secrets` but additionally overlays the viewer's personal secrets when
+    /// `opts.include_imports=true`. When `include_imports=false`, `viewer` is ignored.
+    pub fn list_secrets_with_viewer(
+        &self,
+        project_slug: &str,
+        env_slug: &str,
+        opts: ListSecretsOptions<'_>,
+    ) -> Result<Vec<SecretWithValue>> {
+        let ListSecretsOptions {
             path,
             recursive,
             include_tags,
             filter_tags,
             include_imports,
-            None,
-        )
-    }
-
-    /// Like `list_secrets` but additionally overlays the viewer's personal secrets when
-    /// `include_imports=true`. When `include_imports=false`, `viewer` is ignored.
-    #[allow(clippy::too_many_arguments)]
-    pub fn list_secrets_with_viewer(
-        &self,
-        project_slug: &str,
-        env_slug: &str,
-        path: &FolderPath,
-        recursive: bool,
-        include_tags: bool,
-        filter_tags: &[String],
-        include_imports: bool,
-        viewer: Option<&str>,
-    ) -> Result<Vec<SecretWithValue>> {
+            viewer,
+        } = opts;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         // Validate path resolves (gives 404 cleanly even when recursive).
         self.resolve_folder_id_for(&env_id, path)?;
@@ -331,9 +423,11 @@ impl Storage {
                         &env_id,
                         &folder_id,
                         &folder_path,
-                        include_tags,
-                        filter_tags,
-                        viewer,
+                        ResolveOpts {
+                            include_tags,
+                            filter_tags,
+                            viewer,
+                        },
                         &mut visited,
                     )?;
                     out.extend(resolved);
@@ -629,18 +723,20 @@ impl Storage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn restore_personal_version(
         &self,
         project_slug: &str,
         env_slug: &str,
-        path: &FolderPath,
-        name: &str,
-        version: i64,
-        comment: Option<&str>,
-        owner_identity_id: &str,
-        actor_id: Option<&str>,
+        opts: RestorePersonalVersionOptions<'_>,
     ) -> Result<Secret> {
+        let RestorePersonalVersionOptions {
+            path,
+            name,
+            version,
+            comment,
+            owner_identity_id,
+            actor_id,
+        } = opts;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, path)?;
         let path_string = path.as_str().to_string();
@@ -756,18 +852,20 @@ impl Storage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn put_personal_secret(
         &self,
         project_slug: &str,
         env_slug: &str,
-        path: &FolderPath,
-        name: &str,
-        value: &str,
-        comment: Option<&str>,
-        owner_identity_id: &str,
-        actor_id: Option<&str>,
+        opts: PutPersonalSecretOptions<'_>,
     ) -> Result<Secret> {
+        let PutPersonalSecretOptions {
+            path,
+            name,
+            value,
+            comment,
+            owner_identity_id,
+            actor_id,
+        } = opts;
         validate_secret_name(name)?;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let pdk = {
@@ -1002,9 +1100,11 @@ impl Storage {
                     &env_id,
                     &folder_id,
                     &path_string,
-                    false,
-                    &[],
-                    viewer_identity_id,
+                    ResolveOpts {
+                        include_tags: false,
+                        filter_tags: &[],
+                        viewer: viewer_identity_id,
+                    },
                     &mut visited,
                 )?;
                 Ok(all.into_iter().find(|s| s.name == name))
@@ -1364,6 +1464,15 @@ fn validate_secret_name(name: &str) -> Result<()> {
 
 use std::collections::{HashMap, HashSet};
 
+/// Read options threaded through the recursive `resolve_secrets_at` call graph.
+#[derive(Clone, Copy)]
+struct ResolveOpts<'a> {
+    include_tags: bool,
+    filter_tags: &'a [String],
+    /// When `Some(id)`, personal secrets for this identity overlay shared secrets.
+    viewer: Option<&'a str>,
+}
+
 /// Precedence (highest to lowest) within a single folder:
 ///   1. viewer's personal secret (local personal)
 ///   2. shared secret (local shared)
@@ -1371,19 +1480,21 @@ use std::collections::{HashMap, HashSet};
 /// Across the import graph:
 ///   3. local (personal-or-shared) > imported (personal-or-shared at the source folder)
 ///
-/// `viewer=None` → shared-only (byte-for-byte identical to pre-#39 behavior).
-#[allow(clippy::too_many_arguments)]
+/// `opts.viewer=None` → shared-only (byte-for-byte identical to pre-#39 behavior).
 fn resolve_secrets_at(
     conn: &rusqlite::Connection,
     aead: &Aead256,
     env_id: &str,
     folder_id: &str,
     folder_path: &str,
-    include_tags: bool,
-    filter_tags: &[String],
-    viewer: Option<&str>,
+    opts: ResolveOpts<'_>,
     visited: &mut HashSet<(String, String)>,
 ) -> Result<Vec<SecretWithValue>> {
+    let ResolveOpts {
+        include_tags,
+        filter_tags,
+        viewer,
+    } = opts;
     if !visited.insert((env_id.to_string(), folder_id.to_string())) {
         return Err(CoreError::Invalid(format!(
             "folder import cycle: env_id={env_id} folder_id={folder_id}"
@@ -1485,9 +1596,7 @@ fn resolve_secrets_at(
                 &imp.source_env_id,
                 &tf_id,
                 &tf_path,
-                include_tags,
-                filter_tags,
-                viewer,
+                opts,
                 visited,
             )?;
             for mut sub_secret in sub {
