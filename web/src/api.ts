@@ -50,8 +50,10 @@ export class ApiClient {
 
     if (!res.ok) {
       let message: string;
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
         message = 'Unauthorized: token invalid or expired';
+      } else if (res.status === 403) {
+        message = 'Insufficient permissions for this resource';
       } else {
         let bodyText = '';
         try {

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Web dashboard:** a **403** on a read (browsing a project/environment/folder/secret you lack permission for) now surfaces inline as "Insufficient permissions for this resource" and keeps you logged in, instead of clearing the session — a viewer browsing into one folder they cannot read is no longer logged out of the whole dashboard. Only a 401 locks the session. (The API client now gives 401 and 403 distinct messages.) Removed the dead `SecretPlaceholder` page.
+
 - **Web dashboard:** the dynamic-secrets leases table now shows a correct three-state, colour-coded **Status** column (active / expired / revoked) instead of "active" for any non-revoked lease — a lease past its expiry is no longer shown as active. Added a `--color-warning` design token.
 
 - **Web dashboard:** the live-feed connection indicator no longer shows "Reconnecting" (red) on a healthy connection. It was only flipped to "connected" by the first business event, but the server's keep-alive heartbeats are comment frames that produce no events — so an idle-but-healthy stream appeared disconnected forever. `openEventStream` now reports connection via an `onOpen` callback fired when the stream is established (HTTP 200 + body). See [docs/web-ui.md](docs/web-ui.md).
