@@ -1089,3 +1089,79 @@ html, body {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* ── Modern refinements ── */
+body {
+  background-image: radial-gradient(
+    1100px 520px at 50% -260px,
+    rgba(108, 123, 255, 0.1),
+    transparent 70%
+  );
+  background-attachment: fixed;
+}
+
+/* Sticky, layered header with an active-nav indicator */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.35), 0 6px 16px rgba(0, 0, 0, 0.15);
+}
+.header-nav-link {
+  position: relative;
+  color: var(--color-text-muted);
+  padding-bottom: 2px;
+  transition: color 0.15s ease;
+}
+.header-nav-link:hover {
+  color: var(--color-text);
+}
+.header-nav-link.active {
+  color: var(--color-text);
+}
+.header-nav-link.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-accent);
+}
+
+/* Softer radii + a touch of depth on surfaces */
+.item-list,
+.table-wrapper {
+  border-radius: 8px;
+}
+.login-card {
+  border-radius: 14px;
+}
+
+/* Primary button: subtle gradient + lift on hover */
+.btn-primary {
+  background-image: linear-gradient(180deg, var(--color-accent-hover), var(--color-accent));
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 2px 8px rgba(108, 123, 255, 0.35);
+}
+
+/* Unified input/select focus */
+.login-input,
+select,
+input[type='text'],
+input[type='password'],
+input[type='number'] {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Connected feed dot gently pulses to read as "live" */
+.feed-indicator--connected {
+  animation: feed-pulse 2.4s ease-in-out infinite;
+}
+@keyframes feed-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
