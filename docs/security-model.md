@@ -26,7 +26,7 @@ Threats **not** in scope for Phase 1:
 | AES-256-GCM | All authenticated encryption (key wrapping + secret values) |
 | argon2id (PHC) | Access token hashing |
 | ECDSA P-256 | Auto-generated TLS certificate key |
-| SHA-256 | TLS certificate fingerprint |
+| SHA-256 | TLS certificate fingerprint; token prefilter index (lookup key only) |
 | CSPRNG (getrandom) | Key generation, nonces, token bytes |
 
 All key material uses zeroize-on-drop (`zeroize` crate) to minimise in-memory lifetime.
@@ -60,6 +60,8 @@ All nonces are 12 bytes from the OS CSPRNG (`getrandom`). AES-256-GCM nonce reus
 Token format: `cryp_` + base64url-no-pad(32 random bytes) = 48 characters total, 256 bits of entropy.
 
 Stored in `access_token.token_hash` as an argon2id PHC string (`$argon2id$v=19$m=19456,t=2,p=1$...`). The salt is per-token (generated at mint time). Default argon2 parameters are used (memory: 19 MiB, iterations: 2, parallelism: 1).
+
+An unsalted SHA-256 digest of the plaintext is also stored at mint time in `access_token.token_sha256` (indexed). This is safe as an indexed lookup key because the tokens carry 256 bits of CSPRNG entropy, making the digest non-brute-forceable — the same approach used by GitHub and Stripe. On verification, the daemon computes `SHA-256(plaintext)` and performs a single indexed lookup to find the candidate row, then runs Argon2id to confirm the credential. This reduces verification from O(n_tokens) Argon2 operations to O(1). Argon2id remains the actual credential check (defense in depth); SHA-256 is only the index. Rows minted before migration V010 have `token_sha256 IS NULL` and authenticate via a fallback linear scan; the digest is opportunistically backfilled on first successful verify.
 
 The plaintext is returned once at mint and never stored. `AccessTokenMint` has a redacting `Debug` impl.
 
