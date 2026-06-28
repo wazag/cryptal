@@ -375,7 +375,7 @@ crates/
   cryptal-tui/       the `cryptal-tui` binary
   cryptal-py/        Python SDK (PyO3)
 web/                 React + Vite + TS dashboard (embedded into the daemon)
-docs/                this document + topic docs + per-phase design records
+docs/                this document + the topic docs
 justfile             local checks: `just lint`, `just test`, web-* recipes
 deny.toml            supply-chain policy (cargo-deny)
 ```
@@ -404,4 +404,4 @@ deny.toml            supply-chain policy (cargo-deny)
 | Roadmap & status | [roadmap.md](roadmap.md) |
 | Doc index | [index.md](index.md) |
 
-Per-feature design records (the "why" behind each phase) are the dated `docs/*-design.md` files.
+The per-phase design records that drove development are preserved in git history.

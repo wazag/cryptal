@@ -13,3 +13,10 @@ __pycache__/
 # Web UI build artifacts (web/package-lock.json IS committed)
 /web/dist/
 /web/node_modules/
+
+# Local tool caches / agent tooling (never committed)
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.claude/
+.superpowers/
