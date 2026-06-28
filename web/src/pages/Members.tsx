@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -151,7 +152,7 @@ export default function Members() {
 
       {!loading && !error && members !== null && (
         members.length === 0 ? (
-          <p className="status-msg">No members found for this scope.</p>
+          <EmptyState message="No members assigned to this scope yet." />
         ) : (
           <div className="table-wrapper">
             <table className="audit-table">

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import type { ProjectDto } from '../types';
 
 export default function Projects() {
@@ -40,7 +41,7 @@ export default function Projects() {
   if (loading) return <p className="status-msg">Loading projects…</p>;
   if (error) return <p className="status-msg error" role="alert">{error}</p>;
   if (!projects || projects.length === 0)
-    return <p className="status-msg">No projects found.</p>;
+    return <EmptyState message="No projects yet." />;
 
   return (
     <div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -147,7 +148,7 @@ export default function Tokens() {
 
       {!loading && !error && tokens !== null && (
         tokens.length === 0 ? (
-          <p className="status-msg">No tokens found for this identity.</p>
+          <EmptyState message="No tokens for this identity yet." />
         ) : (
           <div className="table-wrapper">
             <table className="audit-table">

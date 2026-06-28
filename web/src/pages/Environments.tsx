@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import type { EnvironmentDto } from '../types';
 
 export default function Environments() {
@@ -37,7 +38,7 @@ export default function Environments() {
   if (loading) return <p className="status-msg">Loading environments…</p>;
   if (error) return <p className="status-msg error" role="alert">{error}</p>;
   if (!envs || envs.length === 0)
-    return <p className="status-msg">No environments found.</p>;
+    return <EmptyState message="No environments in this project yet." />;
 
   return (
     <div>

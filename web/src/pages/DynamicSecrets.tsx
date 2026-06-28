@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -239,7 +240,7 @@ export default function DynamicSecrets() {
           </div>
 
           {providers.length === 0 ? (
-            <p className="status-msg">No providers configured for this project.</p>
+            <EmptyState icon="dynamic" message="No providers configured for this project." />
           ) : (
             <div className="table-wrapper">
               <table className="audit-table">
@@ -284,7 +285,7 @@ export default function DynamicSecrets() {
 
           <h3 className="section-title">Leases</h3>
           {leases !== null && leases.length === 0 ? (
-            <p className="status-msg">No leases found for this project.</p>
+            <EmptyState message="No active leases for this project." />
           ) : leases !== null && (
             <div className="table-wrapper">
               <table className="audit-table">
