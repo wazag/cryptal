@@ -265,7 +265,7 @@ where
 mod tests {
     use super::*;
     use crate::state::{AppState, RootKeySource, RotationPolicy};
-    use cryptal_core::crypto::Key32;
+    use cryptal_core::{PutProviderConfigOptions, crypto::Key32};
     use std::time::Duration;
     use tempfile::{TempDir, tempdir};
 
@@ -437,13 +437,15 @@ mod tests {
         let config = storage
             .put_provider_config(
                 "sweep-test",
-                "primary",
-                "postgres",
-                3600,
-                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
-                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
-                "DROP ROLE IF EXISTS \"{{username}}\";",
-                Some("operator"),
+                PutProviderConfigOptions {
+                    name: "primary",
+                    kind: "postgres",
+                    default_ttl_secs: 3600,
+                    connection_json: br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                    creation_sql: "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                    revocation_sql: "DROP ROLE IF EXISTS \"{{username}}\";",
+                    actor_id: Some("operator"),
+                },
             )
             .unwrap();
         (storage, config)
@@ -492,13 +494,15 @@ mod tests {
             .storage
             .put_provider_config(
                 "sweep-test",
-                "primary",
-                "postgres",
-                3600,
-                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
-                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
-                "DROP ROLE IF EXISTS \"{{username}}\";",
-                Some("operator"),
+                PutProviderConfigOptions {
+                    name: "primary",
+                    kind: "postgres",
+                    default_ttl_secs: 3600,
+                    connection_json: br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                    creation_sql: "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                    revocation_sql: "DROP ROLE IF EXISTS \"{{username}}\";",
+                    actor_id: Some("operator"),
+                },
             )
             .unwrap();
 
@@ -559,13 +563,15 @@ mod tests {
             .storage
             .put_provider_config(
                 "sweep-fail",
-                "primary",
-                "postgres",
-                3600,
-                br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
-                "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
-                "DROP ROLE IF EXISTS \"{{username}}\";",
-                Some("operator"),
+                PutProviderConfigOptions {
+                    name: "primary",
+                    kind: "postgres",
+                    default_ttl_secs: 3600,
+                    connection_json: br#"{"dsn":"postgres://admin:s3cr3t@localhost/db"}"#,
+                    creation_sql: "CREATE ROLE \"{{username}}\" LOGIN PASSWORD '{{password}}' VALID UNTIL '{{expiration}}';",
+                    revocation_sql: "DROP ROLE IF EXISTS \"{{username}}\";",
+                    actor_id: Some("operator"),
+                },
             )
             .unwrap();
 

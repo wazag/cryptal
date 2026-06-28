@@ -4,11 +4,11 @@ mod environments;
 mod folders;
 mod identities;
 mod identity_kinds;
-mod imports;
+pub(crate) mod imports;
 mod pdk_cache;
 mod projects;
 mod roles;
-mod secrets;
+pub(crate) mod secrets;
 mod tags;
 mod tokens;
 

@@ -2,7 +2,10 @@
 ///
 /// Precedence under test (highest to lowest):
 ///   local personal > local shared > imported (personal-or-shared at the source folder)
-use cryptal_core::{FolderPath, Storage, crypto::Key32};
+use cryptal_core::{
+    CreateFolderImportOptions, FolderPath, ListSecretsOptions, PutPersonalSecretOptions, Storage,
+    crypto::Key32,
+};
 use tempfile::tempdir;
 
 fn fp(s: &str) -> FolderPath {
@@ -29,8 +32,19 @@ fn put_shared(s: &Storage, env: &str, path: &str, name: &str, value: &str) {
 }
 
 fn put_personal(s: &Storage, env: &str, path: &str, name: &str, value: &str, owner: &str) {
-    s.put_personal_secret("proj", env, &fp(path), name, value, None, owner, None)
-        .unwrap();
+    s.put_personal_secret(
+        "proj",
+        env,
+        PutPersonalSecretOptions {
+            path: &fp(path),
+            name,
+            value,
+            comment: None,
+            owner_identity_id: owner,
+            actor_id: None,
+        },
+    )
+    .unwrap();
 }
 
 // ── 1. Alice personal override on an imported secret ────────────────────────
@@ -48,12 +62,14 @@ fn alice_personal_shadows_imported_shared() {
     s.create_folder_import(
         "proj",
         "dev",
-        &fp("/"),
-        "staging",
-        &fp("/"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &fp("/"),
+            source_env: "staging",
+            source_path: &fp("/"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -95,12 +111,14 @@ fn viewer_none_unchanged_behavior() {
     s.create_folder_import(
         "proj",
         "dev",
-        &fp("/"),
-        "staging",
-        &fp("/"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &fp("/"),
+            source_env: "staging",
+            source_path: &fp("/"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
     put_shared(&s, "staging", "/", "DB_URL", "postgres://staging");
@@ -123,12 +141,14 @@ fn local_personal_wins_over_local_shared_with_imports_enabled() {
     s.create_folder_import(
         "proj",
         "dev",
-        &fp("/"),
-        "staging",
-        &fp("/"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &fp("/"),
+            source_env: "staging",
+            source_path: &fp("/"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -151,12 +171,14 @@ fn personal_only_secret_surfaces_for_owner_only() {
     s.create_folder_import(
         "proj",
         "dev",
-        &fp("/"),
-        "staging",
-        &fp("/"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &fp("/"),
+            source_env: "staging",
+            source_path: &fp("/"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -195,12 +217,14 @@ fn local_shared_wins_over_import() {
     s.create_folder_import(
         "proj",
         "dev",
-        &fp("/"),
-        "staging",
-        &fp("/"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &fp("/"),
+            source_env: "staging",
+            source_path: &fp("/"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -250,12 +274,14 @@ fn list_secrets_with_viewer_includes_personal_override() {
     s.create_folder_import(
         "proj",
         "dev",
-        &fp("/"),
-        "staging",
-        &fp("/"),
-        false,
-        None,
-        None,
+        CreateFolderImportOptions {
+            parent_path: &fp("/"),
+            source_env: "staging",
+            source_path: &fp("/"),
+            recursive: false,
+            position: None,
+            actor_id: None,
+        },
     )
     .unwrap();
 
@@ -268,12 +294,14 @@ fn list_secrets_with_viewer_includes_personal_override() {
         .list_secrets_with_viewer(
             "proj",
             "dev",
-            &fp("/"),
-            false,
-            false,
-            &[],
-            true,
-            Some(&alice_id),
+            ListSecretsOptions {
+                path: &fp("/"),
+                recursive: false,
+                include_tags: false,
+                filter_tags: &[],
+                include_imports: true,
+                viewer: Some(&alice_id),
+            },
         )
         .unwrap();
     let alice_map: std::collections::HashMap<_, _> = alice_list
@@ -296,12 +324,14 @@ fn list_secrets_with_viewer_includes_personal_override() {
         .list_secrets_with_viewer(
             "proj",
             "dev",
-            &fp("/"),
-            false,
-            false,
-            &[],
-            true,
-            Some(&bob_id),
+            ListSecretsOptions {
+                path: &fp("/"),
+                recursive: false,
+                include_tags: false,
+                filter_tags: &[],
+                include_imports: true,
+                viewer: Some(&bob_id),
+            },
         )
         .unwrap();
     let bob_map: std::collections::HashMap<_, _> = bob_list
@@ -313,7 +343,18 @@ fn list_secrets_with_viewer_includes_personal_override() {
 
     // viewer=None: both shared.
     let none_list = s
-        .list_secrets_with_viewer("proj", "dev", &fp("/"), false, false, &[], true, None)
+        .list_secrets_with_viewer(
+            "proj",
+            "dev",
+            ListSecretsOptions {
+                path: &fp("/"),
+                recursive: false,
+                include_tags: false,
+                filter_tags: &[],
+                include_imports: true,
+                viewer: None,
+            },
+        )
         .unwrap();
     let none_map: std::collections::HashMap<_, _> = none_list
         .iter()

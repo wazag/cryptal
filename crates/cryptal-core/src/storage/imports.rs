@@ -6,19 +6,57 @@ use crate::path::FolderPath;
 use rusqlite::{Connection, params};
 use ulid::Ulid;
 
+// ── Options structs ────────────────────────────────────────────────────────────
+
+/// Options for [`Storage::create_folder_import`].
+#[derive(Debug, Clone)]
+pub struct CreateFolderImportOptions<'a> {
+    /// Folder path in the destination environment that receives the import.
+    pub parent_path: &'a FolderPath,
+    /// Slug of the source environment (must be in the same project).
+    pub source_env: &'a str,
+    /// Folder path in the source environment to import from.
+    pub source_path: &'a FolderPath,
+    /// Whether the import is recursive (includes sub-folders).
+    pub recursive: bool,
+    /// Explicit sort position; `None` appends after the current maximum.
+    pub position: Option<i64>,
+    /// Identity id of the actor performing the action (for audit).
+    pub actor_id: Option<&'a str>,
+}
+
+/// Options for [`Storage::update_folder_import`].
+#[derive(Debug, Clone)]
+pub struct UpdateFolderImportOptions<'a> {
+    /// New source environment slug; `None` leaves it unchanged.
+    pub new_source_env: Option<&'a str>,
+    /// New source folder path; `None` leaves it unchanged.
+    pub new_source_path: Option<&'a FolderPath>,
+    /// New recursive flag; `None` leaves it unchanged.
+    pub new_recursive: Option<bool>,
+    /// New sort position; `None` leaves it unchanged.
+    pub new_position: Option<i64>,
+    /// Identity id of the actor performing the action (for audit).
+    pub actor_id: Option<&'a str>,
+}
+
+// ── impl Storage ───────────────────────────────────────────────────────────────
+
 impl Storage {
-    #[allow(clippy::too_many_arguments)]
     pub fn create_folder_import(
         &self,
         project_slug: &str,
         env_slug: &str,
-        parent_path: &FolderPath,
-        source_env: &str,
-        source_path: &FolderPath,
-        recursive: bool,
-        position: Option<i64>,
-        actor_id: Option<&str>,
+        opts: CreateFolderImportOptions<'_>,
     ) -> Result<FolderImport> {
+        let CreateFolderImportOptions {
+            parent_path,
+            source_env,
+            source_path,
+            recursive,
+            position,
+            actor_id,
+        } = opts;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
         let folder_id = self.resolve_folder_id_for(&env_id, parent_path)?;
 
@@ -132,18 +170,20 @@ impl Storage {
         })
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn update_folder_import(
         &self,
         project_slug: &str,
         env_slug: &str,
         import_id: &str,
-        new_source_env: Option<&str>,
-        new_source_path: Option<&FolderPath>,
-        new_recursive: Option<bool>,
-        new_position: Option<i64>,
-        actor_id: Option<&str>,
+        opts: UpdateFolderImportOptions<'_>,
     ) -> Result<FolderImport> {
+        let UpdateFolderImportOptions {
+            new_source_env,
+            new_source_path,
+            new_recursive,
+            new_position,
+            actor_id,
+        } = opts;
         let (project_id, env_id) = self.lookup_env_id(project_slug, env_slug)?;
 
         // Read existing row to know what to keep.

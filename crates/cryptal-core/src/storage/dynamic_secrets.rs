@@ -5,6 +5,46 @@ use crate::error::CoreError;
 use rusqlite::{OptionalExtension, params};
 use ulid::Ulid;
 
+// ── Options structs ────────────────────────────────────────────────────────────
+
+/// Options for [`Storage::put_provider_config`].
+///
+/// The `connection_json` field contains a sealed DSN and is redacted in `Debug` output.
+#[derive(Clone)]
+pub struct PutProviderConfigOptions<'a> {
+    /// Human-readable name for this provider (unique per project).
+    pub name: &'a str,
+    /// Provider kind (e.g. `"postgres"`).
+    pub kind: &'a str,
+    /// Default TTL in seconds for leases issued by this provider.
+    pub default_ttl_secs: i64,
+    /// Raw JSON bytes for the connection configuration (will be AEAD-sealed at rest).
+    pub connection_json: &'a [u8],
+    /// SQL template used to create ephemeral credentials.
+    pub creation_sql: &'a str,
+    /// SQL template used to revoke ephemeral credentials.
+    pub revocation_sql: &'a str,
+    /// Identity id of the actor performing the write (for audit).
+    pub actor_id: Option<&'a str>,
+}
+
+impl std::fmt::Debug for PutProviderConfigOptions<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PutProviderConfigOptions")
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("default_ttl_secs", &self.default_ttl_secs)
+            .field(
+                "connection_json",
+                &format_args!("<{} bytes redacted>", self.connection_json.len()),
+            )
+            .field("creation_sql", &self.creation_sql)
+            .field("revocation_sql", &self.revocation_sql)
+            .field("actor_id", &self.actor_id)
+            .finish()
+    }
+}
+
 // ── Public structs ─────────────────────────────────────────────────────────────
 
 /// A registered dynamic-secret provider config (sealed_connection is NOT included).
@@ -37,25 +77,27 @@ pub struct DynamicLease {
 // ── impl Storage ───────────────────────────────────────────────────────────────
 
 impl Storage {
-    /// Create or replace a provider config; seals `connection_json` under the project DEK.
+    /// Create or replace a provider config; seals `opts.connection_json` under the project DEK.
     ///
     /// If a config with the same (project_id, name) already exists, reuses its id and
     /// re-seals the connection under that stable id's AAD, then UPDATEs the row.
     /// Otherwise INSERTs a new row with a fresh ulid.
     ///
     /// Audit action: `dynamic:config-put` (metadata: name, kind — NO dsn).
-    #[allow(clippy::too_many_arguments)]
     pub fn put_provider_config(
         &self,
         project_slug: &str,
-        name: &str,
-        kind: &str,
-        default_ttl_secs: i64,
-        connection_json: &[u8],
-        creation_sql: &str,
-        revocation_sql: &str,
-        actor_id: Option<&str>,
+        opts: PutProviderConfigOptions<'_>,
     ) -> Result<DynamicProviderConfig> {
+        let PutProviderConfigOptions {
+            name,
+            kind,
+            default_ttl_secs,
+            connection_json,
+            creation_sql,
+            revocation_sql,
+            actor_id,
+        } = opts;
         let project_id = self.lookup_project_id(project_slug)?;
         let pdk = {
             let kms = self.kms_key();
@@ -546,13 +588,15 @@ mod tests {
         storage
             .put_provider_config(
                 "acme",
-                "primary",
-                "postgres",
-                3600,
-                CONN_JSON,
-                CREATE_SQL,
-                REVOKE_SQL,
-                Some("operator"),
+                PutProviderConfigOptions {
+                    name: "primary",
+                    kind: "postgres",
+                    default_ttl_secs: 3600,
+                    connection_json: CONN_JSON,
+                    creation_sql: CREATE_SQL,
+                    revocation_sql: REVOKE_SQL,
+                    actor_id: Some("operator"),
+                },
             )
             .unwrap()
     }
@@ -619,13 +663,15 @@ mod tests {
         let cfg2 = storage
             .put_provider_config(
                 "acme",
-                "primary",
-                "postgres",
-                7200,
-                new_json,
-                CREATE_SQL,
-                REVOKE_SQL,
-                Some("operator"),
+                PutProviderConfigOptions {
+                    name: "primary",
+                    kind: "postgres",
+                    default_ttl_secs: 7200,
+                    connection_json: new_json,
+                    creation_sql: CREATE_SQL,
+                    revocation_sql: REVOKE_SQL,
+                    actor_id: Some("operator"),
+                },
             )
             .unwrap();
 
