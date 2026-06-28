@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -93,7 +94,7 @@ export default function Identities() {
 
       {!loading && !error && identities !== null && (
         identities.length === 0 ? (
-          <p className="status-msg">No identities found.</p>
+          <EmptyState message="No identities yet." />
         ) : (
           <div className="table-wrapper">
             <table className="audit-table">

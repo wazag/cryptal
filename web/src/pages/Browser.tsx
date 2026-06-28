@@ -2,8 +2,10 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import Icon from '../components/Icon';
 import type { FolderDto, SecretListItem } from '../types';
 
 interface BrowserProps {
@@ -153,7 +155,7 @@ export default function Browser({ project, env }: BrowserProps) {
       </div>
 
       {folders && folders.length === 0 && secrets && secrets.length === 0 && (
-        <p className="status-msg">This folder is empty.</p>
+        <EmptyState icon="folder" message="This folder is empty." />
       )}
 
       {folders && folders.length > 0 && (
@@ -167,7 +169,7 @@ export default function Browser({ project, env }: BrowserProps) {
                   onClick={() => handleFolderClick(f)}
                   aria-label={`Open folder ${f.name}`}
                 >
-                  <span className="item-icon" aria-hidden="true">&#128193;</span>
+                  <Icon name="folder" className="item-icon" />
                   <span className="item-name">{f.name}</span>
                 </button>
               </li>
@@ -187,7 +189,7 @@ export default function Browser({ project, env }: BrowserProps) {
                   onClick={() => handleSecretClick(s)}
                   aria-label={`Open secret ${s.name}`}
                 >
-                  <span className="item-icon" aria-hidden="true">&#128274;</span>
+                  <Icon name="secret" className="item-icon" />
                   <span className="item-name">{s.name}</span>
                   <span className="item-meta">v{s.current_version}</span>
                 </button>

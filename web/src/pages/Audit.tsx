@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiClient, ApiError } from '../api';
 import { useToken } from '../auth';
+import EmptyState from '../components/EmptyState';
 import { Loading, ErrorBanner } from '../components/Loading';
 import type { AuditEventDto } from '../types';
 
@@ -70,7 +71,7 @@ export default function Audit() {
       {!loading && !error && events !== null && (
         <>
           {events.length === 0 && offset === 0 ? (
-            <p className="status-msg">No audit events found.</p>
+            <EmptyState message="No audit events recorded yet." />
           ) : (
             <div className="table-wrapper">
               <table className="audit-table">

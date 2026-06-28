@@ -77,7 +77,7 @@ describe('Identities page', () => {
     renderIdentities();
 
     await waitFor(() => {
-      expect(screen.getByText(/no identities found/i)).toBeInTheDocument();
+      expect(screen.getByText(/no identities yet/i)).toBeInTheDocument();
     });
   });
 
