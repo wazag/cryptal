@@ -7,6 +7,7 @@ import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import SecretOnceModal from '../components/SecretOnceModal';
+import { useToast } from '../toast';
 import type { ProjectDto, ProviderConfigView, LeaseView } from '../types';
 
 interface OneTimeSecret {
@@ -18,6 +19,7 @@ interface OneTimeSecret {
 
 export default function DynamicSecrets() {
   const { token, clear } = useToken();
+  const { notify } = useToast();
 
   const [projects, setProjects] = useState<ProjectDto[] | null>(null);
   const [projectsNote, setProjectsNote] = useState<string | null>(null);
@@ -153,6 +155,7 @@ export default function DynamicSecrets() {
       values.creation_sql.trim() || undefined,
       values.revocation_sql.trim() || undefined,
     );
+    notify(`Provider "${values.name}" created`);
     setShowNewProvider(false);
     loadProvisioningData();
   }
@@ -161,6 +164,7 @@ export default function DynamicSecrets() {
     if (!deletingProvider) return;
     const client = new ApiClient(token!);
     await client.deleteProvider(selectedProject, deletingProvider.name);
+    notify(`Provider "${deletingProvider.name}" deleted`);
     setDeletingProvider(null);
     loadProvisioningData();
   }
@@ -197,6 +201,7 @@ export default function DynamicSecrets() {
     if (!revokingLease) return;
     const client = new ApiClient(token!);
     await client.revokeLease(selectedProject, revokingLease.id);
+    notify('Lease revoked');
     setRevokingLease(null);
     loadLeases();
   }

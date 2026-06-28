@@ -137,6 +137,11 @@ higher is required for every write operation; a viewer token receives a 403, sur
 inline as "Insufficient permissions: a member role or higher is required". Writes are
 RBAC-gated server-side — the client never gates on role and fails closed at the daemon.
 
+Every successful mutation (across secrets, folders, identities, members, tokens,
+providers, and leases) shows a transient **toast** in the bottom-right corner
+confirming the action. Toasts carry only outcome messages (e.g. `Secret "DB_URL" updated`)
+— never secret values.
+
 ### New secret
 
 On the Browser screen, click **+ New secret** to open a form with two fields: **Name**

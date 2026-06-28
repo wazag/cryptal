@@ -5,6 +5,7 @@ import { useToken } from '../auth';
 import { Loading, ErrorBanner } from '../components/Loading';
 import FormModal from '../components/FormModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { useToast } from '../toast';
 import type { SecretVersionMetaDto } from '../types';
 
 interface SecretDetailProps {
@@ -21,6 +22,7 @@ type ModalState =
 export default function SecretDetail({ project, env }: SecretDetailProps) {
   const { '*': splatPath = '' } = useParams();
   const { token, clear } = useToken();
+  const { notify } = useToast();
   const navigate = useNavigate();
 
   // Parse name and folder path from splat
@@ -149,12 +151,14 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
   async function handleSetValue(values: Record<string, string>) {
     const client = new ApiClient(token!);
     await client.putSecret(project, env, pathPrefix, name, values.value ?? '');
+    notify(`Secret "${name}" updated`);
     refetch();
   }
 
   async function handleDelete() {
     const client = new ApiClient(token!);
     await client.deleteSecret(project, env, pathPrefix, name);
+    notify(`Secret "${name}" deleted`);
     setRevealedValue(null);
     // Navigate back to the browser at this secret's folder.
     navigate(backPath);
@@ -163,6 +167,7 @@ export default function SecretDetail({ project, env }: SecretDetailProps) {
   async function handleRestore(version: number) {
     const client = new ApiClient(token!);
     await client.restoreVersion(project, env, pathPrefix, name, version);
+    notify(`Restored version ${version}`);
     refetch();
   }
 
