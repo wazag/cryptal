@@ -9,6 +9,11 @@ use crate::model::{
     Screen,
 };
 
+/// Upper bound for the help-overlay scroll offset. The view clamps further to the
+/// actual (content − viewport) height; this just prevents unbounded growth from
+/// repeated key presses. Comfortably exceeds the help content length.
+const HELP_MAX_SCROLL: u16 = 60;
+
 /// Apply `msg` to `app` and return any async commands that should be spawned.
 ///
 /// This function is **pure** — it performs no I/O, no allocations beyond
@@ -188,6 +193,32 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
         return vec![];
     }
 
+    // ----- help overlay: scroll keys + close while it is open -----
+    if app.show_help {
+        match key.code {
+            KeyCode::Char('?') | KeyCode::Esc | KeyCode::Char('q') => {
+                app.show_help = false;
+                app.help_scroll = 0;
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                app.help_scroll = (app.help_scroll + 1).min(HELP_MAX_SCROLL);
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                app.help_scroll = app.help_scroll.saturating_sub(1);
+            }
+            KeyCode::PageDown => {
+                app.help_scroll = (app.help_scroll + 10).min(HELP_MAX_SCROLL);
+            }
+            KeyCode::PageUp => {
+                app.help_scroll = app.help_scroll.saturating_sub(10);
+            }
+            KeyCode::Char('g') | KeyCode::Home => app.help_scroll = 0,
+            KeyCode::Char('G') | KeyCode::End => app.help_scroll = HELP_MAX_SCROLL,
+            _ => {}
+        }
+        return vec![];
+    }
+
     match key.code {
         // ---- quit ----
         KeyCode::Char('q') => {
@@ -198,7 +229,8 @@ fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Cmd> {
 
         // ---- help overlay ----
         KeyCode::Char('?') => {
-            app.show_help = !app.show_help;
+            app.show_help = true;
+            app.help_scroll = 0;
             vec![]
         }
 
@@ -2168,6 +2200,32 @@ mod tests {
         assert!(app.show_help);
         update(&mut app, key(KeyCode::Char('?')));
         assert!(!app.show_help);
+    }
+
+    #[test]
+    fn help_overlay_scrolls_and_resets_on_close() {
+        let mut app = App::new();
+        update(&mut app, key(KeyCode::Char('?'))); // open
+        assert!(app.show_help);
+        assert_eq!(app.help_scroll, 0);
+
+        update(&mut app, key(KeyCode::Down));
+        update(&mut app, key(KeyCode::Char('j')));
+        assert_eq!(app.help_scroll, 2);
+        update(&mut app, key(KeyCode::Up));
+        assert_eq!(app.help_scroll, 1);
+        update(&mut app, key(KeyCode::Char('g')));
+        assert_eq!(app.help_scroll, 0);
+
+        // Scroll up at the top stays clamped at 0 (no underflow).
+        update(&mut app, key(KeyCode::Up));
+        assert_eq!(app.help_scroll, 0);
+
+        // Esc closes and resets the scroll.
+        update(&mut app, key(KeyCode::Down));
+        update(&mut app, key(KeyCode::Esc));
+        assert!(!app.show_help);
+        assert_eq!(app.help_scroll, 0);
     }
 
     // ---- path pop utility ----

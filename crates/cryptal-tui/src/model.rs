@@ -805,6 +805,9 @@ pub struct App {
     /// (green). Set by the `Msg::Failed` (error) and `Msg::Saved`/`Msg::SecretMinted`
     /// (success) arms.
     pub status_is_error: bool,
+    /// Vertical scroll offset (in lines) for the help overlay, so the full keymap is
+    /// reachable on terminals shorter than the help content.
+    pub help_scroll: u16,
 }
 
 impl App {
@@ -849,6 +852,7 @@ impl App {
             dyn_focus: DynFocus::Providers,
             now_ms: 0,
             status_is_error: false,
+            help_scroll: 0,
         }
     }
 
@@ -987,6 +991,7 @@ impl std::fmt::Debug for App {
             .field("dyn_focus", &self.dyn_focus)
             .field("now_ms", &self.now_ms)
             .field("status_is_error", &self.status_is_error)
+            .field("help_scroll", &self.help_scroll)
             .finish_non_exhaustive()
     }
 }
