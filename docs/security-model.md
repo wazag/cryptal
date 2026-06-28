@@ -45,6 +45,8 @@ Three-layer structure:
 
 **Secret values** are encrypted under the PDK with AAD `"cryptal:v1:secret:<secret_id>:v<version>"`. The version number in the AAD prevents ciphertext from one version being substituted for another.
 
+**Dynamic-provider connection blobs** (the admin DSN for a dynamic-secret provider) are sealed under the project's PDK with AAD `"cryptal:v1:dynamic-config:<config_id>"`, binding the sealed connection JSON to its provider-config row.
+
 All ciphertext blobs are stored as `nonce || ciphertext` (12 bytes nonce, then the GCM ciphertext including 16-byte auth tag).
 
 ### Nonces
@@ -93,9 +95,9 @@ Every mutation and auth event writes a row to `audit_log`:
 | `resource_path` | HTTP path or storage path |
 | `metadata_json` | JSON blob with extra fields (e.g. `remote_addr`, `method`) |
 
-Auth events are written **before** the response is sent and are non-skippable: if audit write fails, the mutation is rolled back.
+Auth events (missing/malformed/invalid/forbidden) are recorded by the auth middleware on a **best-effort** basis, outside any request transaction — a failed audit write is logged and ignored, and does not block the request's (typically error) response.
 
-Mutation events are written **inside** the storage transaction for the operation. If the transaction rolls back (e.g. constraint violation), the audit row rolls back too — no phantom audit entries.
+Mutation events are written **inside** the storage transaction for the operation. If the transaction rolls back (e.g. constraint violation), the audit row rolls back too — no phantom audit entries. (The transactional guarantee applies to mutation events only, not the best-effort auth events above.)
 
 The audit log is queryable via `GET /v1/audit` (see [http-api.md](http-api.md#audit)). Requires `audit:*:read` scope on TCP.
 

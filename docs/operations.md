@@ -12,7 +12,7 @@ cryptal uses two per-user directories resolved via the `dirs` crate. No system-w
 | `tls/server.cert.pem` | same config dir as root.key | same | same | Auto-generated TLS certificate (mode 0644). Created on first TCP start |
 | `tls/server.key.pem` | same config dir as root.key | same | same | Auto-generated TLS private key (mode 0600) |
 | `cryptal.sock` | `$TMPDIR/cryptal-<uid>.sock` | `$XDG_RUNTIME_DIR/cryptal.sock` (fallback `/tmp/cryptal-<uid>.sock`) | `\\.\pipe\cryptal-<USERNAME>` (named pipe; no filesystem entry) | IPC socket / named pipe. Re-created on each daemon start |
-| `cryptal.sock.lock` | same dir as socket | same | `%LOCALAPPDATA%\cryptal\cryptal.lock` (opened on start; singleton enforced by named-pipe `first_pipe_instance`) | Advisory lock file. Prevents two daemon instances from racing the socket bind |
+| `cryptal.lock` | same dir as socket | same | `%LOCALAPPDATA%\cryptal\cryptal.lock` (opened on start; singleton enforced by named-pipe `first_pipe_instance`) | Advisory lock file (the socket path with its extension replaced by `.lock`, e.g. `cryptal.sock` → `cryptal.lock`). Prevents two daemon instances from racing the socket bind |
 
 Override locations with CLI flags:
 ```bash
@@ -129,11 +129,11 @@ Step 3 is destructive. After removing `root.key`, the database is permanently un
 
 Check for a stale lock file:
 ```bash
-ls -la /tmp/cryptal-$(id -u).sock.lock   # Linux/macOS
+ls -la /tmp/cryptal-$(id -u).lock   # Linux/macOS
 ```
 If the daemon crashed and left a stale lock, you may need to remove it manually (the OS should release advisory locks on exit but file-based locks may persist if using a different locking scheme):
 ```bash
-rm -f /tmp/cryptal-$(id -u).sock.lock
+rm -f /tmp/cryptal-$(id -u).lock
 ```
 
 Enable debug logging:

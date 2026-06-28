@@ -20,16 +20,20 @@ you need to get a working development environment and submit a pull request.
 
 ```
 crates/
-  cryptal-core/    — domain types, crypto, storage
-  cryptal-proto/   — shared protobuf/IPC types
-  cryptal-daemon/  — the local daemon binary (UDS + TCP)
-  cryptal-client/  — Rust client library
+  cryptal-core/    — domain types, crypto + key hierarchy, RBAC, references, storage, migrations
+  cryptal-proto/   — shared request/response DTO types (serde + utoipa schemas)
+  cryptal-daemon/  — the local daemon binary (UDS / named-pipe / TCP+TLS; scheduler; embedded web UI)
+  cryptal-client/  — async Rust client library (+ SSE consumer)
+  cryptal-connect/ — connection/config/context resolution shared by the CLI and TUI
+  cryptal-cli/     — the `cryptal` command-line binary (clap)
+  cryptal-tui/     — the `cryptal-tui` terminal UI binary (ratatui)
   cryptal-py/      — PyO3 extension module (cdylib)
+web/               — React + Vite + TypeScript dashboard (embedded into the daemon behind `web-ui`)
 python/
   cryptal/         — Python package (wraps cryptal-py + ships the daemon binary)
 tests/
   python/          — pytest integration tests
-docs/              — architecture documentation
+docs/              — architecture + topic documentation
 ```
 
 ## Setting Up

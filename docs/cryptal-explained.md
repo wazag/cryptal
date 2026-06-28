@@ -113,7 +113,7 @@ More detail: [security-model.md](security-model.md).
 
 ## 5. The data model
 
-Everything is one SQLite database (`cryptal.db`, WAL mode), accessed through a single serialized `Storage` connection. The schema is built by ordered migrations `V001`–`V009`:
+Everything is one SQLite database (`cryptal.db`, WAL mode), accessed through a single serialized `Storage` connection. The schema is built by ordered migrations `V001`–`V010`:
 
 | Migration | Adds |
 |---|---|
@@ -126,6 +126,7 @@ Everything is one SQLite database (`cryptal.db`, WAL mode), accessed through a s
 | V007 | `role_assignment` (RBAC, instance + per-project) |
 | V008 | `key_rotation` (per-key last-rotated + count) |
 | V009 | `dynamic_provider_config` + `dynamic_lease` |
+| V010 | `token_sha256` indexed column on `access_token` (fast token lookup; Argon2id still verifies) |
 
 The core resource tree:
 

@@ -4,11 +4,16 @@
 
 | Crate | Responsibility |
 |---|---|
-| `cryptal-core` | SQLite storage layer, all crypto primitives, domain structs, schema migrations via Refinery |
-| `cryptal-daemon` | Axum HTTP server. Registers routes, middleware, UDS + optional TCP/TLS listeners, single-instance lock |
-| `cryptal-client` | Async Hyper-based HTTP client. Supports both Unix-domain socket and TCP/TLS connections. Used by the Python binding |
-| `cryptal-proto` | Shared serde-annotated request/response DTOs, no logic |
+| `cryptal-core` | SQLite storage layer, all crypto primitives + key hierarchy, RBAC, references, domain structs, schema migrations |
+| `cryptal-proto` | Shared serde-annotated request/response DTOs (+ utoipa schemas), no logic |
+| `cryptal-daemon` | Axum HTTP server. Registers routes, auth/RBAC middleware, UDS / named-pipe / optional TCP+TLS listeners, single-instance lock, scheduler, embedded web UI |
+| `cryptal-client` | Async Hyper-based HTTP client (UDS + TCP/TLS) and SSE consumer. Used by the CLI, TUI, and Python binding |
+| `cryptal-connect` | Connection / config / context resolution shared by the CLI and TUI (target, `cli.toml`, `.cryptal` context, daemon auto-spawn) |
+| `cryptal-cli` | The `cryptal` command-line binary (clap) |
+| `cryptal-tui` | The `cryptal-tui` terminal UI binary (ratatui) |
 | `cryptal-py` | PyO3 extension module (`cryptal.cryptal_rust`). Bridges `cryptal-client` into Python |
+
+The browser web dashboard lives in `web/` (React + Vite + TypeScript) and is embedded into the daemon binary behind the `web-ui` cargo feature.
 
 The Python package (`python/cryptal/`) wraps `cryptal-py` with thin API classes (`ProjectsAPI`, `SecretsAPI`, …) and the `auto_daemon` module that transparently launches the daemon binary if it is not already running.
 
@@ -124,7 +129,7 @@ projects:myapp:write — write to project myapp
 *:*:*                — full access
 ```
 
-**Domains:** `projects`, `environments`, `folders`, `secrets`, `tags`, `imports`, `identity-kinds`, `identities`, `tokens`, `audit`.
+**Domains:** `projects`, `environments`, `folders`, `secrets`, `tags`, `imports`, `identity-kinds`, `identities`, `tokens`, `members`, `audit`, `admin`, `dynamic-secrets`.
 
 **Actions:** `read`, `write`, `delete`, `admin`.
 
@@ -134,7 +139,7 @@ Route → required action mapping:
 - `DELETE` → `delete`
 - Certain sensitive routes override the default: `POST /v1/identities`, `PATCH /v1/identities/{id}`, `DELETE /v1/identities/{id}`, `POST /v1/identity-kinds`, `DELETE /v1/identity-kinds/{slug}`, `POST /v1/identities/{id}/tokens`, `DELETE /v1/tokens/{id}` all require `admin`.
 
-The resource segment of a capability is **not enforced** at the route level (coarse enforcement). Fine-grained per-resource scoping is a planned Phase 2 feature.
+The resource segment of a capability is **not enforced** at the route level (coarse domain+action enforcement) — `token_scope_allows` matches on `(domain, action)` and ignores the resource segment. Fine-grained per-resource scoping is possible future work; the current model is fail-closed and correct for the registered routes.
 
 ### Personal secrets
 
