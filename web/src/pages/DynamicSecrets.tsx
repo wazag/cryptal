@@ -27,6 +27,10 @@ export default function DynamicSecrets() {
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A ticking clock so lease statuses flip active → expired live (the status is
+  // derived from `expires_at` vs now; without this the row would stay "active"
+  // until the next refetch even after the lease has expired).
+  const [now, setNow] = useState(() => Date.now());
 
   // Modal state
   const [showNewProvider, setShowNewProvider] = useState(false);
@@ -125,6 +129,14 @@ export default function DynamicSecrets() {
   useEffect(() => {
     return loadProvisioningData();
   }, [loadProvisioningData]);
+
+  // Tick once a second while there are leases, so an "active" lease visibly
+  // flips to "expired" the moment it passes its expiry — no refetch needed.
+  useEffect(() => {
+    if (!leases || leases.length === 0) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [leases]);
 
   async function handleNewProvider(values: Record<string, string>): Promise<void> {
     const ttl = parseInt(values.default_ttl_secs, 10);
@@ -311,7 +323,7 @@ export default function DynamicSecrets() {
                           <span className="lease-status lease-status--revoked">
                             revoked {new Date(l.revoked_at).toLocaleString()}
                           </span>
-                        ) : l.expires_at < Date.now() ? (
+                        ) : l.expires_at < now ? (
                           <span className="lease-status lease-status--expired">expired</span>
                         ) : (
                           <span className="lease-status lease-status--active">active</span>
