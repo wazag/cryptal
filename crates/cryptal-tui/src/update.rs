@@ -23,11 +23,13 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
         Msg::Failed(err) => {
             app.loading = false;
             app.status = Some(err);
+            app.status_is_error = true;
             vec![]
         }
         Msg::Saved(s) => {
             app.loading = false;
             app.status = Some(s);
+            app.status_is_error = false;
             app.input = None;
             app.confirm = None;
             // Kick off a refresh of the current screen so the change shows.
@@ -38,6 +40,7 @@ pub fn update(app: &mut App, msg: Msg) -> Vec<Cmd> {
         }
         Msg::SecretMinted(s) => {
             app.loading = false;
+            app.status_is_error = false;
             app.secret_once = Some(s);
             app.form = None;
             // The underlying list changed (new token / rotation), so refresh.

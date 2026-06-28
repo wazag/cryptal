@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **TUI polish (correctness):** dynamic-secret leases now show a correct three-state status — **revoked** / **expired** (past `expires_at` but not revoked) / **active** — colour-coded, instead of always showing "active" until explicitly revoked. Status-bar messages are now coloured by outcome (green for success/info, red for errors) instead of always red. Hardened the audit page-number math against a divide-by-zero in the render path. The runtime now stamps the model's wall-clock before each draw so the render layer stays pure. See [docs/tui.md](docs/tui.md).
+
 ### Added
 
 - **Web dashboard Phase 3.C** — admin surfaces (members, identities, tokens, key rotation, dynamic secrets) with full mutation support and one-time-secret reveals. Minted access tokens, issued database passwords, and env-backed rotated root keys are each surfaced exactly once in a `SecretOnceModal` — a dedicated modal that displays the value in selectable plaintext with a loud "copy now" banner and clears the value from the DOM on any dismiss. Provider DSNs are entered via a `type="password"` field, cleared on close. Destructive actions (remove member, delete identity, revoke token, rotate keys, delete provider, revoke lease) are gated by confirmation dialogs. 401 → session lock; 403 → inline "insufficient permissions". No clipboard API, no secret in URL/storage/logs/SSE. `SecretOnceModal`, `FormModal` `select` field kind, and 13 new `ApiClient` mutation methods. 129 tests, 11 test files passing. **Web dashboard feature-complete.** See [docs/web-ui.md](docs/web-ui.md).
