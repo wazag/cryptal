@@ -36,7 +36,7 @@ axum-server = { version = "0.8", features = ["tls-rustls"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 rustls = "0.23"
 rustls-pki-types = { version = "1", features = ["std"] }
-sha2 = "0.10"
+sha2 = "0.11"
 time = { version = "0.3.49", features = ["formatting"] }
 tokio-postgres = "0.7"
 async-trait = "0.1"
