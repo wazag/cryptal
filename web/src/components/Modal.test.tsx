@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
+import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import FormModal from './FormModal';
 import ConfirmDialog from './ConfirmDialog';
+import Modal from './Modal';
 
 // jsdom supports createPortal to document.body, so no portal mock is needed.
 
@@ -463,5 +465,37 @@ describe('ConfirmDialog', () => {
     // Escape while pending — must be suppressed
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(mockClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Modal focus restore', () => {
+  it('restores focus to the triggering element when the modal closes', () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            open
+          </button>
+          {open && (
+            <Modal onClose={() => setOpen(false)} aria-label="test">
+              <button type="button" onClick={() => setOpen(false)}>
+                close
+              </button>
+            </Modal>
+          )}
+        </div>
+      );
+    }
+    render(<Harness />);
+    const opener = screen.getByText('open');
+    opener.focus();
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    // Focus moved into the modal.
+    expect(document.activeElement).toBe(screen.getByText('close'));
+    fireEvent.click(screen.getByText('close'));
+    // Focus restored to the opener after close.
+    expect(document.activeElement).toBe(opener);
   });
 });
