@@ -14,7 +14,7 @@ tracing.workspace = true
 ulid.workspace = true
 rusqlite = { version = "0.39", features = ["bundled"] }
 refinery = { version = "0.9", features = ["rusqlite"] }
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 argon2 = "0.5"
 getrandom = "0.4"
 zeroize = { version = "1", features = ["zeroize_derive"] }
