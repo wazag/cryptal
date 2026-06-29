@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **TUI:** introduced a shared `style` module (`header()`, `highlight(accent)`, `dim()`) and routed the previously ad-hoc, re-spelled styles through it. This fixes an inconsistency where the selected-row foreground was black on most screens but white on the projects screen — it is now uniformly black on the accent background across every screen. No other visual change.
+
 - **Web dashboard (modernisation):** a light contemporary polish pass — a sticky, layered header with an **active-navigation underline** (Audit/Admin), subtle page-background depth (a faint radial accent glow), a gradient primary button with a hover lift, softer corner radii on cards/lists/tables, unified input/select focus transitions, and a gentle pulse on the connected live-feed dot. No layout or behavioural changes.
 
 - **TUI:** the help overlay (`?`) is now **scrollable** (`↑`/`↓` or `j`/`k`, `PgUp`/`PgDn`, `g`/`G`). The keymap is longer than a typical terminal is tall, so the lower bindings were previously clipped off-screen and undiscoverable; they're now reachable. `?` or `Esc` closes it. See [docs/tui.md](docs/tui.md).
