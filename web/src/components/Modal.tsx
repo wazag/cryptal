@@ -14,10 +14,15 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 export default function Modal({ onClose, locked = false, children, 'aria-label': ariaLabel }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
 
-  // Move focus into the panel on open
+  // Move focus into the panel on open, and restore it to the triggering element
+  // when the modal closes (so keyboard focus isn't dumped onto <body>).
   useEffect(() => {
+    const previouslyFocused = document.activeElement as HTMLElement | null;
     const first = panelRef.current?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
+    return () => {
+      previouslyFocused?.focus?.();
+    };
   }, []);
 
   // Close on Escape (suppressed while locked)
