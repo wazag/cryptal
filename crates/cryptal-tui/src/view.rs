@@ -1087,9 +1087,23 @@ fn render_status_bar(app: &App, frame: &mut Frame, area: Rect) {
     let left = Span::styled(status_text, Style::default().fg(status_color));
     let right = Span::styled(hint.clone(), Style::default().fg(hint_color));
 
+    // Lay out by DISPLAY width (not bytes — the hint/status can contain multibyte
+    // glyphs). The hint is secondary: when a status is present, reserve at least
+    // half the bar for it so an error message is never fully hidden behind the
+    // hint on a narrow terminal; the hint takes the remaining width and is clipped
+    // if it doesn't fit.
+    let hint_w = Line::from(hint.as_str()).width() as u16;
+    let status_w = Line::from(status_text).width() as u16;
+    let reserved_status = if status_w == 0 {
+        0
+    } else {
+        status_w.min(area.width / 2).max(1)
+    };
+    let hint_cols = hint_w.min(area.width.saturating_sub(reserved_status));
+
     let chunks = Layout::default()
         .direction(Direction::Horizontal)
-        .constraints([Constraint::Fill(1), Constraint::Min(hint.len() as u16 + 2)])
+        .constraints([Constraint::Fill(1), Constraint::Length(hint_cols)])
         .split(area);
 
     frame.render_widget(Paragraph::new(Line::from(vec![left])), chunks[0]);
