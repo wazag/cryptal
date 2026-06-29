@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **TUI:** the status bar no longer hides the status/error message behind the keymap hint on narrow terminals. The hint reserved its full byte-length width (forcing the status to whatever was left, possibly nothing) and mis-measured multibyte glyphs. The hint is now laid out by display width and treated as secondary — at least half the bar is reserved for a present status, and the hint is clipped to the remaining width.
+
 - **Web dashboard (a11y):** closing a modal now restores keyboard focus to the element that opened it, instead of dropping focus onto `<body>`. The modal already trapped focus and moved it in on open; it now captures the previously-focused element and restores it on close.
 
 - **Web dashboard:** dynamic-secret lease statuses now update **live**. The active/expired status is derived from `expires_at` vs the current time, but it was only evaluated at render — so a lease that was "active" when the table loaded stayed "active" on screen even after it expired, until the next refetch. A one-second clock tick (active only while leases are present) now flips a lease to "expired" the moment it passes its expiry.
