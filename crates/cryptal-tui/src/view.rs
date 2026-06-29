@@ -15,6 +15,7 @@ use crate::model::{
     ADMIN_MENU, App, BrowserItem, ConfirmState, DynFocus, FieldKind, FormState, InputState,
     RevealMode, Screen, SecretOnce,
 };
+use crate::style;
 
 // ---------------------------------------------------------------------------
 // Top-level entry point
@@ -80,7 +81,7 @@ fn render_empty(frame: &mut Frame, area: Rect, block: Block, msg: &str) {
     ])
     .split(inner);
     let para = Paragraph::new(msg)
-        .style(Style::default().fg(Color::DarkGray))
+        .style(style::dim())
         .alignment(Alignment::Center);
     frame.render_widget(para, rows[1]);
 }
@@ -197,7 +198,7 @@ fn render_breadcrumb(app: &App, frame: &mut Frame, area: Rect) {
 fn render_main(app: &App, frame: &mut Frame, area: Rect) {
     if app.loading {
         let para = Paragraph::new("Loading…")
-            .style(Style::default().fg(Color::DarkGray))
+            .style(style::dim())
             .block(Block::default().borders(Borders::ALL));
         frame.render_widget(para, area);
         return;
@@ -234,7 +235,7 @@ fn render_projects(app: &App, frame: &mut Frame, area: Rect) {
             ListItem::new(Line::from(vec![
                 Span::styled(p.slug.clone(), Style::default().bold()),
                 Span::raw("  "),
-                Span::styled(p.name.clone(), Style::default().fg(Color::DarkGray)),
+                Span::styled(p.name.clone(), style::dim()),
             ]))
         })
         .collect();
@@ -252,12 +253,7 @@ fn render_projects(app: &App, frame: &mut Frame, area: Rect) {
 
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Blue)
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(style::highlight(Color::Blue))
         .highlight_symbol("> ");
 
     let mut state = ListState::default().with_selected(Some(app.selected));
@@ -280,7 +276,7 @@ fn render_environments(app: &App, frame: &mut Frame, area: Rect) {
             ListItem::new(Line::from(vec![
                 Span::styled(e.slug.clone(), Style::default().bold()),
                 Span::raw("  "),
-                Span::styled(e.name.clone(), Style::default().fg(Color::DarkGray)),
+                Span::styled(e.name.clone(), style::dim()),
             ]))
         })
         .collect();
@@ -299,12 +295,7 @@ fn render_environments(app: &App, frame: &mut Frame, area: Rect) {
 
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Green)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(style::highlight(Color::Green))
         .highlight_symbol("> ");
 
     let mut state = ListState::default().with_selected(Some(app.selected));
@@ -367,12 +358,7 @@ fn render_browser(app: &App, frame: &mut Frame, area: Rect) {
 
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Yellow)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(style::highlight(Color::Yellow))
         .highlight_symbol("> ");
 
     let mut state = ListState::default().with_selected(Some(app.selected));
@@ -420,7 +406,7 @@ fn render_secret_detail(app: &App, frame: &mut Frame, area: Rect) {
                         .add_modifier(Modifier::UNDERLINED),
                 ));
             } else {
-                spans.push(Span::styled(*label, Style::default().fg(Color::DarkGray)));
+                spans.push(Span::styled(*label, style::dim()));
             }
         }
         Line::from(spans)
@@ -440,10 +426,7 @@ fn render_secret_detail(app: &App, frame: &mut Frame, area: Rect) {
     } else {
         Line::from(vec![
             Span::raw("  Value: "),
-            Span::styled(
-                "«hidden — press r to reveal»",
-                Style::default().fg(Color::DarkGray),
-            ),
+            Span::styled("«hidden — press r to reveal»", style::dim()),
         ])
     };
 
@@ -477,11 +460,11 @@ fn render_secret_detail(app: &App, frame: &mut Frame, area: Rect) {
         ]),
         Line::from(vec![
             Span::raw("  Created: "),
-            Span::styled(created_str, Style::default().fg(Color::DarkGray)),
+            Span::styled(created_str, style::dim()),
         ]),
         Line::from(vec![
             Span::raw("  Updated: "),
-            Span::styled(updated_str, Style::default().fg(Color::DarkGray)),
+            Span::styled(updated_str, style::dim()),
         ]),
         Line::from(""),
         value_line,
@@ -581,17 +564,9 @@ fn render_audit(app: &App, frame: &mut Frame, area: Rect) {
             Constraint::Fill(1),    // resource
         ],
     )
-    .header(
-        Row::new(["Timestamp", "Actor", "Action", "Resource"])
-            .style(Style::default().bold().fg(Color::White)),
-    )
+    .header(Row::new(["Timestamp", "Actor", "Action", "Resource"]).style(style::header()))
     .block(block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::Magenta)
-            .fg(Color::White)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::Magenta));
 
     let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
     frame.render_stateful_widget(table, area, &mut state);
@@ -612,12 +587,7 @@ fn render_admin_hub(app: &App, frame: &mut Frame, area: Rect) {
 
     let list = List::new(items)
         .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(Color::LightBlue)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        )
+        .highlight_style(style::highlight(Color::LightBlue))
         .highlight_symbol("> ");
 
     let mut state = ListState::default().with_selected(Some(app.selected));
@@ -662,17 +632,9 @@ fn render_members(app: &App, frame: &mut Frame, area: Rect) {
             Constraint::Length(19), // created
         ],
     )
-    .header(
-        Row::new(["IDENTITY", "SCOPE", "ROLE", "CREATED"])
-            .style(Style::default().bold().fg(Color::White)),
-    )
+    .header(Row::new(["IDENTITY", "SCOPE", "ROLE", "CREATED"]).style(style::header()))
     .block(block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::LightBlue)
-            .fg(Color::Black)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::LightBlue));
 
     let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
     frame.render_stateful_widget(table, area, &mut state);
@@ -710,16 +672,9 @@ fn render_identities(app: &App, frame: &mut Frame, area: Rect) {
             Constraint::Length(19), // created
         ],
     )
-    .header(
-        Row::new(["ID", "NAME", "KIND", "CREATED"]).style(Style::default().bold().fg(Color::White)),
-    )
+    .header(Row::new(["ID", "NAME", "KIND", "CREATED"]).style(style::header()))
     .block(block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::LightBlue)
-            .fg(Color::Black)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::LightBlue));
 
     let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
     frame.render_stateful_widget(table, area, &mut state);
@@ -770,16 +725,10 @@ fn render_rotation(app: &App, frame: &mut Frame, area: Rect) {
         ],
     )
     .header(
-        Row::new(["KIND", "LAST ROTATED", "AGE", "POLICY", "DUE", "COUNT"])
-            .style(Style::default().bold().fg(Color::White)),
+        Row::new(["KIND", "LAST ROTATED", "AGE", "POLICY", "DUE", "COUNT"]).style(style::header()),
     )
     .block(block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::LightBlue)
-            .fg(Color::Black)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::LightBlue));
 
     let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
     frame.render_stateful_widget(table, area, &mut state);
@@ -833,17 +782,9 @@ fn render_tokens(app: &App, frame: &mut Frame, area: Rect) {
             Constraint::Length(19), // last used
         ],
     )
-    .header(
-        Row::new(["ID", "SCOPE", "EXPIRES", "CREATED", "LAST USED"])
-            .style(Style::default().bold().fg(Color::White)),
-    )
+    .header(Row::new(["ID", "SCOPE", "EXPIRES", "CREATED", "LAST USED"]).style(style::header()))
     .block(block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::LightBlue)
-            .fg(Color::Black)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::LightBlue));
 
     let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
     frame.render_stateful_widget(table, area, &mut state);
@@ -893,17 +834,9 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
             Constraint::Length(19), // updated
         ],
     )
-    .header(
-        Row::new(["NAME", "KIND", "DEFAULT TTL", "UPDATED"])
-            .style(Style::default().bold().fg(Color::White)),
-    )
+    .header(Row::new(["NAME", "KIND", "DEFAULT TTL", "UPDATED"]).style(style::header()))
     .block(provider_block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::LightBlue)
-            .fg(Color::Black)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::LightBlue));
 
     if providers_focused {
         let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
@@ -961,17 +894,9 @@ fn render_dynamic(app: &App, frame: &mut Frame, area: Rect) {
             Constraint::Length(19), // revoked
         ],
     )
-    .header(
-        Row::new(["ID", "USERNAME", "CREATED", "EXPIRES", "REVOKED"])
-            .style(Style::default().bold().fg(Color::White)),
-    )
+    .header(Row::new(["ID", "USERNAME", "CREATED", "EXPIRES", "REVOKED"]).style(style::header()))
     .block(lease_block)
-    .row_highlight_style(
-        Style::default()
-            .bg(Color::LightBlue)
-            .fg(Color::Black)
-            .add_modifier(Modifier::BOLD),
-    );
+    .row_highlight_style(style::highlight(Color::LightBlue));
 
     if !providers_focused {
         let mut state = ratatui::widgets::TableState::default().with_selected(Some(app.selected));
@@ -994,7 +919,7 @@ fn render_feed_pane(app: &App, frame: &mut Frame, area: Rect) {
 
     if app.events.is_empty() {
         let para = Paragraph::new("No events yet.")
-            .style(Style::default().fg(Color::DarkGray))
+            .style(style::dim())
             .alignment(Alignment::Center);
         frame.render_widget(para, inner);
         return;
@@ -1010,7 +935,7 @@ fn render_feed_pane(app: &App, frame: &mut Frame, area: Rect) {
         .map(|ev| {
             let hms = format_hms(ev.ts);
             Line::from(vec![
-                Span::styled(hms, Style::default().fg(Color::DarkGray)),
+                Span::styled(hms, style::dim()),
                 Span::raw(" "),
                 Span::styled(ev.kind.clone(), Style::default().fg(Color::LightBlue)),
                 Span::raw(" "),
@@ -1261,11 +1186,11 @@ fn render_help_overlay(app: &App, frame: &mut Frame, area: Rect) {
         )),
         Line::from(Span::styled(
             "  DSN input redacted in logs; issued password never stored/logged",
-            Style::default().fg(Color::DarkGray),
+            style::dim(),
         )),
         Line::from(Span::styled(
             "  Dynamic Secrets requires a project context",
-            Style::default().fg(Color::DarkGray),
+            style::dim(),
         )),
         Line::from(vec![
             Span::styled("  R", Style::default().fg(Color::Cyan)),
@@ -1342,10 +1267,7 @@ fn render_input_overlay(frame: &mut Frame, area: Rect, input: &InputState) {
             Span::styled("█", Style::default().fg(Color::Yellow)),
         ]),
         Line::from(""),
-        Line::from(Span::styled(
-            "  Enter confirm  Esc cancel",
-            Style::default().fg(Color::DarkGray),
-        )),
+        Line::from(Span::styled("  Enter confirm  Esc cancel", style::dim())),
     ];
 
     let para = Paragraph::new(text)
@@ -1387,10 +1309,7 @@ fn render_confirm_overlay(frame: &mut Frame, area: Rect, confirm: &ConfirmState)
             ),
         ]),
         Line::from(""),
-        Line::from(Span::styled(
-            "  y confirm   n/Esc cancel",
-            Style::default().fg(Color::DarkGray),
-        )),
+        Line::from(Span::styled("  y confirm   n/Esc cancel", style::dim())),
     ];
 
     let para = Paragraph::new(text)
@@ -1448,7 +1367,7 @@ fn render_secret_once_overlay(frame: &mut Frame, area: Rect, s: &SecretOnce) {
     // Non-secret context rows.
     for (k, v) in &s.extra {
         lines.push(Line::from(vec![
-            Span::styled(format!("  {k}:  "), Style::default().fg(Color::DarkGray)),
+            Span::styled(format!("  {k}:  "), style::dim()),
             Span::raw(v.clone()),
         ]));
     }
@@ -1519,7 +1438,7 @@ fn render_form_overlay(frame: &mut Frame, area: Rect, form: &FormState) {
                     .fg(Color::Cyan)
                     .add_modifier(Modifier::BOLD)
             } else {
-                Style::default().fg(Color::DarkGray)
+                style::dim()
             },
         );
         let value_span = Span::styled(
@@ -1540,7 +1459,7 @@ fn render_form_overlay(frame: &mut Frame, area: Rect, form: &FormState) {
     lines.push(Line::from(""));
     lines.push(Line::from(Span::styled(
         "  Tab/↑↓ field   ←/→ option   Enter submit   Esc cancel",
-        Style::default().fg(Color::DarkGray),
+        style::dim(),
     )));
 
     let para = Paragraph::new(lines)
