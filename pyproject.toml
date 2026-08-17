@@ -33,7 +33,7 @@ include = [
 ]
 
 [dependency-groups]
-dev = ["ruff>=0.15.18", "ty", "pytest>=9.1.1", "maturin>=1.14.1,<2.0"]
+dev = ["ruff>=0.16.3", "ty", "pytest>=9.1.1", "maturin>=1.14.1,<2.0"]
 
 [tool.ruff]
 line-length = 100
